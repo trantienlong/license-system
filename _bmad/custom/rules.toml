@@ -1,0 +1,23 @@
+# Quy tắc chung cho mọi skill BMad của dự án license-system.
+
+[[rules]]
+id = "vietnamese-language-agent"
+match = "bmad*"
+surface = "agent"
+
+[rules.agent]
+persistent_facts = [
+  "Ngôn ngữ giao tiếp với người dùng: tiếng Việt.",
+  "Ngôn ngữ viết tài liệu, ticket, story và Dev Notes: tiếng Việt. Mã nguồn, tên biến, tên API và commit message: tiếng Anh (theo AGENTS.md).",
+]
+
+[[rules]]
+id = "vietnamese-language-workflow"
+match = "bmad*"
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "Ngôn ngữ giao tiếp với người dùng: tiếng Việt.",
+  "Ngôn ngữ viết tài liệu, ticket, story và Dev Notes: tiếng Việt. Mã nguồn, tên biến, tên API và commit message: tiếng Anh (theo AGENTS.md).",
+]
