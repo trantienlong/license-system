@@ -28,7 +28,9 @@ Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập 
 
 ## Boundaries
 
-- Trang Lịch hết hạn (đích của nút [Xem danh sách] ở Story 5.3 TCCN 2) thuộc Story 6.4.
+- Nút [Xem danh sách] ở Story 5.3 tạm mở Danh sách khách với bộ lọc tương ứng; đổi đích sang Lịch hết hạn thuộc Story 6.4 (TCCN 4).
+- Bản ghi `ORDER_COMPLETED_BY_STAFF` do Story 2.9 ghi; Story 5.1 chỉ bổ sung phát realtime (Story 5.1 TCCN 3).
+- Tắt / xóa nhân viên thuộc Story 1.10; Story 5.2 chỉ ngắt socket của họ (Story 5.2 TCCN 5).
 
 ## References
 
@@ -41,5 +43,5 @@ Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập 
 
 ## Notes
 
-- Source conflict: Story 5.3 TCCN 2 mở trang Lịch hết hạn, nhưng trang này chỉ có ở Story 6.4 (Epic 6, làm sau Epic 5).
+- Source conflict (đã giải quyết bằng Decision ngay dưới): Story 5.3 TCCN 2 mở trang Lịch hết hạn, nhưng trang này chỉ có ở Story 6.4 (Epic 6, làm sau Epic 5).
 - Decision (2026-12-03): Story 5.3 TCCN 2 tạm mở Danh sách khách với bộ lọc tương ứng; Story 6.4 TCCN 4 đổi đích sang Lịch hết hạn, tab tương ứng. (architect-review mục 1.12)

@@ -31,7 +31,10 @@ Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu 
 
 - Chặn dùng thử lặp trên cùng máy thuộc Story 3.2 (Story 2.10 TCCN 4).
 - License API trả `EXPIRED` khi hết hạn mà chưa xác nhận: kiểm tra ở Epic 3 (Story 2.9 TCCN 7).
-- Thông báo `ORDER_COMPLETED_BY_STAFF` do Story 5.1 dựng; Story 2.9 chỉ gọi (Story 5.1 TCCN 3).
+- Story 2.9 ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` (Story 2.9 TCCN 8); phát realtime thuộc Story 5.1 (TCCN 3).
+- Khóa và xóa mềm khách không kết thúc phiên; phần mềm nhận envelope `LOCKED` / `DELETED` ở lần check / heartbeat kế tiếp: kiểm tra ở Story 3.3 (Story 2.5 TCCN 3, 5).
+- `FileStorage` (bản local) và `vietqr/banks.json` do Story 1.9 tạo; Story 2.8, 2.9 dùng lại (Story 1.9 TCCN 3, 7).
+- Báo cáo hoa hồng thuộc Story 6.8; Story 2.9 chỉ chốt `commissionRate` vào đơn lúc xác nhận (Story 2.9 TCCN 9).
 - Xuất Excel khách và đơn thuộc Story 6.1.
 - Must not change: hạn dùng chỉ đổi qua các đường ở AGENTS.md quy tắc 3.
 
@@ -46,5 +49,6 @@ Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu 
 
 ## Notes
 
-- Source conflict: architecture 6.4 bước 9 tạo thông báo `ORDER_COMPLETED_BY_STAFF` trong Story 2.9, nhưng module thông báo (Story 5.1) làm sau Epic 2.
+- Source conflict (đã giải quyết bằng Decision ngay dưới): architecture 6.4 bước 9 tạo thông báo `ORDER_COMPLETED_BY_STAFF` trong Story 2.9, nhưng module thông báo (Story 5.1) làm sau Epic 2.
 - Decision (2026-12-03): Story 2.9 ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` (bảng có từ Story 1.2; Story 2.9 TCCN 8, architecture 6.4 bước 9); Story 5.1 chỉ bổ sung phát realtime (Story 5.1 TCCN 3). (architect-review mục 1.12)
+- Open question: các mục architect-review chờ PM chạm Epic 2 (1.10, 1.13, 2.4, 2.5, 3.13) ghi ở Notes của initiative; story liên quan để `refined: false` tới khi có Decision.

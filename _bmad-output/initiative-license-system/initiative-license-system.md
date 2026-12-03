@@ -28,13 +28,13 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**: p
 
 ## Requirements
 
-- R1 (epics.md › Epic 1; FR-01–06, FR-10–14, FR-120–122, FR-130–134): Nền tảng & quản trị người dùng admin. Đạt khi Story 1.1–1.10 đạt tiêu chí chấp nhận.
-- R2 (epics.md › Epic 2; PRD mục 3; FR-13, FR-20–27, FR-30–32, FR-40–53, FR-55, FR-57): Khách hàng, gói, đơn hàng & kích hoạt. Đạt khi Story 2.1–2.13 đạt tiêu chí chấp nhận.
-- R3 (epics.md › Epic 3; FR-24 tab Thiết bị / Phiên, FR-56, FR-60–76 phần server, FR-110–111, FR-115, FR-134): License API cho phần mềm. Đạt khi Story 3.1–3.7 đạt tiêu chí chấp nhận.
+- R1 (epics.md › Epic 1; FR-01–06, FR-10–14, FR-120–122, FR-130–134): Nền tảng & quản trị người dùng admin. Xuất Excel nhật ký (FR-121) thuộc R6. Đạt khi Story 1.1–1.10 đạt tiêu chí chấp nhận.
+- R2 (epics.md › Epic 2; PRD mục 3; FR-13, FR-20–27, FR-30–32, FR-40–53, FR-55, FR-57, FR-94 phần ghi bản ghi `ORDER_COMPLETED_BY_STAFF`): Khách hàng, gói, đơn hàng & kích hoạt. Đạt khi Story 2.1–2.13 đạt tiêu chí chấp nhận.
+- R3 (epics.md › Epic 3; FR-24 tab Thiết bị / Phiên, FR-25–27 phần envelope `LOCKED` / `DELETED`, FR-56, FR-60–76 phần server, FR-110–111, FR-115, FR-130–132 phần đọc cho phần mềm, FR-134): License API cho phần mềm. Đạt khi Story 3.1–3.7 đạt tiêu chí chấp nhận.
 - R4 (epics.md › Epic 4; FR-61, FR-66–68 phần client, FR-69–70, FR-73, FR-80–87): Tích hợp vào phần mềm. Đạt khi Story 4.1–4.6 đạt tiêu chí chấp nhận.
-- R5 (epics.md › Epic 5; FR-90–95): Thông báo trên web. Đạt khi Story 5.1–5.3 đạt tiêu chí chấp nhận.
-- R6 (epics.md › Epic 6; FR-24 tab Sử dụng / Lịch sử đăng nhập, FR-28, FR-53, FR-100–107): Thống kê & báo cáo. Đạt khi Story 6.1–6.8 đạt tiêu chí chấp nhận.
-- R7 (epics.md › Epic 7; FR-125–126, NFR-01, NFR-03, NFR-10, PRD mục 7): Thùng rác, bảo mật & triển khai. Đạt khi Story 7.1–7.4 đạt tiêu chí chấp nhận.
+- R5 (epics.md › Epic 5; FR-01, 02, 05, 06 phần WebSocket, FR-90–95): Thông báo trên web. Đạt khi Story 5.1–5.3 đạt tiêu chí chấp nhận.
+- R6 (epics.md › Epic 6; FR-24 tab Sử dụng / Lịch sử đăng nhập, FR-28, FR-53, FR-93, 95 phần đích Lịch hết hạn, FR-100–107, FR-121 phần xuất Excel): Thống kê & báo cáo. Đạt khi Story 6.1–6.8 đạt tiêu chí chấp nhận.
+- R7 (epics.md › Epic 7; FR-125–126, NFR-01, NFR-03, NFR-10, PRD mục 7): Thùng rác, bảo mật & triển khai. Story 7.5 nghiệm thu màn hình phần mềm (A1, A2, A3, D4–D7), làm sau Epic 4. Đạt khi Story 7.1–7.5 đạt tiêu chí chấp nhận.
 
 ## Constraints
 
@@ -57,13 +57,13 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**: p
 - Kích hoạt hoặc gia hạn một khách trên web admin mất ≤ 30 giây (product-brief mục 6).
 - Admin xem được doanh thu tháng và danh sách sắp hết hạn trong ≤ 2 cú bấm từ dashboard (product-brief mục 6).
 - Check / heartbeat p95 < 300 ms (PRD NFR-02).
-- Bảng truy vết PRD mục 7: mỗi mục có ít nhất một test hoặc bước nghiệm thu thủ công đã ghi kết quả (epics.md › Story 7.4).
+- Bảng truy vết PRD mục 7: mỗi mục có ít nhất một test hoặc bước nghiệm thu thủ công đã ghi kết quả (epics.md › Story 7.4 TCCN 2; phần màn hình phần mềm ở Story 7.5 TCCN 2).
 
 ## Boundaries
 
 - Ngoài phạm vi: kết nối ngân hàng / webhook nhận tiền, 2FA, email nhắc hạn cho khách, Telegram / Zalo (product-brief mục 5; PRD mục 7 "Đã loại").
 - Touch point: phần mềm khách hàng (nền tảng chưa chốt), chỉ tích hợp qua License API; owner: epic-client-integration.
-- Tracer path: Admin tạo nhân viên (Epic 1) → nhân viên tạo khách, đơn, VietQR, xác nhận đã thu (Epic 2) → phần mềm đăng nhập, check, heartbeat (Epic 3, Epic 4) → cảnh báo trên web (Epic 5) → thống kê (Epic 6) → nghiệm thu toàn trình (Epic 7, Story 7.4).
+- Tracer path: Admin tạo nhân viên (Epic 1) → nhân viên tạo khách, đơn, VietQR, xác nhận đã thu (Epic 2) → phần mềm đăng nhập, check, heartbeat (Epic 3, Epic 4) → cảnh báo trên web (Epic 5) → thống kê (Epic 6) → nghiệm thu toàn trình với client tham chiếu (Epic 7, Story 7.4) → nghiệm thu trên phần mềm thật (Story 7.5, sau Epic 4).
 
 ## References
 
@@ -83,5 +83,13 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**: p
 - Open question: PRD mục 8 câu 2, ảnh biên lai có bắt buộc cho mọi đơn không (mặc định: không, cấu hình được). Liên quan Story 2.9.
 - Open question: PRD mục 8 câu 3, hoa hồng tính cho người tạo đơn hay người xác nhận (mặc định: người tạo đơn; AGENTS.md: không tự quyết). Liên quan Story 6.8.
 - Open question: PRD mục 8 câu 4, domain và nơi host (VPS). Cần cho Story 7.3.
-- Source conflict: epics.md › Tổng quan ghi Epic 7 phụ thuộc Epic 1–6 (gồm cả Epic 4), nhưng thứ tự đã chốt làm Epic 7 trước Epic 4; Story 7.4 cần client tham chiếu của Story 4.1.
+- Open question: architect-review mục 1.10 (chờ PM), khách dùng thử có tính vào "sắp hết hạn" ở mọi nơi (thẻ lọc FR-22, hộp thoại FR-93, cron `EXPIRING_SOON`) hay không. Liên quan Story 2.4, 5.1, 5.3, 6.2, 6.4.
+- Open question: architect-review mục 1.13 (chờ PM), gia hạn có ghi đè `maxDevices` đã chỉnh tay theo gói không. Liên quan Story 2.9.
+- Open question: architect-review mục 2.4 (chờ PM), đặt hạn tùy chỉnh nhập ngày hay ngày giờ, chuẩn hóa 23:59:59 giờ VN, cho phép quá khứ, có đụng `firstActivatedAt` / `isTrial` không. Liên quan Story 2.11.
+- Open question: architect-review mục 2.5 (chờ PM), mã giảm giá hết hạn hoặc bị tắt giữa lúc tạo đơn và lúc xác nhận; mã giới hạn gói với đơn tự nhập thời hạn. Liên quan Story 2.6, 2.7, 2.9.
+- Open question: architect-review mục 2.9 (chờ PM, gắn PRD mục 8 câu 3), doanh thu "theo nhân viên" (FR-12, FR-100, FR-104) tính theo người tạo đơn hay người phụ trách hiện tại. Chặn Story 1.10 TCCN 4; liên quan Story 6.2, 6.3.
+- Open question: architect-review mục 3.13 (chờ PM), chấp nhận gia hạn theo tháng trôi ngày (31/01 + 1 tháng = 28/02, rồi 28/03). Liên quan Story 2.1, 2.9.
+- Source conflict (đã giải quyết bằng Decision ngay dưới): epics.md › Tổng quan ghi Epic 7 phụ thuộc Epic 1–6 (gồm cả Epic 4), nhưng thứ tự đã chốt làm Epic 7 trước Epic 4; Story 7.4 cần client tham chiếu của Story 4.1.
 - Decision (2026-12-03): Story 7.4 chỉ nghiệm thu phần không gồm màn hình phần mềm (cần Story 4.1); phần màn hình phần mềm tách thành Story 7.5, làm sau Epic 4. epics.md › Tổng quan đã sửa cột Phụ thuộc của Epic 7. (architect-review mục 1.12)
+- Decision (2026-12-03): epic 7 khai báo chờ epic 4 dù xếp trước epic 4 (theo hai Decision cùng ngày ở trên về thứ tự epic và tách Story 7.5). Chỉ Story 7.4 (cần Story 4.1, không bị chặn) và Story 7.5 (cần Story 4.2–4.6) phụ thuộc; ghim ở mức story khi chia Epic 7. `order_conflict` epic 7 → epic 4 là có chủ đích.
+- Decision (2026-12-03): khai báo thêm phụ thuộc mức story giữa các epic do commit 7bc9366 thêm: epic 3 chờ epic 1 (logo và `FileStorage` của Story 1.9 cho Story 3.6), epic 5 chờ epic 1 (tắt / xóa nhân viên của Story 1.10 cho Story 5.2 TCCN 5), epic 6 chờ epic 5 (Story 5.3 cho Story 6.4 TCCN 4).

@@ -29,7 +29,8 @@ Màn hình đăng nhập, license gate, thông tin tài khoản, hết hạn, c�
 ## Boundaries
 
 - Story 4.2–4.6 chờ PRD mục 8 câu 1; khi chốt, John (`bmad-agent-pm`) cập nhật PRD mục 8, architecture 8.4 và Epic 4 trước khi chia story.
-- Must not change: định dạng envelope (AGENTS.md quy tắc 8); `client-sdk/PROTOCOL.md` là bản sao architecture mục 8.
+- Must not change: định dạng envelope (AGENTS.md quy tắc 8); `client-sdk/PROTOCOL.md` là bản sao architecture mục 8, kèm bảng mã 8.5.
+- Nghiệm thu toàn trình thuộc epic-trash-security-deploy: Story 7.4 dùng client tham chiếu của Story 4.1; Story 7.5 nghiệm thu màn hình của Story 4.2–4.6.
 
 ## References
 

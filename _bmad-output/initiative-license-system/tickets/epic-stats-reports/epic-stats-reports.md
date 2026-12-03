@@ -28,7 +28,9 @@ Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hế
 
 ## Boundaries
 
-- Hoa hồng tính cho người tạo đơn là mặc định, câu hỏi còn mở (PRD mục 8 câu 3; AGENTS.md: không tự quyết).
+- Hoa hồng tính cho người tạo đơn là mặc định, câu hỏi còn mở (PRD mục 8 câu 3; AGENTS.md: không tự quyết). Tỉ lệ lấy `Order.commissionRate` do Story 2.9 chốt (Story 6.8 TCCN 1).
+- Xuất Excel nhật ký (bỏ khỏi Story 1.8) làm ở Story 6.1 (TCCN 3).
+- Story 6.4 đổi đích nút [Xem danh sách] của hộp thoại tóm tắt ở Story 5.3 (Story 6.4 TCCN 4).
 
 ## References
 
@@ -38,3 +40,7 @@ Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hế
 - architecture — docs/planning/architecture.md mục 7 (phân trang, `format=xlsx`), 10
 - design — docs/planning/ux-design.md mục 3.2, 3.9, 3.10
 - rules — AGENTS.md
+
+## Notes
+
+- Open question: architect-review mục 2.9 (chờ PM), doanh thu "theo nhân viên" tính theo người tạo đơn hay người phụ trách hiện tại; ghi ở Notes của initiative. Liên quan Story 6.2, 6.3.
