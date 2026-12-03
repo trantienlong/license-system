@@ -7,3 +7,7 @@ node_modules/
 *.key
 keys/
 uploads/
+dist/
+coverage/
+*.tsbuildinfo
+apps/api/src/generated/

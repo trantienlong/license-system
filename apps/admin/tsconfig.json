@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "rootDir": "../..",
+    "outDir": "dist",
+    "types": ["vite/client"],
+    "noEmit": true,
+    "customConditions": ["@license-system/source"]
+  },
+  "include": ["src"]
+}

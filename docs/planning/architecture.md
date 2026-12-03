@@ -57,7 +57,34 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 
 **Shared (`packages/shared`):** enum, mã trạng thái license, schema Zod, type DTO, thông điệp lỗi tiếng Việt, hàm định dạng tiền.
 
-**Định dạng module (CJS / ESM):** NestJS mặc định CommonJS; Prisma 7 với generator `prisma-client` sinh mã TypeScript / ESM; `packages/shared` phải dùng được từ cả Vite (ESM) lẫn Nest. Story 1.1 chốt cách làm (ví dụ `packages/shared` build kép, hoặc chỉ dùng qua TS path + bundler; cấu hình `moduleFormat` của generator Prisma), ghi vào Dev Notes và bổ sung vào mục này.
+**Định dạng module (CJS / ESM), chốt ở Story 1.1:**
+- `apps/api`: **CommonJS**. `package.json` đặt `"type": "commonjs"`, tsconfig `module` / `moduleResolution` là `nodenext`, `isolatedModules: true`. Giữ NestJS 11 vì Nest 12 chỉ chạy ESM, còn `nestjs-zod` 5.6.0 chỉ nhận `@nestjs/common` ^10 hoặc ^11.
+- Prisma client: generator `prisma-client` với `moduleFormat = "cjs"`, `importFileExtension = ""` (mặc định là `.ts`, làm hỏng bản biên dịch CJS), sinh vào `apps/api/src/generated/prisma`. Thư mục này không commit, được sinh lại bằng `postinstall: prisma generate`. Import qua `./generated/prisma/client`. `prisma.config.ts` đọc `process.env.DATABASE_URL` (không dùng `env()`, vì `env()` làm `prisma generate` lỗi khi chưa có biến) và không tự nạp `.env`.
+- `packages/shared`: **CommonJS**, `tsc` build ra `dist/` (JS + `.d.ts`). `exports` đặt điều kiện `@license-system/source` (trỏ `./src/index.ts`) đầu tiên, trước `types` và `default`, để phía dùng mã nguồn TS không cần build shared. Tên điều kiện riêng của dự án, không dùng `source` chung chung: một số gói bên thứ ba (ví dụ `scroll-into-view-if-needed`, `compute-scroll-into-view` mà antd dùng) cũng khai báo `source` trỏ vào mã TS thô, nếu bật `source` thì Vite / Jest sẽ lấy nhầm mã nguồn của chúng.
+- `apps/admin`: **ESM** (`"type": "module"`), Vite. Dùng mã nguồn shared qua `resolve.conditions: ['@license-system/source', ...defaultClientConditions]` và tsconfig `customConditions: ["@license-system/source"]`.
+- api dùng mã nguồn shared khi typecheck (`tsconfig.json` có `customConditions: ["@license-system/source"]`) và khi test (Jest `testEnvironmentOptions.customExportConditions` có `@license-system/source`). Khi build và chạy, `tsconfig.build.json` đặt `customConditions: []` và `rootDir: "src"`, nên `nest build` và Node dùng `dist` của shared. Vì vậy `pnpm build` chạy `pnpm -r build` (thứ tự topo: shared trước), còn `pnpm dev` chạy `db:up`, build shared, rồi `pnpm -r --parallel dev` (shared chạy `tsc --watch`).
+- Jest của api (ts-jest) ghi đè `module: commonjs`, `moduleResolution: bundler` khi biên dịch test. Lý do: client Prisma nạp runtime bằng `import()` động; với `nodenext`, TypeScript giữ nguyên `import()` trong file CJS, và Jest không chạy được `import()` nếu thiếu `--experimental-vm-modules`. Với `commonjs`, `import()` thành `require()`. Bản build thật vẫn dùng `nodenext`.
+
+**Bảng phiên bản (Story 1.1, ghim chính xác trong `package.json`, không dùng `^` / `~`):**
+
+| Thành phần | Phiên bản | Lý do khi không dùng bản mới nhất |
+|---|---|---|
+| Node.js / pnpm | 24 LTS (máy 24.9.0) / 10.34.9 | pnpm 12 và Node 26 chưa cài trên máy dev |
+| TypeScript | 6.0.3 | TS 7: ts-jest cần `<7`, typescript-eslint cần `<6.1` |
+| NestJS core/common/platform-express/testing · CLI | 11.2.12 · 11.0.24 | Xem mục định dạng module |
+| prisma · @prisma/client · @prisma/adapter-pg | 7.10.1 | Tag `latest` trên npm là 8.0.0-rc.39 (bản RC) |
+| zod · nestjs-zod · luxon | 4.6.7 · 5.6.0 · 3.7.2 | – |
+| react, react-dom · antd | 19.3.1 · 6.7.2 | – |
+| vite · @vitejs/plugin-react · vitest | 8.4.1 · 6.3.1 · 5.1.2 | – |
+| jest · ts-jest · @types/jest · supertest | 30.5.2 · 29.4.15 · 30.0.0 · 7.3.2 | – |
+| @testing-library/react · dom · jest-dom · jsdom | 16.3.3 · 10.4.2 · 8.0.0 · 31.0.1 | – |
+| eslint · @eslint/js · typescript-eslint · prettier | 10.16.0 · 10.0.1 · 8.74.0 · 3.10.2 | – |
+| eslint-config-prettier · react-hooks · react-refresh · globals | 10.1.9 · 7.1.1 · 0.5.8 · 17.15.0 | – |
+| @types/node · @types/react · @types/react-dom · @types/express | 24.19.4 · 19.3.3 · 19.3.0 · 5.0.6 | @types/node theo Node 24 |
+| reflect-metadata · rxjs | 0.2.2 · 7.8.2 | – |
+| PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
+
+Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1.
 
 ## 4. Cấu trúc thư mục
 
@@ -142,8 +169,10 @@ license-system/
 
 ```prisma
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"   // api là CommonJS (mục 3)
+  importFileExtension = ""      // mặc định ".ts" làm hỏng bản biên dịch CJS
 }
 
 datasource db {
@@ -880,6 +909,7 @@ GROUP BY 1;
 NODE_ENV=production
 TZ=UTC
 DATABASE_URL=postgresql://license:***@postgres:5432/license
+TEST_DATABASE_URL=postgresql://license:***@localhost:5433/license_test   # chỉ dùng cho e2e khi dev (service postgres-test), không đặt ở production
 JWT_ACCESS_SECRET=***
 JWT_ACCESS_TTL=15m
 REFRESH_TTL_DAYS=7

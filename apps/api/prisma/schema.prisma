@@ -1,0 +1,13 @@
+// Model và migration làm ở Story 1.2.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"   // api là CommonJS (architecture mục 3)
+  importFileExtension = ""      // mặc định ".ts" làm hỏng bản biên dịch CJS
+}
+
+datasource db {
+  provider = "postgresql"
+  // Prisma 7: URL kết nối đặt trong prisma.config.ts (đọc DATABASE_URL), PrismaClient dùng adapter @prisma/adapter-pg
+}

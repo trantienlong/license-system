@@ -1,0 +1,8 @@
+dist/
+coverage/
+**/generated/
+_bmad*/
+.claude/
+docs/
+/*.md
+pnpm-lock.yaml

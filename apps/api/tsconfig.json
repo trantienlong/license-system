@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2023",
+    "rootDir": "../..",
+    "outDir": "dist",
+    "types": ["node", "jest"],
+    "noEmit": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "customConditions": ["@license-system/source"]
+  },
+  "include": ["src", "test", "prisma.config.ts"]
+}

@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Chỉ cho phép build script mà Prisma cần. Gói khác bỏ qua tường minh để pnpm không cảnh báo.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
+ignoredBuiltDependencies:
+  - '@parcel/watcher'

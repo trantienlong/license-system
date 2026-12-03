@@ -1,0 +1,39 @@
+name: license-system-dev
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: license
+      POSTGRES_PASSWORD: license
+      POSTGRES_DB: license
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      # PostgreSQL 18 trở lên lưu dữ liệu dưới /var/lib/postgresql (không còn /var/lib/postgresql/data).
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U license -d license']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  postgres-test:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: license
+      POSTGRES_PASSWORD: license
+      POSTGRES_DB: license_test
+    ports:
+      - '127.0.0.1:5433:5432'
+    # DB test chạy trên RAM: nhanh, mất dữ liệu khi container dừng.
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U license -d license_test']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:
