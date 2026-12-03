@@ -84,3 +84,4 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**: p
 - Open question: PRD mục 8 câu 3, hoa hồng tính cho người tạo đơn hay người xác nhận (mặc định: người tạo đơn; AGENTS.md: không tự quyết). Liên quan Story 6.8.
 - Open question: PRD mục 8 câu 4, domain và nơi host (VPS). Cần cho Story 7.3.
 - Source conflict: epics.md › Tổng quan ghi Epic 7 phụ thuộc Epic 1–6 (gồm cả Epic 4), nhưng thứ tự đã chốt làm Epic 7 trước Epic 4; Story 7.4 cần client tham chiếu của Story 4.1.
+- Decision (2026-12-03): Story 7.4 chỉ nghiệm thu phần không gồm màn hình phần mềm (cần Story 4.1); phần màn hình phần mềm tách thành Story 7.5, làm sau Epic 4. epics.md › Tổng quan đã sửa cột Phụ thuộc của Epic 7. (architect-review mục 1.12)

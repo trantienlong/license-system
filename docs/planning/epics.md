@@ -21,10 +21,10 @@ inputDocuments:
 | **4. Tích hợp vào phần mềm** | Màn hình đăng nhập, license gate, thông tin tài khoản, hết hạn, cập nhật | 3 + **đã chốt nền tảng phần mềm** |
 | **5. Thông báo trên web** | Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập | 2 |
 | **6. Thống kê & báo cáo** | Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hết hạn, hoa hồng, Excel | 2, 3 |
-| **7. Thùng rác, bảo mật & triển khai** | Thùng rác, gia cố bảo mật, Docker production, sao lưu, nghiệm thu | 1–6 |
+| **7. Thùng rác, bảo mật & triển khai** | Thùng rác, gia cố bảo mật, Docker production, sao lưu, nghiệm thu | 1–3, 5, 6 và Story 4.1 (Story 7.5 cần Epic 4) |
 
 Quy ước cho mọi story:
-- **Định nghĩa hoàn thành (DoD):** đạt mọi tiêu chí chấp nhận · có test theo `architecture.md` mục 13 · lint và typecheck sạch · mọi thao tác thay đổi dữ liệu có ghi audit · endpoint dính tới khách đều đi qua `CustomerScopeService` · chuỗi giao diện bằng tiếng Việt · cập nhật `.env.example` nếu thêm biến.
+- **Định nghĩa hoàn thành (DoD):** đạt mọi tiêu chí chấp nhận · có test theo `architecture.md` mục 13 · lint và typecheck sạch · `pnpm test` xanh, và nếu story có endpoint thì `pnpm --filter api test:e2e` cũng xanh (cần Docker đang chạy `postgres-test`) · mọi thao tác thay đổi dữ liệu có ghi audit · endpoint dính tới khách đều đi qua `CustomerScopeService` · chuỗi giao diện bằng tiếng Việt · cập nhật `.env.example` nếu thêm biến.
 - Story có cả backend và frontend thì làm backend và test trước, frontend sau, trong cùng story.
 
 ---
@@ -40,13 +40,16 @@ Là **nhà phát triển**, tôi muốn có khung dự án chuẩn để các st
 3. `docker-compose.dev.yml` chạy PostgreSQL (dev) và `postgres-test` (test).
 4. ESLint + Prettier + TypeScript strict cho cả ba package. Script gốc: `dev`, `build`, `lint`, `typecheck`, `test`.
 5. `packages/shared` được import từ cả api và admin (có ví dụ enum `AdminRole`).
+6. Chốt định dạng module (CJS / ESM) cho api, admin, `packages/shared` và Prisma client theo `architecture.md` mục 3. `build` và `test` chạy được ở cả ba package. Ghi quyết định vào Dev Notes và architecture mục 3.
+7. Chốt phiên bản các thư viện chính trong `package.json` và ghi bảng phiên bản vào `architecture.md` mục 3.
+8. Script `pnpm --filter api test:e2e` chạy Jest `--runInBand` trên `postgres-test`, reset DB giữa các file test.
 
 ### Story 1.2: Schema DB, migration, seed, CLI
 Là **nhà phát triển**, tôi muốn có toàn bộ schema Prisma để các module dùng chung một mô hình dữ liệu.
 
 **Tiêu chí chấp nhận:**
-1. `schema.prisma` đúng `architecture.md` mục 5. Migration đầu tiên tạo đủ bảng, enum, index và `customer_code_seq`.
-2. `pnpm --filter api cli seed-admin` tạo Admin từ `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` nếu chưa có (chạy lại không lỗi, không tạo trùng).
+1. `schema.prisma` đúng `architecture.md` mục 5: mọi trường `DateTime` có `@db.Timestamptz(3)` (trừ `UsageDaily.date` là `@db.Date`). Migration đầu tiên tạo đủ bảng, enum, index, `customer_code_seq` và unique index một phần `WHERE "deletedAt" IS NULL` cho `AdminUser.username`, `Customer.username`, `DiscountCode.code`.
+2. `pnpm --filter api cli seed-admin` tạo Admin từ `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` (và `SEED_ADMIN_EMAIL` nếu có) nếu chưa có (chạy lại không lỗi, không tạo trùng).
 3. `pnpm --filter api cli reset-admin-password <username>` in mật khẩu tạm và bật `mustChangePassword`.
 4. `settings/defaults.ts` chứa giá trị mặc định của mọi khóa Setting. `SettingsService.get(group)` trả mặc định khi DB chưa có.
 
@@ -56,6 +59,7 @@ Là **nhà phát triển**, tôi muốn có toàn bộ schema Prisma để các 
 2. Log JSON bằng `nestjs-pino`, có `requestId`, không log body chứa `password` / `token`.
 3. Mọi lỗi trả về định dạng `{ error: { code, message, details } }`. Lỗi validate Zod thành `VALIDATION_ERROR` kèm danh sách trường.
 4. `helmet`, `cookie-parser`, CORS theo `ADMIN_ORIGIN` được bật.
+5. `app.set('trust proxy', 1)`; tracker của throttler dùng `req.ips[0]`. Test: hai request có `X-Forwarded-For` khác nhau được đếm riêng.
 
 ### Story 1.4: Đăng nhập web admin (backend)
 Là **Admin / Nhân viên**, tôi muốn đăng nhập an toàn để làm việc. *(FR-01, 02, 05, 06)*
@@ -63,10 +67,11 @@ Là **Admin / Nhân viên**, tôi muốn đăng nhập an toàn để làm việ
 **Tiêu chí chấp nhận:**
 1. `POST /api/admin/auth/login` đúng thông tin → access token 15 phút (body) + refresh token 7 ngày (cookie httpOnly, Secure, SameSite=Strict).
 2. `POST /auth/refresh` xoay vòng refresh token. Dùng lại token đã thu hồi thì thu hồi cả họ (`familyId`) và trả 401.
-3. Sai 5 lần liên tiếp trong 15 phút (username + IP) → `423 ACCOUNT_TEMP_LOCKED` trong 15 phút.
+3. Sai 5 lần liên tiếp trong 15 phút (username + IP) → `423 ACCOUNT_TEMP_LOCKED` trong 15 phút. Bộ đếm theo khóa `username + IP` (`architecture.md` mục 11), không lưu trên `AdminUser`: sai từ IP khác không khóa được tài khoản.
 4. Tài khoản `isActive=false` hoặc đã xóa → `403 ACCOUNT_DISABLED`. Khi Admin khóa nhân viên, các request tiếp theo bằng access token cũ bị từ chối trong ≤ 30 giây.
 5. `GET /auth/me` trả `{id, username, fullName, role, mustChangePassword}`. `POST /auth/logout` thu hồi refresh token.
 6. Guard `JwtAdminGuard`, `RolesGuard` và decorator `@Roles('ADMIN')`, `@CurrentUser()` có test.
+7. Hai request refresh gần như cùng lúc (nhiều tab, tải lại trang) bằng cùng một token trong vòng 10 giây sau khi xoay không bị coi là dùng lại và không làm đăng xuất (có test). Quá 10 giây thì xử lý như TCCN 2.
 
 ### Story 1.5: Khung web admin và đăng nhập (frontend)
 *(FR-01, UX 2, 3.1)*
@@ -75,7 +80,7 @@ Là **Admin / Nhân viên**, tôi muốn đăng nhập an toàn để làm việ
 1. Trang `/login` đúng UX 3.1, hiện đủ các thông điệp lỗi.
 2. Axios interceptor: gặp 401 thì gọi refresh một lần (gom các request đồng thời), thất bại thì về `/login`.
 3. `AdminLayout` có sidebar theo UX mục 2. Nhóm menu "Admin" chỉ hiện với ADMIN. `RequireRole` chặn truy cập trực tiếp bằng URL.
-4. Ant Design `ConfigProvider` locale `vi_VN`, dayjs timezone `Asia/Ho_Chi_Minh`. Có các component dùng chung `Money`, `DateTimeText`, `StatusTag`, `DaysLeftTag` (màu theo UX 1.2).
+4. Ant Design `ConfigProvider` locale `vi_VN`, dayjs timezone `Asia/Ho_Chi_Minh`. Có các component dùng chung `Money`, `DateTimeText`, `StatusTag`, `DaysLeftTag` (màu theo UX mục 1, nguyên tắc 2).
 
 ### Story 1.6: Đổi mật khẩu và buộc đổi mật khẩu
 *(FR-03, FR-11)*
@@ -99,7 +104,7 @@ Là **Admin / Nhân viên**, tôi muốn đăng nhập an toàn để làm việ
 **Tiêu chí chấp nhận:**
 1. `AuditService.log({action, entityType, entityId, customerId?, before?, after?})` tự lấy actor, IP, user agent từ request context và loại bỏ trường nhạy cảm.
 2. Hằng số tên hành động đặt ở `packages/shared/audit-actions.ts`.
-3. `GET /api/admin/audit-logs` (ADMIN) lọc theo actor, action, entityType, khoảng ngày, phân trang, hỗ trợ `format=xlsx`.
+3. `GET /api/admin/audit-logs` (ADMIN) lọc theo actor, action, entityType, khoảng ngày, phân trang. Xuất Excel (`format=xlsx`) làm ở Story 6.1.
 4. Trang Nhật ký hiện bảng chỉ đọc. Mở rộng dòng để xem diff trước / sau.
 5. Không có endpoint sửa hoặc xóa nhật ký.
 
@@ -107,23 +112,25 @@ Là **Admin / Nhân viên**, tôi muốn đăng nhập an toàn để làm việ
 *(FR-130, 131, 132, 134)*
 
 **Tiêu chí chấp nhận:**
-1. `GET/PUT /settings/:group` cho `company`, `bank`, `license`, `smtp`, `app` (ADMIN). Mỗi nhóm có schema Zod. Mật khẩu SMTP mã hóa khi lưu và không bao giờ trả về (thay bằng `"••••"`).
+1. `GET/PUT /settings/:group` cho `company`, `bank`, `license`, `smtp` (ADMIN). Nhóm `app` do Story 3.4 xử lý (`PUT /settings/app`). Mỗi nhóm có schema Zod. Mật khẩu SMTP mã hóa khi lưu (AES-256-GCM theo `architecture.md` mục 5) và không bao giờ trả về (thay bằng `"••••"`).
 2. `GET /settings/public` (mọi người đã đăng nhập) trả `company`, `license.warnDays`.
-3. `GET /banks` trả danh sách ngân hàng (BIN, tên viết tắt, tên đầy đủ) từ `banks.json`.
+3. `GET /banks` trả danh sách ngân hàng (BIN, tên viết tắt, tên đầy đủ) từ `banks.json`. Story này tạo `vietqr/banks.json`; Story 2.8 dùng lại.
 4. Trang Cấu hình đúng UX 3.12, có xem trước QR mẫu khi chọn ngân hàng (dùng được sau Story 2.8; trước đó ẩn khối xem trước).
 5. Ô khóa công khai hiện nội dung từ `GET /settings/public-key` (khi Story 3.1 xong).
 6. Mọi thay đổi ghi audit `SETTINGS_UPDATE`.
+7. `POST /settings/company/logo` (ADMIN) nhận PNG / JPEG ≤ 1 MB (kiểm tra magic bytes), lưu qua `FileStorage` (Story này tạo bản local; Story 2.9 dùng lại) và ghi `company.logoKey`. Card Công ty có ô tải và xem trước logo.
 
 ### Story 1.10: Quản lý nhân viên
 Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán hàng. *(FR-10 đến FR-14)*
 
 **Tiêu chí chấp nhận:**
-1. CRUD `/staff` chỉ ADMIN. Tạo với mật khẩu tạm thì `mustChangePassword=true`. Username duy nhất, lưu chữ thường.
+1. CRUD `/staff` chỉ ADMIN. Tạo với mật khẩu tạm thì `mustChangePassword=true`. Username duy nhất trong các nhân viên chưa xóa (`409 USERNAME_TAKEN`), lưu chữ thường.
 2. Bật / tắt `isActive` (Switch trên bảng). Tắt thì nhân viên bị đăng xuất trong ≤ 30 giây.
 3. Reset mật khẩu nhân viên → mật khẩu tạm hiện **một lần** trong modal (có nút sao chép).
-4. Bảng hiện số khách phụ trách, số đơn và doanh thu tháng này.
+4. Bảng hiện số khách phụ trách, số đơn và doanh thu tháng này. Khi chưa có Epic 2, test bằng dữ liệu seed (`Customer`, `Order` tạo thẳng qua Prisma).
 5. Xóa nhân viên còn khách phụ trách → `409 STAFF_HAS_CUSTOMERS` kèm số khách. Không còn khách thì xóa mềm.
 6. Mọi thao tác ghi audit.
+7. Form nhân viên có ô Email (tùy chọn, kiểm tra định dạng) để nhận link quên mật khẩu (Story 1.7).
 
 ---
 
@@ -135,13 +142,13 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 **Tiêu chí chấp nhận:**
 1. `vnTime.ts` có `computeNewExpiry`, `daysLeft`, `vnDate`, `vnStartOfDay` đúng `architecture.md` 6.1. `customerStatus` đúng 6.2.
 2. Unit test phủ: còn hạn + 1 tháng; hết hạn + 1 tháng; 31/01 + 1 tháng → 28/02 (29/02 năm nhuận); 29/02 + 1 năm; + N ngày; ranh giới 23:59:59; tiến trình chạy với `TZ=UTC` và `TZ=Asia/Ho_Chi_Minh` cho kết quả như nhau.
-3. Hàm tương đương phía frontend (dayjs) để hiện "Hết hạn dự kiến" có test cho cùng các ca trên.
+3. Giao diện hiện "Hết hạn dự kiến" theo `newExpiresAt` của `POST /orders/quote` (Story 2.7). Chỉ viết hàm dayjs tương đương khi cần hiện tức thì; nếu viết thì dùng chung bộ test vector với backend (đặt trong `packages/shared`).
 
 ### Story 2.2: Phạm vi dữ liệu theo vai trò
 *(PRD mục 3, A6)*
 
 **Tiêu chí chấp nhận:**
-1. `CustomerScopeService` có `customerWhere`, `orderWhere`, `findCustomerOrThrow`, `findOrderOrThrow`, `assertCanManage`. Ngoài phạm vi thì trả **404 NOT_FOUND**.
+1. `CustomerScopeService` có `customerWhere` (kèm tùy chọn `{ includeDeleted: true }` cho thùng rác, `architecture.md` 6.3), `orderWhere`, `findCustomerOrThrow`, `findOrderOrThrow`, `assertCanManage`. Ngoài phạm vi thì trả **404 NOT_FOUND**.
 2. Có tiện ích test e2e `asStaff(a)`, `asStaff(b)`, `asAdmin()` và mẫu "ma trận phạm vi". Mọi story về sau thêm endpoint thì phải thêm dòng vào ma trận này.
 
 ### Story 2.3: Gói dịch vụ và bảng giá
@@ -157,7 +164,7 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 *(FR-20, 22, 23)*
 
 **Tiêu chí chấp nhận:**
-1. `POST /customers` tạo khách với `code` từ sequence (`KH000001`), `createdById = ownerId = người tạo`, mật khẩu băm Argon2id, username chữ thường, duy nhất (`409 USERNAME_TAKEN`).
+1. `POST /customers` tạo khách với `code` từ sequence (`KH000001`), `createdById = ownerId = người tạo`, mật khẩu băm Argon2id, username chữ thường, duy nhất trong các khách chưa xóa (`409 USERNAME_TAKEN`).
 2. Story này chỉ tạo khách chưa kích hoạt (`expiresAt = null`). Các lựa chọn kích hoạt khi tạo khách được nối vào ở các story sau: "Chờ thanh toán" ở 2.7, "Kích hoạt ngay" ở 2.9, "Dùng thử" ở 2.10. Thiết kế body với trường `activation` tùy chọn để mở rộng không phá vỡ API.
 3. `GET /customers` hỗ trợ tìm kiếm, lọc trạng thái (bằng điều kiện SQL), gói, `ownerId` (chỉ ADMIN), khoảng ngày hết hạn, sắp xếp, phân trang. Mỗi dòng có `status`, `daysLeft`, `activeDevices`, `createdBy{id,fullName}`, `owner{id,fullName}`. Với STAFF thì không trả `createdBy` / `owner`.
 4. Trả kèm số đếm cho từng thẻ lọc nhanh (trong phạm vi).
@@ -170,16 +177,17 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 **Tiêu chí chấp nhận:**
 1. Trang chi tiết đúng UX 3.5 với tab Thông tin và khung các tab còn lại (nội dung sẽ được bổ sung ở các story sau).
 2. `PATCH /customers/:id` sửa thông tin (không sửa được `code`, `createdById`, `ownerId`, `expiresAt` qua endpoint này).
-3. `POST /lock {reason}` đặt `locked`, kết thúc mọi phiên với lý do `ACCOUNT_LOCKED`. `POST /unlock` bỏ khóa.
+3. `POST /lock {reason}` đặt `locked` kèm lý do, không kết thúc phiên: lần check / heartbeat kế tiếp của phần mềm nhận envelope `LOCKED` kèm lý do (Story 3.3). `POST /unlock` bỏ khóa.
 4. `POST /reset-password` sinh mật khẩu tạm (hiện một lần), bật `mustChangePassword`, kết thúc mọi phiên với lý do `PASSWORD_RESET`.
-5. `DELETE /customers/:id` xóa mềm và kết thúc mọi phiên (`ACCOUNT_DELETED`).
+5. `DELETE /customers/:id` xóa mềm, không kết thúc phiên: lần check / heartbeat kế tiếp nhận envelope `DELETED` (Story 3.3).
 6. Có audit cho từng thao tác. Có ma trận phạm vi.
+7. `GET /customers/:id/audit` (ADMIN, STAFF trong phạm vi) trả nhật ký có `customerId` của khách, phân trang. Tab Nhật ký trong chi tiết khách hiện bảng chỉ đọc (UX 3.5). Có ma trận phạm vi.
 
 ### Story 2.6: Mã giảm giá
 *(FR-50)*
 
 **Tiêu chí chấp nhận:**
-1. CRUD `/discount-codes` chỉ ADMIN. Mã lưu chữ hoa, duy nhất. PERCENT có giá trị 1–100, FIXED > 0.
+1. CRUD `/discount-codes` chỉ ADMIN. Mã lưu chữ hoa, duy nhất trong các mã chưa xóa (`409 DISCOUNT_CODE_TAKEN`). PERCENT có giá trị 1–100, FIXED > 0.
 2. `POST /discount-codes/validate {code, planId?, listPrice}` → `{valid, discountAmount, reason?}` với các lý do `NOT_FOUND`, `INACTIVE`, `NOT_STARTED`, `EXPIRED`, `EXHAUSTED`, `PLAN_NOT_APPLICABLE`.
 3. Hàm `calcDiscount(listPrice, code)` làm tròn xuống tới đồng, không âm, có unit test.
 4. Trang Mã giảm giá đúng UX 3.12.
@@ -214,6 +222,9 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 5. Tạo khách chế độ `ACTIVATE_NOW` và nút "Gia hạn nhanh" ở chi tiết khách dùng chung luồng tạo + xác nhận trong một request (`POST /orders?confirm=true`).
 6. `RenewModal` đúng UX 3.6: hiện tóm tắt hạn hiện tại → hạn mới, nút ghi số tiền, chống bấm hai lần.
 7. Không có job nào tự gia hạn. Hết hạn mà chưa xác nhận thì License API trả `EXPIRED` (kiểm tra ở Epic 3).
+8. Nhân viên xác nhận đơn thì ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` cho mọi Admin đang hoạt động (bảng có từ Story 1.2). Phát realtime do Story 5.1 bổ sung.
+9. Lúc xác nhận, đơn lưu `prevState` (ảnh chụp khách để void khôi phục) và `commissionRate` (tỉ lệ hiện tại của người tạo đơn), theo `architecture.md` 6.4.
+10. Xác nhận lỗi (transaction rollback) thì không để lại file ảnh biên lai (có test).
 
 ### Story 2.10: Dùng thử
 *(FR-21c, 55, 57)*
@@ -229,7 +240,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 
 **Tiêu chí chấp nhận:**
 1. `POST /customers/:id/set-expiry {expiresAt, reason}` chỉ ADMIN, bắt buộc lý do, ghi audit kèm trước / sau.
-2. `POST /orders/:id/void {reason}` chỉ ADMIN, chỉ áp dụng cho đơn hoàn tất mới nhất (`newExpiresAt == customer.expiresAt`). Ngược lại trả `409 VOID_NOT_LATEST`. Khôi phục `prevExpiresAt`, giảm `usedCount` của mã giảm giá.
+2. `POST /orders/:id/void {reason}` chỉ ADMIN, chỉ áp dụng cho đơn hoàn tất mới nhất (`newExpiresAt == customer.expiresAt`). Ngược lại trả `409 VOID_NOT_LATEST`. Khôi phục khách nguyên trạng từ `prevState` của đơn (`expiresAt`, `isTrial`, `currentPlanId`, `maxDevices`, `firstActivatedAt`), giảm `usedCount` của mã giảm giá, giữ `receiptNo` trên đơn đã void.
 3. `POST /customers/transfer-owner {customerIds, toStaffId}` chỉ ADMIN. Nhân viên đích phải đang hoạt động. `createdById` giữ nguyên. Ghi audit cho từng khách.
 4. Giao diện: menu ⋯ ở chi tiết khách, thao tác hàng loạt ở danh sách (chỉ Admin).
 
@@ -261,6 +272,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. `LicenseSigner.sign(payload) → {kid, license, sig}` đúng `architecture.md` 8.1. Có test xác minh bằng `crypto.verify` và một test "sửa 1 byte thì xác minh thất bại".
 3. `GET /api/admin/settings/public-key` trả `{kid, publicKey}`.
 4. Thiếu file khóa thì API không khởi động (fail fast).
+5. `cli generate-keys` sinh được cặp khóa dự phòng `k2`; khóa công khai `k2` được nhúng sẵn cùng `k1` trong `PUBLIC_KEYS` của phần mềm (`architecture.md` 8.2, 8.3).
 
 ### Story 3.2: Đăng nhập phần mềm, thiết bị, phiên, dùng thử theo máy
 *(FR-60, 56, 63, 64, 75, 76)*
@@ -273,17 +285,21 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 5. Mọi lần đăng nhập ghi `LoginEvent` (kết quả, lý do, IP, thiết bị, phiên bản). Sai 5 lần / 15 phút → `429 RATE_LIMITED`.
 6. `mustChangePassword` → đăng nhập thành công với `mustChangePassword: true`. Mọi endpoint client khác ngoài change-password và logout trả `403 MUST_CHANGE_PASSWORD`.
 7. E2E test cho từng ca trên.
+8. Lỗi trả theo định dạng `{ error: { code, message, details } }`. `LOCKED`, `DELETED`, `DEVICE_LIMIT`, `TRIAL_USED_ON_DEVICE` kèm envelope ký trong `details.envelope` (bảng mã `architecture.md` 8.5).
+9. Kiểm tra hết bước 1–5 rồi mới ghi, toàn bộ trong một transaction khóa dòng khách (`architecture.md` 7.3). Đăng nhập bị từ chối không tạo hay bỏ thu hồi thiết bị, không ghi `TrialDeviceUsage`, không kết thúc phiên cũ; chỉ ghi `LoginEvent` FAILED (có e2e).
+10. `fingerprint` phải là hex chữ thường 64 ký tự (sai thì `400 VALIDATION_ERROR`). Server lưu nguyên chuỗi, không băm lại; envelope trả lại đúng chuỗi đó.
 
 ### Story 3.3: Kiểm tra license và heartbeat
 *(FR-61, 62, 66 phần server, 67 phần server, A2)*
 
 **Tiêu chí chấp nhận:**
 1. `POST /license/check {nonce}` và `POST /license/heartbeat {nonce}` qua `ClientSessionGuard`, trả envelope đã ký có `serverTime`, `nonce` lặp lại, `offlineValidUntil` theo 8.1, `daysLeft`, `warn`.
-2. Thứ tự ưu tiên trạng thái đúng 8.1. Khách hết hạn (dù mới 1 giây) nhận `EXPIRED`. Khách bị khóa nhận `LOCKED` kèm `reason`.
+2. Thứ tự ưu tiên trạng thái đúng 8.1. Khách hết hạn (dù mới 1 giây) nhận `EXPIRED`. Khách bị khóa nhận `LOCKED` kèm `reason`, khách đã xóa mềm nhận `DELETED` (khóa và xóa mềm không kết thúc phiên).
 3. Heartbeat cộng phút vào `UsageDaily` theo ngày giờ VN, với `delta` bị chặn ở `2 × interval`. Cập nhật `lastHeartbeatAt` và `customer.lastSeenAt`.
-4. Phiên đã kết thúc → `401` với mã tương ứng lý do (`SESSION_REVOKED`, `DEVICE_REVOKED`, `ACCOUNT_LOCKED`, `ACCOUNT_DELETED`, `PASSWORD_RESET`).
+4. Phiên đã kết thúc → `401` với mã tương ứng lý do (`SESSION_REVOKED`, `DEVICE_REVOKED`, `PASSWORD_RESET`; bảng mã `architecture.md` 8.5).
 5. Fingerprint header khác thiết bị của phiên → `401 SESSION_REVOKED`.
 6. Rate limit 30 request / phút / phiên. p95 < 300 ms trong test tải nhẹ (k6 hoặc autocannon, 50 rps).
+7. Check đặt `lastHeartbeatAt = now` mà không cộng phút: heartbeat đầu tiên sau khi mở lại app không cộng dư thời gian app đã tắt (có test).
 
 ### Story 3.4: Phiên bản phần mềm và bắt buộc cập nhật
 *(FR-71, FR-115, D6)*
@@ -307,7 +323,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 **Tiêu chí chấp nhận:**
 1. `GET /account` trả đủ trường FR-69 (5 đơn hoàn tất gần nhất, người phụ trách gồm tên, SĐT, Zalo).
 2. `GET /renewal-info` trả bảng giá đang bán, ngân hàng, `transferContent = "GH " + customer.code`, QR (PNG base64 + payload) theo gói mặc định, người phụ trách.
-3. `GET /meta` công khai, trả liên hệ hỗ trợ từ `company`.
+3. `GET /meta` công khai, trả liên hệ hỗ trợ từ `company` và `logoUrl` (`null` khi chưa có logo). `GET /logo` công khai trả ảnh logo.
 4. `POST /auth/change-password`: bình thường cần mật khẩu hiện tại. Khi `mustChangePassword` thì không cần. Đổi xong tắt cờ.
 5. `POST /auth/logout` kết thúc phiên (`LOGOUT`).
 
@@ -334,7 +350,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Xác minh Ed25519 bằng `@noble/ed25519` (hoặc `node:crypto`), kiểm tra nonce và fingerprint.
 3. Lưu trữ trừu tượng qua interface `SecureStore` (có bản `MemoryStore` cho test và `FileStore` cho Node).
 4. Test với server giả: offline trong grace thì mở được; quá grace thì chặn; chỉnh giờ lùi thì chặn; chữ ký sai thì chặn; envelope EXPIRED đã lưu không bị vượt qua khi offline.
-5. `client-sdk/PROTOCOL.md` là bản sao mục 8 kiến trúc, kèm bảng mã trạng thái và thông điệp tiếng Việt.
+5. `client-sdk/PROTOCOL.md` là bản sao mục 8 kiến trúc, kèm bảng mã trạng thái và thông điệp tiếng Việt (mục 8.5).
 
 ### Story 4.2: Màn hình đăng nhập trong phần mềm
 *(FR-80, 87, A1, UX 4.2)*
@@ -386,24 +402,26 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 **Tiêu chí chấp nhận:**
 1. `NotificationsCron` chạy mỗi giờ và khi khởi động, có `pg_try_advisory_lock`, đúng `architecture.md` mục 9.
 2. Khách còn ≤ `warnDays` (mặc định 2) ngày tạo `EXPIRING_SOON` cho người phụ trách và mọi Admin. Không tạo trùng khi cron chạy lại. Gia hạn xong (đổi `expiresAt`) rồi lại sắp hết hạn thì tạo thông báo mới.
-3. `EXPIRED`, `ORDER_PENDING_LONG`, `ORDER_COMPLETED_BY_STAFF` (gọi từ Story 2.9) hoạt động đúng người nhận.
+3. `EXPIRED`, `ORDER_PENDING_LONG`, `ORDER_COMPLETED_BY_STAFF` (bản ghi do Story 2.9 ghi trực tiếp; story này bổ sung phát realtime) hoạt động đúng người nhận.
 4. Test: nhân viên B không bao giờ nhận thông báo về khách của A.
+5. `ORDER_PENDING_LONG` gửi người phụ trách hiện tại của khách và mọi Admin, chống trùng theo `orderId`. Test: sau khi chuyển người phụ trách, người tạo đơn cũ không nhận.
 
 ### Story 5.2: Chuông thông báo realtime và toast
 *(FR-92, D1)*
 
 **Tiêu chí chấp nhận:**
-1. Gateway Socket.IO `/ws` xác thực bằng access token, cho socket vào phòng `user:{id}`, phát `notification:new` và `notification:count`.
+1. Gateway Socket.IO `path: '/ws'` (namespace mặc định, cùng `path` ở `socket.io-client`, `architecture.md` 7.1) xác thực bằng access token, cho socket vào phòng `user:{id}`, phát `notification:new` và `notification:count`.
 2. API `GET /notifications`, `unread-count`, `:id/read`, `read-all`.
 3. `NotificationBell` đúng UX 3.11. Thông báo mới **bật toast** góc phải trên ngay khi đang mở web. Bấm vào mở chi tiết khách và đánh dấu đã đọc.
 4. Mất kết nối WebSocket thì tự kết nối lại (kèm làm mới token). Khi kết nối lại thì tải lại số chưa đọc.
+5. Admin tắt hoặc xóa nhân viên (Story 1.10) thì server ngắt ngay mọi socket trong phòng `user:{id}`; kết nối lại bị từ chối.
 
 ### Story 5.3: Hộp thoại tóm tắt khi đăng nhập và trang Tất cả thông báo
 *(FR-93, 95)*
 
 **Tiêu chí chấp nhận:**
-1. `GET /notifications/login-summary` → `{expiringSoon, expired}` trong phạm vi.
-2. Sau khi đăng nhập (một lần mỗi phiên đăng nhập), nếu có số > 0 thì hiện Modal đúng UX 3.1. [Xem danh sách] mở Lịch hết hạn tab tương ứng.
+1. `GET /notifications/login-summary` → `{expiringSoon, expired}` trong phạm vi. `expired` dùng cùng điều kiện với cron `EXPIRED` (hết hạn trong 7 ngày qua, chưa gia hạn).
+2. Sau khi đăng nhập (một lần mỗi phiên đăng nhập), nếu có số > 0 thì hiện Modal đúng UX 3.1. [Xem danh sách] tạm mở Danh sách khách với bộ lọc tương ứng (Sắp hết hạn / Hết hạn); Story 6.4 đổi đích sang Lịch hết hạn tab tương ứng.
 3. Trang `/notifications`: lọc loại, đã đọc / chưa đọc, phân trang.
 
 ---
@@ -423,9 +441,10 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 *(FR-100, D8)*
 
 **Tiêu chí chấp nhận:**
-1. `GET /stats/dashboard?staffId=` trả đủ thẻ số, chuỗi biểu đồ và hai danh sách nhanh ở FR-100 (trong phạm vi). Cache 60 giây.
+1. `GET /stats/dashboard?staffId=` trả đủ thẻ số, chuỗi biểu đồ và hai danh sách nhanh ở FR-100 (trong phạm vi). Cache 60 giây theo khóa `ADMIN:{staffId|all}` hoặc `STAFF:{user.id}`.
 2. Trang Dashboard đúng UX 3.2. Thẻ "Sắp hết hạn" và "Đã hết hạn" bấm được để chuyển trang.
 3. Admin có bộ chọn nhân viên. Nhân viên không thấy biểu đồ top nhân viên.
+4. Ma trận phạm vi cho dashboard: nhân viên B gọi ngay sau nhân viên A (cache còn hiệu lực) vẫn chỉ thấy số liệu của mình.
 
 ### Story 6.3: Doanh thu và số lượng bán
 *(FR-104, 107, A9)*
@@ -434,15 +453,16 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 1. `GET /stats/revenue?from&to&groupBy&planId&staffId` theo SQL tham chiếu ở `architecture.md` mục 10. Đơn `VOIDED` không tính.
 2. Component `DateRangeFilter` dùng chung cho mọi trang thống kê với các mốc FR-107 (Hôm nay · 7 ngày · Tháng này · Tháng trước · Năm nay · Tùy chọn).
 3. Trang đúng UX 3.10 (thẻ tổng, biểu đồ cột chồng theo gói, bảng). Xuất Excel.
-4. Test số liệu với dữ liệu mẫu cố định (gồm đơn ở ranh giới 00:00 giờ VN).
+4. Test số liệu với dữ liệu mẫu cố định (gồm đơn ở ranh giới 00:00 giờ VN). Test chạy SQL thật trên cột `timestamptz` với `TZ=UTC`: đơn trả lúc 23:30 và 00:30 giờ VN hôm sau rơi vào hai ngày khác nhau.
 
 ### Story 6.4: Lịch hết hạn
 *(FR-105, A9)*
 
 **Tiêu chí chấp nhận:**
-1. `GET /stats/expiry-calendar?month=YYYY-MM` → số khách hết hạn theo từng ngày. `GET /stats/expiring?range=today|2d|7d|30d|expired` → danh sách có phân trang.
+1. `GET /stats/expiry-calendar?month=YYYY-MM` → số khách hết hạn theo từng ngày. `GET /stats/expiring?range=today|warn|7d|30d|expired` (`warn` = còn ≤ `warnDays` ngày) → danh sách có phân trang.
 2. Trang Lịch hết hạn đúng UX 3.9: các tab nhanh, chế độ lịch tháng có badge màu, bấm ngày hiện danh sách, mỗi dòng có nút Gia hạn (mở `RenewModal`).
 3. Xuất Excel cho danh sách.
+4. Đổi đích nút [Xem danh sách] của hộp thoại tóm tắt khi đăng nhập (Story 5.3 TCCN 2) sang trang Lịch hết hạn, tab tương ứng.
 
 ### Story 6.5: Thống kê sử dụng
 *(FR-101, A9)*
@@ -471,7 +491,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 *(FR-106, C8)*
 
 **Tiêu chí chấp nhận:**
-1. `GET /stats/commission?from&to` nhóm theo người tạo đơn: số đơn, thực thu, tỉ lệ (lấy theo tỉ lệ hiện tại của nhân viên), tiền hoa hồng (làm tròn tới đồng). Có dòng tổng.
+1. `GET /stats/commission?from&to` nhóm theo người tạo đơn: số đơn, thực thu, tỉ lệ (lấy `Order.commissionRate` đã chốt lúc xác nhận, đổi tỉ lệ không làm thay đổi các tháng cũ), tiền hoa hồng (tính bằng `Prisma.Decimal` hoặc `numeric`, không dùng float, làm tròn xuống tới đồng). Có dòng tổng.
 2. Nhân viên chỉ thấy dòng của mình. Admin thấy tất cả, kể cả đơn do Admin tạo (tỉ lệ 0).
 3. Trang Hoa hồng đúng UX 3.10, xuất Excel.
 
@@ -484,7 +504,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 
 **Tiêu chí chấp nhận:**
 1. `GET /trash?type=` liệt kê bản ghi `deletedAt != null` theo loại (khách, nhân viên, gói, mã giảm giá, thông báo app). Nhân viên chỉ thấy khách của mình.
-2. `POST /trash/:type/:id/restore`: khôi phục nguyên trạng. Khách khôi phục giữ hạn và thiết bị, không khôi phục phiên. Username đã bị khách khác dùng thì `409 USERNAME_TAKEN`.
+2. `POST /trash/:type/:id/restore`: khôi phục nguyên trạng. Khách khôi phục giữ hạn và thiết bị, không khôi phục phiên (mọi phiên cũ được kết thúc với lý do `ACCOUNT_DELETED`, phần mềm phải đăng nhập lại). Username (khách, nhân viên) hoặc mã giảm giá đã bị bản ghi chưa xóa khác dùng thì `409 USERNAME_TAKEN` / `409 DISCOUNT_CODE_TAKEN`.
 3. `DELETE /trash/:type/:id` (ADMIN): xóa vĩnh viễn. Khách có đơn thì xóa kèm đơn, thiết bị, phiên, sự kiện đăng nhập, sử dụng (trong transaction). Nhật ký vẫn giữ.
 4. Trang Thùng rác đúng UX 3.12. Audit cho khôi phục và xóa vĩnh viễn.
 
@@ -496,6 +516,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Test bảo mật tự động: SQL injection cơ bản ở ô tìm kiếm, IDOR (ma trận phạm vi hoàn chỉnh cho mọi endpoint), upload file sai loại, refresh token tái sử dụng.
 3. Kiểm tra log không chứa mật khẩu / token (test chụp log).
 4. Chạy `pnpm audit` và xử lý lỗ hổng mức high trở lên.
+5. Kiểm tra sau Caddy thật: rate limit và khóa đăng nhập tính theo IP của client, không theo IP của Caddy (`trust proxy`, `architecture.md` mục 11).
 
 ### Story 7.3: Đóng gói và triển khai production
 *(NFR-03, 10)*
@@ -503,14 +524,23 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 **Tiêu chí chấp nhận:**
 1. `docker/api.Dockerfile`, `docker/admin.Dockerfile` build nhiều tầng. `docker-compose.yml` đúng `architecture.md` mục 12. `docker compose up -d` trên VPS mới chạy được toàn hệ thống với HTTPS.
 2. API tự chạy `prisma migrate deploy` khi khởi động. Khóa Ed25519 mount chỉ đọc.
-3. Container `backup` sao lưu 02:00 hằng ngày, giữ 14 bản. `docs/VAN-HANH.md` hướng dẫn cài đặt, sao lưu, khôi phục, xoay khóa, cập nhật phiên bản.
+3. Container `backup` sao lưu DB và volume `uploads` (ảnh biên lai) 02:00 hằng ngày, giữ 14 bản. `docs/VAN-HANH.md` hướng dẫn cài đặt, sao lưu, khôi phục, xoay khóa, cập nhật phiên bản, và quy trình cất khóa bí mật Ed25519 (`k1`, `k2` dự phòng) ngoại tuyến.
 4. Endpoint `/api/health` kiểm tra kết nối DB.
 
 ### Story 7.4: Kiểm thử tổng và nghiệm thu
 **Tiêu chí chấp nhận:**
 1. Kịch bản e2e đầy đủ: Admin tạo nhân viên → nhân viên tạo khách chờ thanh toán → quét QR → xác nhận → client tham chiếu đăng nhập và qua gate → Admin khóa → client bị chặn ở heartbeat → mở khóa → để hết hạn (giả lập thời gian) → client nhận EXPIRED → nhân viên gia hạn → client dùng lại được.
-2. Bảng truy vết PRD mục 7: mỗi mục có ít nhất một test hoặc bước nghiệm thu thủ công đã ghi kết quả.
+2. Bảng truy vết PRD mục 7: mỗi mục có ít nhất một test hoặc bước nghiệm thu thủ công đã ghi kết quả, trừ phần màn hình phần mềm (A1, A2, A3, D4–D7 phía phần mềm) chuyển sang Story 7.5.
 3. Không còn lỗi mức nghiêm trọng mở.
+4. Story này không gồm màn hình phần mềm: dùng client tham chiếu của Story 4.1, không cần Story 4.2–4.6.
+
+### Story 7.5: Nghiệm thu màn hình phần mềm
+*(PRD mục 7: A1, A2, A3, D4–D7; làm sau Epic 4)*
+
+**Tiêu chí chấp nhận:**
+1. Kịch bản của Story 7.4 TCCN 1 chạy lại trên phần mềm thật (thay client tham chiếu), đi qua đủ các màn hình UX mục 4.
+2. Các mục của bảng truy vết PRD mục 7 cần màn hình phần mềm (A1, A2, A3, D4, D5, D6, D7) có test hoặc bước nghiệm thu thủ công đã ghi kết quả.
+3. Thử offline và chỉnh giờ trên phần mềm thật đã ghi kết quả (`architecture.md` mục 13, hàng "Thủ công").
 
 ---
 
@@ -518,23 +548,23 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 
 | FR | Story | FR | Story |
 |---|---|---|---|
-| 01, 02, 05, 06 | 1.4, 1.5 | 60, 56, 63, 64, 75, 76 | 3.2 |
+| 01, 02, 05, 06 | 1.4, 1.5, 5.2 | 60, 56, 63, 64, 75, 76 | 3.2 |
 | 03 | 1.6 | 61, 62 | 3.3, 4.3 |
 | 04, 133 | 1.7 | 65 | 3.7 |
 | 10–14 | 1.10, 2.11 | 66, 67 | 3.3, 4.1 |
 | 20, 22, 23 | 2.1, 2.4 | 68, 134 | 3.1, 1.9 |
 | 21 | 2.4, 2.7, 2.9, 2.10 | 69, 70, 73, 74 | 3.6, 4.4, 4.5 |
 | 24 | 2.5, 2.12, 3.7, 6.5, 6.6 | 71, 115 | 3.4, 4.6 |
-| 25, 26, 27 | 2.5 | 72, 110, 111 | 3.5, 4.6 |
+| 25, 26, 27 | 2.5, 3.3 | 72, 110, 111 | 3.5, 4.6 |
 | 28, 53 | 6.1, 2.12 | 80, 87 | 4.2 |
 | 30–32 | 2.3 | 81 | 4.3 |
 | 40, 41, 43 | 2.7 | 82, 83 | 4.4 |
 | 42 | 2.8 | 84 | 4.5 |
 | 44, 45, 46, 49 | 2.1, 2.9 | 85, 86 | 4.6 |
-| 47, 48 | 2.11 | 90, 91, 94 | 5.1 |
+| 47, 48 | 2.11 | 90, 91, 94 | 5.1, 2.9 |
 | 50 | 2.6 | 92 | 5.2 |
-| 51 | 2.12 | 93, 95 | 5.3 |
+| 51 | 2.12 | 93, 95 | 5.3, 6.4 |
 | 52 | 2.13 | 100 | 6.2 |
 | 55, 57 | 2.10 | 101–107 | 6.3–6.8 |
-| 120–122 | 1.8 | 125, 126 | 7.1 |
-| 130–132 | 1.9 | NFR | 7.2, 7.3, 7.4 |
+| 120–122 | 1.8, 6.1 | 125, 126 | 7.1 |
+| 130–132 | 1.9, 3.6 | NFR | 7.2, 7.3, 7.4, 7.5 |

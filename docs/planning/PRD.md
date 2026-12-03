@@ -55,9 +55,9 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**. P
 
 **H1. Bán mới (Nhân viên):** tạo khách → chọn gói (hoặc nhập thời hạn theo ngày/tháng/năm) → hệ thống tạo đơn "Chờ thanh toán" kèm mã chuyển khoản và mã VietQR → gửi QR cho khách → khách chuyển khoản → nhân viên kiểm tra app ngân hàng → bấm **"Xác nhận đã thu & kích hoạt"** (tùy cấu hình thì phải đính kèm ảnh biên lai) → khách đăng nhập phần mềm dùng được ngay.
 
-**H2. Gia hạn:** hệ thống báo trên web khi khách còn ≤ 2 ngày → nhân viên liên hệ khách → tạo đơn gia hạn → xác nhận đã thu → hạn mới = (hạn cũ nếu còn hạn, ngược lại là hôm nay) + thời hạn gói.
+**H2. Gia hạn:** hệ thống báo trên web khi khách còn ≤ `warn_days` ngày (mặc định 2) → nhân viên liên hệ khách → tạo đơn gia hạn → xác nhận đã thu → hạn mới = (hạn cũ nếu còn hạn, ngược lại là hôm nay) + thời hạn gói.
 
-**H3. Khách dùng phần mềm:** mở app → đăng nhập (lần đầu) → license gate gọi server → còn hạn thì vào app (nếu còn ≤ 2 ngày thì hiện banner cảnh báo) → trong lúc dùng, heartbeat mỗi 5 phút → nếu hết hạn hoặc bị khóa thì chuyển sang màn hình "Đã hết hạn" có QR gia hạn và thông tin liên hệ.
+**H3. Khách dùng phần mềm:** mở app → đăng nhập (lần đầu) → license gate gọi server → còn hạn thì vào app (nếu còn ≤ `warn_days` ngày, mặc định 2, thì hiện banner cảnh báo) → trong lúc dùng, heartbeat mỗi 5 phút → nếu hết hạn hoặc bị khóa thì chuyển sang màn hình "Đã hết hạn" có QR gia hạn và thông tin liên hệ.
 
 **H4. Admin giám sát:** dashboard → doanh thu, số bán, sắp hết hạn → lọc theo nhân viên → xem ai tạo khách nào → xuất Excel.
 
@@ -76,7 +76,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 
 ### 5.2 Quản lý nhân viên (chỉ Admin)
 
-- **FR-10** Admin tạo nhân viên: họ tên, username, mật khẩu tạm, số điện thoại, Zalo, tỉ lệ hoa hồng (%), trạng thái (Kích hoạt / Khóa). [A7, C8]
+- **FR-10** Admin tạo nhân viên: họ tên, username, mật khẩu tạm, số điện thoại, Zalo, email (tùy chọn, để nhận link quên mật khẩu ở FR-04), tỉ lệ hoa hồng (%), trạng thái (Kích hoạt / Khóa). [A7, C8]
 - **FR-11** Admin kích hoạt, khóa, sửa, reset mật khẩu nhân viên. Nhân viên được reset phải đổi mật khẩu ở lần đăng nhập kế tiếp. [A7, B10]
 - **FR-12** Danh sách nhân viên hiện số khách đang phụ trách, số đơn và doanh thu tháng này.
 - **FR-13** Admin chuyển một hoặc nhiều khách từ nhân viên A sang nhân viên B. `created_by` giữ nguyên, `owner` đổi. Có ghi nhật ký.
@@ -91,13 +91,13 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
   - Bị khóa: `locked = true`
   - Chờ thanh toán: chưa có `expires_at`
   - Hết hạn: `now > expires_at`
-  - Sắp hết hạn: `expires_at - now ≤ warn_days` (mặc định 2 ngày)
+  - Sắp hết hạn: số ngày lịch còn lại theo giờ Việt Nam (ngày của `expires_at` trừ hôm nay) ≤ `warn_days` (mặc định 2)
   - Dùng thử: đang trong thời gian thử
   - Đang hoạt động: các trường hợp còn lại
 - **FR-24** Trang chi tiết khách gồm các tab: Thông tin · Giao dịch · Thiết bị · Phiên đăng nhập · Lịch sử đăng nhập · Sử dụng (biểu đồ) · Nhật ký thao tác. [A9, C3]
-- **FR-25** Khóa / mở khóa tài khoản kèm lý do. Khi khóa, mọi phiên bị thu hồi. Lần check hoặc heartbeat kế tiếp phần mềm bị chặn và hiện lý do. [B7]
+- **FR-25** Khóa / mở khóa tài khoản kèm lý do. Khi khóa, phiên không bị thu hồi: lần check hoặc heartbeat kế tiếp trả trạng thái `LOCKED` kèm lý do, phần mềm bị chặn và hiện lý do. [B7]
 - **FR-26** Reset mật khẩu khách: sinh mật khẩu tạm, khách phải đổi khi đăng nhập lại. [B10]
-- **FR-27** Xóa khách là xóa mềm, khách không đăng nhập được nữa. Khôi phục được từ thùng rác. [D9]
+- **FR-27** Xóa khách là xóa mềm, khách không đăng nhập được nữa. Phần mềm đang mở nhận trạng thái `DELETED` ở lần check hoặc heartbeat kế tiếp. Khôi phục được từ thùng rác. [D9]
 - **FR-28** Xuất danh sách khách (theo bộ lọc hiện tại) ra Excel. [C9]
 
 ### 5.4 Gói dịch vụ và bảng giá (Admin)
@@ -124,7 +124,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 - **FR-49** **Hết hạn mà chưa có ai bấm xác nhận gia hạn thì khách không dùng được phần mềm.** Không có gia hạn tự động. [A5]
 - **FR-50** **Mã giảm giá:** mã, loại (phần trăm / số tiền cố định), giá trị, ngày bắt đầu và kết thúc, số lượt dùng tối đa, áp dụng cho gói nào (để trống là tất cả), đang bật / tắt. Số tiền phải trả = giá − giảm, tối thiểu 0. Một lượt dùng chỉ được trừ khi đơn hoàn tất. [C7]
 - **FR-51** **Lịch sử giao dịch** của từng khách: ngày, loại, gói / thời hạn, giá gốc, giảm giá, thực thu, mã chuyển khoản, người tạo đơn, người xác nhận, hạn trước → hạn sau, ảnh biên lai, trạng thái. [C3]
-- **FR-52** **Phiếu thu PDF** cho đơn đã hoàn tất. Số phiếu `PT-YYYYMM-NNNN`. Nội dung: thông tin công ty (từ cấu hình), khách, gói, thời hạn áp dụng (từ → đến), giá, giảm giá, thực thu (bằng số và bằng chữ), phương thức, người thu, ngày. Hiển thị đúng tiếng Việt có dấu. [C10]
+- **FR-52** **Phiếu thu PDF** cho đơn đã hoàn tất. Số phiếu `PT-YYYYMM-NNNN` (`YYYYMM` là tháng theo giờ Việt Nam của thời điểm xác nhận). Nội dung: thông tin công ty (từ cấu hình), khách, gói, thời hạn áp dụng (từ → đến), giá, giảm giá, thực thu (bằng số và bằng chữ), phương thức, người thu, ngày. Hiển thị đúng tiếng Việt có dấu. [C10]
 - **FR-53** Danh sách đơn toàn hệ thống (Admin) hoặc của mình (Nhân viên): lọc theo trạng thái, ngày, gói, nhân viên. Xuất Excel. [C9]
 
 ### 5.6 Dùng thử
@@ -153,7 +153,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 - **FR-75** Mỗi lần đăng nhập (thành công / thất bại kèm lý do), mỗi lần check bị từ chối đều được ghi lại cùng IP, thiết bị, phiên bản app. [A9]
 - **FR-76** Giới hạn tần suất: đăng nhập sai 5 lần / 15 phút theo username + IP thì tạm khóa 15 phút. Check và heartbeat tối đa 30 lần / phút / phiên.
 
-**Mã trạng thái license** (dùng chung cho login / check / heartbeat): `ACTIVE`, `TRIAL`, `EXPIRED`, `PENDING_PAYMENT`, `LOCKED`, `DELETED`, `DEVICE_LIMIT`, `DEVICE_REVOKED`, `SESSION_REVOKED`, `TRIAL_USED_ON_DEVICE`, `UPDATE_REQUIRED`, `INVALID_CREDENTIALS`, `RATE_LIMITED`, `MUST_CHANGE_PASSWORD`.
+**Mã trạng thái license** (dùng chung cho login / check / heartbeat): danh sách duy nhất, kèm mã HTTP, có envelope ký hay không và thông điệp tiếng Việt, nằm ở bảng `architecture.md` mục 8.5.
 
 ### 5.8 Màn hình trong phần mềm (module tích hợp)
 
@@ -174,8 +174,8 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
   - Chống trùng: mỗi khách mỗi loại chỉ một thông báo cho mỗi giá trị `expires_at`. [A8]
 - **FR-91** Người nhận: người phụ trách khách đó và **tất cả Admin**. Nhân viên không bao giờ nhận thông báo về khách của người khác. [A6, A8]
 - **FR-92** **Chuông thông báo realtime** (WebSocket) trên thanh trên cùng: số chưa đọc, danh sách thả xuống, bấm vào mở chi tiết khách, "đánh dấu đã đọc", "đọc tất cả". Thông báo mới **bật lên dạng toast** ngay khi đang mở web. [D1, A8]
-- **FR-93** Khi đăng nhập web admin, nếu có khách sắp hết hạn hoặc vừa hết hạn trong phạm vi của mình thì **hiện hộp thoại tóm tắt**: "X tài khoản sắp hết hạn trong 2 ngày, Y tài khoản đã hết hạn", kèm nút xem danh sách. [A8]
-- **FR-94** Các loại thông báo khác: `ORDER_COMPLETED_BY_STAFF` (gửi Admin khi nhân viên xác nhận thu tiền), `ORDER_PENDING_LONG` (đơn chờ thanh toán quá 3 ngày, gửi người tạo đơn).
+- **FR-93** Khi đăng nhập web admin, nếu có khách sắp hết hạn hoặc vừa hết hạn (hết hạn trong 7 ngày qua mà chưa gia hạn, cùng điều kiện với `EXPIRED` ở FR-90) trong phạm vi của mình thì **hiện hộp thoại tóm tắt**: "X tài khoản sắp hết hạn trong `warn_days` ngày (mặc định 2), Y tài khoản đã hết hạn", kèm nút xem danh sách. [A8]
+- **FR-94** Các loại thông báo khác: `ORDER_COMPLETED_BY_STAFF` (gửi Admin khi nhân viên xác nhận thu tiền), `ORDER_PENDING_LONG` (đơn chờ thanh toán quá 3 ngày, gửi người phụ trách hiện tại của khách và tất cả Admin).
 - **FR-95** Trang **Tất cả thông báo**: lọc theo loại, đã đọc / chưa đọc, phân trang.
 
 ### 5.10 Thống kê và báo cáo
@@ -183,14 +183,14 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 Mọi thống kê đều theo phạm vi vai trò. Admin có thêm bộ lọc "Nhân viên". Mọi bảng đều xuất được Excel. [C9]
 
 - **FR-100** **Dashboard** [D8]:
-  - Thẻ số: tổng khách · đang hoạt động · dùng thử · sắp hết hạn (≤ 2 ngày) · đã hết hạn · chờ thanh toán · đang online (heartbeat trong 10 phút gần nhất) · doanh thu hôm nay · doanh thu tháng này (so với tháng trước) · số đơn tháng này.
+  - Thẻ số: tổng khách · đang hoạt động · dùng thử · sắp hết hạn (≤ `warn_days` ngày, mặc định 2) · đã hết hạn · chờ thanh toán · đang online (heartbeat trong 10 phút gần nhất) · doanh thu hôm nay · doanh thu tháng này (so với tháng trước) · số đơn tháng này.
   - Biểu đồ: doanh thu 30 ngày (cột) · doanh thu 12 tháng (đường) · khách mới theo tháng · lượt đăng nhập 30 ngày · tỉ trọng doanh thu theo gói (tròn) · top 5 nhân viên theo doanh thu (chỉ Admin).
   - Danh sách nhanh: 10 khách sắp hết hạn gần nhất · 10 đơn chờ thanh toán.
 - **FR-101** **Thống kê sử dụng** [A9]: số khách hoạt động theo ngày (DAU), tổng giờ sử dụng theo ngày / tháng, thời lượng trung bình mỗi phiên, top khách dùng nhiều nhất, phân bố theo phiên bản app và hệ điều hành. Lọc theo khoảng ngày, gói, nhân viên.
 - **FR-102** **Thống kê đăng nhập** [A9]: số lượt thành công / thất bại theo ngày, bảng chi tiết (thời gian, khách, kết quả, lý do, IP, thiết bị, phiên bản). Lọc theo khách, kết quả, khoảng ngày.
 - **FR-103** **Thống kê theo tài khoản** [A9]: bảng mỗi khách một dòng gồm tổng tiền đã trả, số lần gia hạn, ngày kích hoạt đầu, ngày hết hạn, tổng giờ dùng, số lần đăng nhập, lần cuối online. Bấm vào mở chi tiết khách (tab Sử dụng có biểu đồ theo ngày).
 - **FR-104** **Doanh thu và số lượng bán** [A9]: nhóm theo **ngày / tháng / năm**, theo gói, theo nhân viên. Chỉ số: số đơn hoàn tất, số khách mới, số lượt gia hạn, tổng tiền gốc, tổng giảm giá, tổng thực thu. Đơn `VOIDED` không tính.
-- **FR-105** **Lịch hết hạn** [A9]: lịch tháng, mỗi ô ngày hiện số khách hết hạn ngày đó (tô màu theo mức độ). Bấm vào ngày thì hiện danh sách. Kèm các tab nhanh: Hôm nay · Trong 2 ngày · 7 ngày · 30 ngày · Đã hết hạn chưa gia hạn.
+- **FR-105** **Lịch hết hạn** [A9]: lịch tháng, mỗi ô ngày hiện số khách hết hạn ngày đó (tô màu theo mức độ). Bấm vào ngày thì hiện danh sách. Kèm các tab nhanh: Hôm nay · Trong `warn_days` ngày (mặc định 2) · 7 ngày · 30 ngày · Đã hết hạn chưa gia hạn.
 - **FR-106** **Doanh số và hoa hồng nhân viên** (Admin xem tất cả, Nhân viên chỉ xem của mình) [C8]: theo khoảng thời gian, gồm số đơn, thực thu, tỉ lệ hoa hồng, tiền hoa hồng = thực thu × tỉ lệ. Người được tính doanh số là **người tạo đơn**.
 - **FR-107** Bộ lọc thời gian dùng chung: Hôm nay · 7 ngày · Tháng này · Tháng trước · Năm nay · Tùy chọn.
 

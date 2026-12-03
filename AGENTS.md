@@ -23,26 +23,27 @@ Khi có mâu thuẫn: **PRD quyết định "làm gì", architecture quyết đ�
 5. **Thời gian:** DB lưu UTC (`timestamptz`). Ngày nghiệp vụ (hết hạn 23:59:59, nhóm thống kê theo ngày) tính theo giờ VN. Test phải chạy đúng với `TZ=UTC`.
 6. **Tiền:** số nguyên VND (`Int`). Không dùng float. Hiển thị bằng `formatVnd()`.
 7. **Audit:** mọi thao tác thay đổi dữ liệu gọi `AuditService.log` với hằng số trong `packages/shared/audit-actions.ts`. Không bao giờ ghi mật khẩu, token, khóa.
-8. **License API:** mọi phản hồi check / heartbeat / login (trừ lỗi xác thực) trả **envelope ký Ed25519** đúng `architecture.md` mục 8. Không đổi định dạng payload khi chưa tăng `v` và cập nhật `client-sdk/PROTOCOL.md`.
+8. **License API:** mọi phản hồi check / heartbeat / login thành công, và các lỗi được đánh dấu có envelope trong bảng mã `architecture.md` mục 8.5, trả **envelope ký Ed25519** đúng `architecture.md` mục 8. Không đổi định dạng payload khi chưa tăng `v` và cập nhật `client-sdk/PROTOCOL.md`.
 9. Khóa bí mật Ed25519, file `.env`, ảnh biên lai **không bao giờ** được commit.
 10. Lỗi API theo định dạng `{ error: { code, message, details } }`. `code` là hằng số UPPER_SNAKE trong `packages/shared`. `message` tiếng Việt.
 
 ## Quy ước code
-- Backend: mỗi module có `*.module.ts`, `*.controller.ts`, `*.service.ts`, `dto/` (re-export schema từ shared), `*.spec.ts`. Controller mỏng, logic ở service. Truy vấn SQL thô chỉ dùng cho thống kê (`$queryRaw` có tham số, không nối chuỗi).
+- Backend: mỗi module có `*.module.ts`, `*.controller.ts`, `*.service.ts`, `dto/` (re-export schema từ shared), `*.spec.ts`. Controller mỏng, logic ở service. SQL thô chỉ dùng cho thống kê, khóa dòng (`SELECT … FOR UPDATE`), cập nhật nguyên tử, sequence và advisory lock; luôn `$queryRaw` / `$executeRaw` có tham số, không nối chuỗi.
 - Frontend: một thư mục mỗi trang trong `pages/`. Gọi API qua hook TanStack Query trong `api/` (`useCustomers`, `useConfirmOrder`, …). Component dùng chung trong `components/`. Không gọi axios trực tiếp trong component.
 - Đặt tên: `camelCase` cho biến và hàm, `PascalCase` cho component, class và model Prisma, `kebab-case` cho tên file frontend, `UPPER_SNAKE` cho hằng số và mã lỗi.
 - Phân trang trả `{ items, total, page, pageSize }`.
 
 ## Kiểm thử
-- Backend: Jest. E2E dùng PostgreSQL thật (`postgres-test` trong `docker-compose.dev.yml`), reset DB giữa các file test.
+- Backend: Jest. E2E dùng PostgreSQL thật (`postgres-test` trong `docker-compose.dev.yml`), reset DB giữa các file test, chạy tuần tự (`--runInBand`) vì các file dùng chung một DB.
 - Frontend: Vitest + Testing Library.
 - Story chưa có test cho các tiêu chí chấp nhận thì **chưa xong**.
 - Lệnh: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter api test:e2e`.
+- Story có endpoint thì cổng hoàn thành gồm cả `pnpm --filter api test:e2e` (cần Docker đang chạy `postgres-test`).
 
 ## Cách làm một story
 1. Đọc story trong `docs/planning/epics.md` (hoặc file story do BMad sinh ra) và các mục tài liệu được dẫn chiếu.
 2. Làm backend + test trước, rồi frontend.
-3. Chạy lint, typecheck, test. Tất cả phải xanh.
+3. Chạy lint, typecheck, test (và `pnpm --filter api test:e2e` nếu story có endpoint). Tất cả phải xanh.
 4. Ghi Dev Notes: quyết định nhỏ, thư viện thêm vào, kết quả kiểm thử thủ công (ví dụ quét VietQR).
 5. Không sửa phạm vi của story khác. Phát hiện thiếu sót thì ghi lại để PO hoặc PM xử lý.
 

@@ -42,3 +42,4 @@ Dự án chạy được, Admin đăng nhập, quản lý nhân viên, cấu hì
 ## Notes
 
 - Source conflict: Story 1.8 TCCN 3 yêu cầu `GET /audit-logs?format=xlsx`, nhưng `ExportService` chỉ có ở Story 6.1, làm sau Epic 1.
+- Decision (2026-12-03): Đã bỏ `format=xlsx` khỏi Story 1.8 TCCN 3; xuất Excel nhật ký làm ở Story 6.1 (TCCN 3). Bảng phủ FR-120–122 thêm 6.1. (architect-review mục 1.12)

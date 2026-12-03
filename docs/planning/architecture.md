@@ -27,6 +27,8 @@ inputDocuments:
 
 Một backend duy nhất phục vụ hai nhóm API. **PostgreSQL** là nguồn sự thật. Chưa cần Redis hay hàng đợi ở quy mô hiện tại.
 
+Giả định chạy **một instance API**: throttler, cache dashboard, cache của guard và Socket.IO đều giữ trạng thái trong bộ nhớ. Muốn chạy nhiều instance thì phải chuyển các trạng thái này sang Redis trước.
+
 ## 2. Quyết định kiến trúc (ADR tóm tắt)
 
 | # | Quyết định | Lý do |
@@ -47,13 +49,15 @@ Một backend duy nhất phục vụ hai nhóm API. **PostgreSQL** là nguồn s
 
 ## 3. Công nghệ
 
-> Agent dev: dùng **bản ổn định mới nhất** tại thời điểm cài đặt và chốt phiên bản trong `package.json`. Kiểm tra changelog nếu API khác với tài liệu này.
+> Agent dev: dùng **bản ổn định mới nhất** tại thời điểm cài đặt và chốt phiên bản trong `package.json`. Kiểm tra changelog nếu API khác với tài liệu này. Story 1.1 ghi bảng phiên bản đã chốt (Node, NestJS, Prisma, Zod, `nestjs-zod`, React, Ant Design, Luxon, …) vào cuối mục này; các story sau dùng đúng bảng đó, muốn nâng major thì ghi lý do vào Dev Notes.
 
 **Backend (`apps/api`):** Node.js LTS hiện hành, NestJS, Prisma, PostgreSQL 16 trở lên, `nestjs-zod`, `argon2`, `@nestjs/jwt`, `@nestjs/throttler`, `@nestjs/schedule`, `@nestjs/websockets` + `@nestjs/platform-socket.io`, `luxon`, `exceljs`, `pdfmake` (nhúng font có tiếng Việt, ví dụ Roboto hoặc Be Vietnam Pro), `qrcode`, `multer`, `helmet`, `cookie-parser`, `nestjs-pino`. Test: Jest + Supertest.
 
 **Admin (`apps/admin`):** React, Vite, TypeScript, React Router, TanStack Query, axios, Ant Design (ConfigProvider `vi_VN`), dayjs (plugin `utc`, `timezone`), Recharts, `socket.io-client`, zustand (lưu thông tin người dùng đang đăng nhập). Test: Vitest + Testing Library.
 
 **Shared (`packages/shared`):** enum, mã trạng thái license, schema Zod, type DTO, thông điệp lỗi tiếng Việt, hàm định dạng tiền.
+
+**Định dạng module (CJS / ESM):** NestJS mặc định CommonJS; Prisma 7 với generator `prisma-client` sinh mã TypeScript / ESM; `packages/shared` phải dùng được từ cả Vite (ESM) lẫn Nest. Story 1.1 chốt cách làm (ví dụ `packages/shared` build kép, hoặc chỉ dùng qua TS path + bundler; cấu hình `moduleFormat` của generator Prisma), ghi vào Dev Notes và bổ sung vào mục này.
 
 ## 4. Cấu trúc thư mục
 
@@ -199,14 +203,13 @@ enum SessionEndReason {
   KICKED_BY_NEW_LOGIN
   REVOKED_BY_ADMIN
   DEVICE_REVOKED
-  ACCOUNT_LOCKED
-  ACCOUNT_DELETED
+  ACCOUNT_DELETED                                       // khi khôi phục khách từ thùng rác (khóa / xóa mềm không kết thúc phiên)
   PASSWORD_RESET
 }
 
 model AdminUser {
   id                 String    @id @default(uuid()) @db.Uuid
-  username           String    @unique            // lưu chữ thường
+  username           String                       // lưu chữ thường; duy nhất trong bản ghi chưa xóa (index một phần, xem dưới)
   passwordHash       String
   fullName           String
   phone              String?
@@ -216,12 +219,10 @@ model AdminUser {
   isActive           Boolean   @default(true)
   commissionRate     Decimal   @default(0) @db.Decimal(5, 2)   // %
   mustChangePassword Boolean   @default(false)
-  failedLoginCount   Int       @default(0)
-  lockedUntil        DateTime?
   createdById        String?   @db.Uuid
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  deletedAt          DateTime?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime? @db.Timestamptz(3)
 
   createdCustomers   Customer[] @relation("CustomerCreatedBy")
   ownedCustomers     Customer[] @relation("CustomerOwner")
@@ -234,9 +235,9 @@ model RefreshToken {
   adminUserId  String    @db.Uuid
   tokenHash    String    @unique
   familyId     String    @db.Uuid            // phát hiện tái sử dụng → thu hồi cả họ
-  expiresAt    DateTime
-  revokedAt    DateTime?
-  createdAt    DateTime  @default(now())
+  expiresAt    DateTime @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
   ip           String?
   userAgent    String?
   adminUser    AdminUser @relation(fields: [adminUserId], references: [id])
@@ -246,36 +247,36 @@ model PasswordResetToken {
   id          String    @id @default(uuid()) @db.Uuid
   adminUserId String    @db.Uuid
   tokenHash   String    @unique
-  expiresAt   DateTime
-  usedAt      DateTime?
-  createdAt   DateTime  @default(now())
+  expiresAt   DateTime @db.Timestamptz(3)
+  usedAt      DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 model Customer {
   id                 String    @id @default(uuid()) @db.Uuid
   code               String    @unique              // KH000123 (sinh từ sequence customer_code_seq)
-  username           String    @unique              // chữ thường
+  username           String                         // chữ thường; duy nhất trong bản ghi chưa xóa (index một phần)
   passwordHash       String
   fullName           String
   phone              String?
   email              String?
   note               String?
   maxDevices         Int       @default(1)
-  expiresAt          DateTime?                      // null = chưa kích hoạt
-  firstActivatedAt   DateTime?
+  expiresAt          DateTime? @db.Timestamptz(3)   // null = chưa kích hoạt
+  firstActivatedAt   DateTime? @db.Timestamptz(3)
   isTrial            Boolean   @default(false)
   currentPlanId      String?   @db.Uuid
   locked             Boolean   @default(false)
   lockedReason       String?
-  lockedAt           DateTime?
+  lockedAt           DateTime? @db.Timestamptz(3)
   mustChangePassword Boolean   @default(false)
   createdById        String    @db.Uuid
   ownerId            String    @db.Uuid
-  lastLoginAt        DateTime?
-  lastSeenAt         DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  deletedAt          DateTime?
+  lastLoginAt        DateTime? @db.Timestamptz(3)
+  lastSeenAt         DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime? @db.Timestamptz(3)
 
   createdBy  AdminUser @relation("CustomerCreatedBy", fields: [createdById], references: [id])
   owner      AdminUser @relation("CustomerOwner", fields: [ownerId], references: [id])
@@ -299,9 +300,9 @@ model Plan {
   sortOrder        Int          @default(0)
   isActive         Boolean      @default(true)
   isDefaultRenewal Boolean      @default(false)       // tối đa 1 gói = true
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
-  deletedAt        DateTime?
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt        DateTime? @db.Timestamptz(3)
   customers        Customer[]
   orders           Order[]
 }
@@ -320,22 +321,24 @@ model Order {
   amountDue        Int
   amountReceived   Int?
   paymentMethod    PaymentMethod?
-  paidAt           DateTime?
+  paidAt           DateTime? @db.Timestamptz(3)
   receiptImageKey  String?
   receiptNo        String?        @unique             // PT-202612-0001
   status           OrderStatus    @default(PENDING)
-  prevExpiresAt    DateTime?
-  newExpiresAt     DateTime?
+  prevExpiresAt    DateTime? @db.Timestamptz(3)
+  newExpiresAt     DateTime? @db.Timestamptz(3)
+  prevState        Json?                              // ảnh chụp khách trước khi xác nhận (để void khôi phục), xem 6.4
+  commissionRate   Decimal?       @db.Decimal(5, 2)   // % hoa hồng của người tạo đơn, chốt lúc xác nhận
   note             String?
   createdById      String         @db.Uuid            // người bán (tính hoa hồng)
   confirmedById    String?        @db.Uuid
   cancelledById    String?        @db.Uuid
-  cancelledAt      DateTime?
+  cancelledAt      DateTime? @db.Timestamptz(3)
   voidedById       String?        @db.Uuid
-  voidedAt         DateTime?
+  voidedAt         DateTime? @db.Timestamptz(3)
   voidReason       String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
   customer     Customer      @relation(fields: [customerId], references: [id])
   plan         Plan?         @relation(fields: [planId], references: [id])
@@ -348,31 +351,31 @@ model Order {
 
 model DiscountCode {
   id        String       @id @default(uuid()) @db.Uuid
-  code      String       @unique                     // chữ hoa
+  code      String                                   // chữ hoa; duy nhất trong bản ghi chưa xóa (index một phần)
   type      DiscountType
   value     Int                                      // % (1–100) hoặc VND
-  startsAt  DateTime?
-  endsAt    DateTime?
+  startsAt  DateTime? @db.Timestamptz(3)
+  endsAt    DateTime? @db.Timestamptz(3)
   maxUses   Int?
   usedCount Int          @default(0)
   planIds   String[]     @db.Uuid                    // rỗng = mọi gói
   isActive  Boolean      @default(true)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-  deletedAt DateTime?
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
   orders    Order[]
 }
 
 model Device {
   id              String    @id @default(uuid()) @db.Uuid
   customerId      String    @db.Uuid
-  fingerprintHash String
+  fingerprintHash String                              // đúng chuỗi client gửi (hex 64 ký tự), server không băm lại
   name            String
   os              String?
   appVersion      String?
-  firstSeenAt     DateTime  @default(now())
-  lastSeenAt      DateTime  @default(now())
-  revokedAt       DateTime?
+  firstSeenAt     DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt      DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
   revokedById     String?   @db.Uuid
   customer        Customer  @relation(fields: [customerId], references: [id])
   sessions        ClientSession[]
@@ -382,7 +385,7 @@ model Device {
 model TrialDeviceUsage {
   fingerprintHash String   @id
   customerId      String   @db.Uuid
-  firstUsedAt     DateTime @default(now())
+  firstUsedAt     DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model ClientSession {
@@ -390,9 +393,9 @@ model ClientSession {
   customerId      String            @db.Uuid
   deviceId        String            @db.Uuid
   tokenHash       String            @unique          // sha256(token)
-  startedAt       DateTime          @default(now())
-  lastHeartbeatAt DateTime          @default(now())
-  endedAt         DateTime?
+  startedAt       DateTime          @default(now()) @db.Timestamptz(3)
+  lastHeartbeatAt DateTime          @default(now()) @db.Timestamptz(3)
+  endedAt         DateTime? @db.Timestamptz(3)
   endReason       SessionEndReason?
   ip              String?
   appVersion      String?
@@ -413,7 +416,7 @@ model LoginEvent {
   fingerprintHash   String?
   os                String?
   appVersion        String?
-  createdAt         DateTime    @default(now())
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
   @@index([createdAt])
   @@index([customerId, createdAt])
 }
@@ -436,8 +439,8 @@ model Notification {
   title       String
   body        String
   dedupeKey   String
-  readAt      DateTime?
-  createdAt   DateTime         @default(now())
+  readAt      DateTime? @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
   recipient   AdminUser        @relation(fields: [recipientId], references: [id])
   @@unique([recipientId, dedupeKey])
   @@index([recipientId, readAt, createdAt])
@@ -451,27 +454,27 @@ model Announcement {
   target      AnnouncementTarget @default(ALL)
   planId      String?            @db.Uuid             // khi target = PLAN
   createdById String             @db.Uuid             // khi target = OWNER: khách có ownerId = createdById
-  startsAt    DateTime           @default(now())
-  endsAt      DateTime?
+  startsAt    DateTime           @default(now()) @db.Timestamptz(3)
+  endsAt      DateTime? @db.Timestamptz(3)
   isActive    Boolean            @default(true)
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  deletedAt   DateTime?
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
 }
 
 model AppVersion {
   id           String   @id @default(uuid()) @db.Uuid
   version      String   @unique                       // semver
-  releasedAt   DateTime @default(now())
+  releasedAt   DateTime @default(now()) @db.Timestamptz(3)
   downloadUrl  String
   releaseNotes String?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model Setting {
   key         String   @id
   value       Json
-  updatedAt   DateTime @updatedAt
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
   updatedById String?  @db.Uuid
 }
 
@@ -487,14 +490,14 @@ model AuditLog {
   after      Json?
   ip         String?
   userAgent  String?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   @@index([createdAt])
   @@index([entityType, entityId])
   @@index([customerId, createdAt])
   @@index([actorId, createdAt])
 }
 
-model Counter {                                         // số phiếu thu theo tháng: key = "receipt:202612"
+model Counter {                                         // số phiếu thu theo tháng (giờ VN lúc xác nhận): key = "receipt:202612"
   key   String @id
   value Int    @default(0)
 }
@@ -502,9 +505,11 @@ model Counter {                                         // số phiếu thu theo
 
 Schema trên đã được kiểm tra hợp lệ bằng trình validate của Prisma 7. Nếu dùng Prisma 6 thì đổi generator về `prisma-client-js` và thêm `url = env("DATABASE_URL")` vào `datasource`.
 
-Migration bổ sung bằng SQL thuần: `CREATE SEQUENCE customer_code_seq;` (mã khách = `'KH' || lpad(nextval, 6, '0')`).
+Mọi trường `DateTime` là `timestamptz` (`@db.Timestamptz(3)`), trừ `UsageDaily.date` (`@db.Date`). Không có cột `timestamp` không múi giờ, để SQL `… AT TIME ZONE 'Asia/Ho_Chi_Minh'` ở mục 10 đổi đúng sang giờ VN.
 
-**Khóa Setting** (giá trị mặc định nằm trong `settings/defaults.ts`): `company` {name, address, phone, zalo, logoKey}, `bank` {bin, bankName, accountNo, accountName}, `license` {warnDays: 2, trialDays: 3, offlineGraceHours: 24, heartbeatIntervalMinutes: 5, sessionPolicy: "KICK_OLD", defaultMaxDevices: 1, requireReceiptImage: false, transferCodePrefix: "LIC"}, `app` {latestVersion, minSupportedVersion}, `smtp` {host, port, user, pass, from} (mật khẩu SMTP mã hóa bằng `SETTINGS_ENC_KEY`).
+Migration bổ sung bằng SQL thuần: `CREATE SEQUENCE customer_code_seq;` (mã khách = `'KH' || lpad(nextval, 6, '0')`). Username và mã giảm giá chỉ duy nhất trong các bản ghi chưa xóa, bằng unique index một phần: `CREATE UNIQUE INDEX "AdminUser_username_active_key" ON "AdminUser"("username") WHERE "deletedAt" IS NULL;`, tương tự cho `"Customer"("username")` và `"DiscountCode"("code")`. Schema không khai báo `@unique` cho ba trường này, nên tìm theo username / mã dùng `findFirst({ where: { …, deletedAt: null } })`, vi phạm index thì trả `409` (`USERNAME_TAKEN`, `DISCOUNT_CODE_TAKEN`). Story 1.2 kiểm tra `prisma migrate dev` không sinh lệnh xóa các index này.
+
+**Khóa Setting** (giá trị mặc định nằm trong `settings/defaults.ts`): `company` {name, address, phone, zalo, logoKey}, `bank` {bin, bankName, accountNo, accountName}, `license` {warnDays: 2, trialDays: 3, offlineGraceHours: 24, heartbeatIntervalMinutes: 5, sessionPolicy: "KICK_OLD", defaultMaxDevices: 1, requireReceiptImage: false, transferCodePrefix: "LIC"}, `app` {latestVersion, minSupportedVersion}, `smtp` {host, port, user, pass, from} (mật khẩu SMTP mã hóa AES-256-GCM bằng `SETTINGS_ENC_KEY`, IV 12 byte ngẫu nhiên mỗi lần lưu, lưu dạng `iv:tag:ciphertext` base64).
 
 ## 6. Quy tắc nghiệp vụ cốt lõi (mã tham chiếu)
 
@@ -548,19 +553,20 @@ Lọc theo trạng thái trong danh sách dùng điều kiện SQL tương đư�
 ### 6.3 Phạm vi dữ liệu (`common/scope/customer-scope.service.ts`)
 
 ```ts
-customerWhere(user: AuthUser, extra: Prisma.CustomerWhereInput = {}): Prisma.CustomerWhereInput {
-  return { deletedAt: null, ...(user.role === 'STAFF' ? { ownerId: user.id } : {}), ...extra };
+customerWhere(user: AuthUser, extra: Prisma.CustomerWhereInput = {}, opts: { includeDeleted?: boolean } = {}): Prisma.CustomerWhereInput {
+  return { ...(opts.includeDeleted ? {} : { deletedAt: null }), ...(user.role === 'STAFF' ? { ownerId: user.id } : {}), ...extra };
 }
 orderWhere(user)  → { customer: this.customerWhere(user) }
 async findCustomerOrThrow(user, id) → findFirst({ where: customerWhere(user, { id }) }) ?? throw NotFound
 ```
 - **Mọi** service đụng tới khách, đơn, thiết bị, phiên, đăng nhập, sử dụng, thống kê, thông báo app đều phải đi qua `CustomerScopeService`. Ngoài phạm vi thì trả **404** (không trả 403, để không lộ dữ liệu có tồn tại).
+- `includeDeleted: true` chỉ dùng cho thùng rác (Story 7.1), để nhân viên tìm được khách đã xóa của mình mà vẫn giữ phạm vi.
 - Thống kê SQL thô: thêm `AND c.owner_id = $staffId` khi là STAFF. Admin lọc theo nhân viên cũng dùng tham số này.
 - Có e2e test "nhân viên B không đọc / sửa / gia hạn / xuất được khách của nhân viên A" cho từng nhóm endpoint.
 
 ### 6.4 Báo giá và xác nhận đơn (`orders/orders.service.ts`)
 
-`quote(input)` → `{ listPrice, discountAmount, amountDue, prevExpiresAt, newExpiresAt }` (giao diện gọi để hiện trước).
+`quote(input)` → `{ listPrice, discountAmount, amountDue, prevExpiresAt, newExpiresAt }` (giao diện gọi để hiện trước). Giao diện luôn hiện hạn mới theo kết quả này; hàm dayjs phía frontend (nếu có) chỉ để hiện tức thì và phải qua cùng bộ test vector với `computeNewExpiry`.
 
 `confirm(orderId, payload, user)` chạy trong `prisma.$transaction` (isolation `ReadCommitted`):
 1. `SELECT … FROM "Order" WHERE id = $1 FOR UPDATE`. Đơn phải là `PENDING` và nằm trong phạm vi của `user`.
@@ -568,12 +574,16 @@ async findCustomerOrThrow(user, id) → findFirst({ where: customerWhere(user, {
 3. Nếu `requireReceiptImage` thì bắt buộc có file.
 4. Kiểm tra lại mã giảm giá (còn hiệu lực, còn lượt): `UPDATE "DiscountCode" SET "usedCount" = "usedCount" + 1 WHERE id = $ AND ("maxUses" IS NULL OR "usedCount" < "maxUses")`. Ảnh hưởng 0 dòng thì lỗi `DISCOUNT_EXHAUSTED`.
 5. `newExpiresAt = computeNewExpiry(customer.expiresAt, now, durationValue, durationUnit)`.
-6. Cập nhật khách: `expiresAt`, `firstActivatedAt ??= now`, `isTrial = false`, `currentPlanId`, `maxDevices = plan.maxDevices` (nếu có gói).
-7. Cấp `receiptNo` bằng `Counter` (`UPDATE … SET value = value + 1 RETURNING value`, khóa `receipt:YYYYMM`).
-8. Cập nhật đơn: `COMPLETED`, `amountReceived`, `paidAt`, `paymentMethod`, `receiptImageKey`, `prevExpiresAt`, `newExpiresAt`, `confirmedById`.
-9. Ghi audit `ORDER_CONFIRM`. Nếu `user` là STAFF thì tạo thông báo `ORDER_COMPLETED_BY_STAFF` cho mọi Admin.
+6. Cập nhật khách: `expiresAt`, `firstActivatedAt ??= now`, `isTrial = false`, `currentPlanId`, `maxDevices = plan.maxDevices` (nếu có gói). Trước khi cập nhật, chụp `prevState = { expiresAt, isTrial, currentPlanId, maxDevices, firstActivatedAt }` của khách.
+7. Cấp `receiptNo` bằng `Counter` (`UPDATE … SET value = value + 1 RETURNING value`, khóa `receipt:YYYYMM`, tháng theo giờ VN của thời điểm xác nhận).
+8. Cập nhật đơn: `COMPLETED`, `amountReceived`, `paidAt`, `paymentMethod`, `receiptImageKey`, `prevExpiresAt`, `newExpiresAt`, `prevState`, `commissionRate` (tỉ lệ hiện tại của người tạo đơn), `confirmedById`.
+9. Ghi audit `ORDER_CONFIRM`. Nếu `user` là STAFF thì ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` cho mọi Admin (bảng có từ Story 1.2). Phát realtime do Story 5.1 bổ sung.
 
-`void(orderId, reason)` (Admin): đơn phải `COMPLETED` **và** là đơn hoàn tất mới nhất của khách (`newExpiresAt` bằng `customer.expiresAt`). Đặt `customer.expiresAt = prevExpiresAt`, đơn thành `VOIDED`, giảm `usedCount` của mã giảm giá, ghi audit.
+Ảnh biên lai được ghi qua `FileStorage` trước khi mở transaction. Transaction lỗi thì xóa file vừa ghi, không để lại file mồ côi.
+
+`void(orderId, reason)` (Admin): đơn phải `COMPLETED` **và** là đơn hoàn tất mới nhất của khách (`newExpiresAt` bằng `customer.expiresAt`). Khôi phục khách nguyên trạng từ `prevState` (`expiresAt`, `isTrial`, `currentPlanId`, `maxDevices`, `firstActivatedAt`), đơn thành `VOIDED`, giảm `usedCount` của mã giảm giá, ghi audit. `receiptNo` giữ nguyên trên đơn đã void (không cấp lại số).
+
+**Thứ tự khóa dòng** (chống deadlock): mọi thao tác cần khóa nhiều bảng đều khóa theo thứ tự `Order` → `Customer` → `DiscountCode` → `Counter`, như `confirm` ở trên. `void` khóa đơn rồi khách; thao tác chỉ đụng khách (`setExpiry`, `transfer-owner`, khóa khách) chỉ khóa `Customer`; thao tác cần khóa mọi đơn của khách (ví dụ xóa vĩnh viễn) khóa các đơn trước rồi mới khóa khách.
 
 Mã chuyển khoản: `prefix + 6 ký tự` từ bảng chữ `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, sinh bằng `crypto.randomInt`, thử lại khi trùng (ràng buộc unique).
 
@@ -623,38 +633,45 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | | `GET /orders/:id/qr.png` · `POST /orders/:id/confirm` (multipart) · `POST /orders/:id/cancel` | ADMIN, STAFF (phạm vi) |
 | | `POST /orders/:id/void` {reason} | ADMIN |
 | | `GET /orders/:id/receipt.pdf` · `GET /orders/:id/receipt-image` | ADMIN, STAFF (phạm vi) |
-| Gói | `GET /plans` (mọi người) · `POST/PATCH/DELETE /plans/:id` · `POST /plans/reorder` | ADMIN để sửa |
+| Gói | `GET /plans` (mọi người) · `POST /plans` · `PATCH/DELETE /plans/:id` · `POST /plans/reorder` | ADMIN để sửa |
 | Giảm giá | `POST /discount-codes/validate` {code, planId, listPrice} | ADMIN, STAFF |
 | | CRUD `/discount-codes` | ADMIN |
-| Thống kê | `GET /stats/dashboard` · `/stats/revenue?from&to&groupBy=day\|month\|year&planId&staffId` · `/stats/usage` · `/stats/logins` · `/stats/accounts` · `/stats/expiry-calendar?month=2026-12` · `/stats/expiring?range=today\|2d\|7d\|30d\|expired` · `/stats/commission` | ADMIN, STAFF (phạm vi; `staffId` bị bỏ qua với STAFF) |
+| Thống kê | `GET /stats/dashboard` · `/stats/revenue?from&to&groupBy=day\|month\|year&planId&staffId` · `/stats/usage` · `/stats/logins` · `/stats/accounts` · `/stats/expiry-calendar?month=2026-12` · `/stats/expiring?range=today\|warn\|7d\|30d\|expired` (`warn` = còn ≤ `warnDays` ngày) · `/stats/commission` | ADMIN, STAFF (phạm vi; `staffId` bị bỏ qua với STAFF) |
 | Thông báo web | `GET /notifications` · `GET /notifications/unread-count` · `GET /notifications/login-summary` · `POST /notifications/:id/read` · `POST /notifications/read-all` | Đã đăng nhập (của chính mình) |
 | Thông báo app | CRUD `/announcements` | ADMIN (mọi đối tượng), STAFF (chỉ `OWNER` của mình) |
 | Phiên bản | CRUD `/app-versions` · `PUT /settings/app` | ADMIN |
 | Nhật ký | `GET /audit-logs` | ADMIN |
 | Thùng rác | `GET /trash?type=customer\|staff\|plan\|discount\|announcement` · `POST /trash/:type/:id/restore` · `DELETE /trash/:type/:id` | Khôi phục: ADMIN, STAFF (khách của mình) · Xóa vĩnh viễn: ADMIN |
-| Cấu hình | `GET/PUT /settings/:group` · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` | ADMIN (`GET /settings/public` cho mọi người đã đăng nhập: company, warnDays) |
+| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` | ADMIN (`GET /settings/public` cho mọi người đã đăng nhập: company, warnDays) |
 
-**WebSocket** `/ws` (Socket.IO). Client gửi access token trong `auth.token` khi kết nối. Server cho socket vào phòng `user:{id}`. Sự kiện: `notification:new` {notification}, `notification:count` {unread}. Khi access token hết hạn, client làm mới token rồi kết nối lại.
+**WebSocket** `/ws` (Socket.IO): đặt `path: '/ws'` ở cả gateway (`@WebSocketGateway({ path: '/ws' })`) lẫn `socket.io-client` (`io({ path: '/ws' })`), dùng namespace mặc định `/`, để proxy `/ws` ở Vite và Caddy bắt được. Client gửi access token trong `auth.token` khi kết nối. Server cho socket vào phòng `user:{id}`. Sự kiện: `notification:new` {notification}, `notification:count` {unread}. Khi access token hết hạn, client làm mới token rồi kết nối lại.
 
 ### 7.2 Client API (phần mềm của khách)
 
-Mọi request gửi header `X-App-Version`, `X-Device-Fingerprint` (đã băm), và `Authorization: Bearer <sessionToken>` (trừ login và meta).
+Mọi request gửi header `X-App-Version`, `X-Device-Fingerprint` (đã băm), và `Authorization: Bearer <sessionToken>` (trừ login, meta và logo).
+
+Dấu vân tay (`fingerprint` trong body login và header `X-Device-Fingerprint`) là chuỗi client đã băm theo mục 8.4. Server kiểm tra đúng định dạng hex chữ thường 64 ký tự (sai thì `400 VALIDATION_ERROR`), lưu nguyên chuỗi vào `fingerprintHash`, không băm lại, và envelope trả lại đúng chuỗi đó trong `fingerprint`.
+
+Lỗi dùng định dạng chung của mục 7: `{ error: { code, message, details: { reason?, devices?, envelope? } } }`. Mã nào bắt buộc kèm envelope ký trong `details.envelope`: xem bảng mã ở mục 8.5.
 
 | Endpoint | Body | Trả về |
 |---|---|---|
-| `GET /meta` | – | `{ supportPhone, supportZalo, companyName }` (công khai) |
-| `POST /auth/login` | `{ username, password, fingerprint, deviceName, os, appVersion, nonce }` | `200 { sessionToken, mustChangePassword, envelope }` · `401 INVALID_CREDENTIALS` · `429 RATE_LIMITED` · `403 { code, envelope? }` |
+| `GET /meta` | – | `{ supportPhone, supportZalo, companyName, logoUrl }` (công khai; `logoUrl` là `null` khi chưa có logo) |
+| `GET /logo` | – | ảnh logo công ty (công khai), `404` khi chưa có |
+| `POST /auth/login` | `{ username, password, fingerprint, deviceName, os, appVersion, nonce }` | `200 { sessionToken, mustChangePassword, envelope }` · `401 INVALID_CREDENTIALS` · `429 RATE_LIMITED` · `403 LOCKED / DELETED / DEVICE_LIMIT / TRIAL_USED_ON_DEVICE` (có `details.envelope`) · `409 SESSION_ACTIVE_ELSEWHERE` |
 | `POST /auth/logout` | – | `204` |
 | `POST /auth/change-password` | `{ currentPassword?, newPassword }` | `204` |
-| `POST /license/check` | `{ nonce }` | `200 { envelope }` (mọi trạng thái, kể cả EXPIRED) · `401 SESSION_REVOKED / DEVICE_REVOKED` |
+| `POST /license/check` | `{ nonce }` | `200 { envelope }` (mọi trạng thái, kể cả EXPIRED, LOCKED, DELETED) · `401 SESSION_REVOKED / DEVICE_REVOKED / PASSWORD_RESET` · `403 MUST_CHANGE_PASSWORD` |
 | `POST /license/heartbeat` | `{ nonce }` | giống check, đồng thời cộng thời gian sử dụng |
 | `GET /account` | – | thông tin FR-69 |
 | `GET /renewal-info` | – | `{ plans[], bank{bankName, accountNo, accountName}, transferContent: "GH KH000123", defaultPlanId, qrPngBase64, qrPayload, support{name, phone, zalo} }` |
 
 ### 7.3 Luồng xử lý `POST /auth/login`
 
-1. Kiểm tra rate limit (username + IP). Tìm khách theo username (chữ thường). Không thấy hoặc sai mật khẩu → `INVALID_CREDENTIALS`, ghi `LoginEvent` FAILED.
-2. `deletedAt` → `DELETED`. `locked` → `LOCKED` (kèm lý do).
+Chạy trong **một transaction**, khóa dòng khách (`SELECT … FOR UPDATE`). Bước 1–5 chỉ kiểm tra, chưa ghi gì: các thao tác ghi nêu ở bước 3–5 (bỏ thu hồi hoặc tạo thiết bị, ghi `TrialDeviceUsage`, kết thúc phiên cũ) chỉ thực hiện ở bước 6, sau khi mọi kiểm tra đã qua. Bị từ chối thì không thiết bị nào chiếm suất; `LoginEvent` FAILED ghi ngoài transaction.
+
+1. Kiểm tra rate limit (username + IP). Tìm khách theo username (chữ thường), ưu tiên khách chưa xóa (username của khách đã xóa có thể đã thuộc khách khác, mục 5). Không thấy hoặc sai mật khẩu → `INVALID_CREDENTIALS`, ghi `LoginEvent` FAILED.
+2. `deletedAt` → `DELETED`. `locked` → `LOCKED` (kèm lý do). Cả hai trả `403` kèm envelope ký (mục 8.5).
 3. Tìm thiết bị `(customerId, fingerprintHash)`:
    - Có nhưng `revokedAt` → tạo lại (bỏ thu hồi) **chỉ khi** còn suất. Không thì `DEVICE_LIMIT`.
    - Chưa có: đếm thiết bị chưa thu hồi, nếu ≥ `maxDevices` → `DEVICE_LIMIT` (trả `devices: [{name, lastSeenAt}]`).
@@ -665,9 +682,9 @@ Mọi request gửi header `X-App-Version`, `X-Device-Fingerprint` (đã băm), 
 
 ### 7.4 Luồng `check` / `heartbeat`
 
-`ClientSessionGuard`: băm token, tìm phiên. `endedAt != null` → `401 { code: SESSION_REVOKED | DEVICE_REVOKED | ACCOUNT_LOCKED, reason }`. Thiết bị bị thu hồi → `DEVICE_REVOKED`. Fingerprint trong header khác với thiết bị của phiên → `401 SESSION_REVOKED`.
+`ClientSessionGuard`: băm token, tìm phiên. `endedAt != null` → `401`, `error.code` theo `endReason`: `DEVICE_REVOKED` → `DEVICE_REVOKED`, `PASSWORD_RESET` → `PASSWORD_RESET`, còn lại → `SESSION_REVOKED`. Thiết bị bị thu hồi → `DEVICE_REVOKED`. Fingerprint trong header khác với thiết bị của phiên → `401 SESSION_REVOKED`. Khóa hoặc xóa mềm khách **không** kết thúc phiên: guard cho qua, service trả envelope `LOCKED` (kèm `reason`) hoặc `DELETED` để phần mềm vào thẳng màn hình UX 4.5.
 
-Service: tải khách → tính trạng thái → xây payload → ký → trả về. Heartbeat thêm: `delta = min(now - lastHeartbeatAt, 2 × interval)`, upsert `UsageDaily(customerId, vnDate(now)).minutes += round(delta / 60s)`, cập nhật `lastHeartbeatAt`, `customer.lastSeenAt`.
+Service: tải khách (kể cả đã xóa mềm) → tính trạng thái → xây payload → ký → trả về. Check đặt `lastHeartbeatAt = now` mà không cộng phút, để heartbeat đầu tiên sau khi mở lại app không tính khoảng thời gian app đã tắt. Heartbeat thêm: `delta = min(now - lastHeartbeatAt, 2 × interval)`, upsert `UsageDaily(customerId, vnDate(now)).minutes += round(delta / 60s)`, cập nhật `lastHeartbeatAt`, `customer.lastSeenAt`.
 
 ## 8. Giao thức license (dành cho phần mềm)
 
@@ -703,7 +720,7 @@ Service: tải khách → tính trạng thái → xây payload → ký → trả
   "announcements": [ { "id": "…", "title": "…", "content": "…", "level": "INFO" } ]
 }
 ```
-- `status` ∈ `ACTIVE | TRIAL | EXPIRED | PENDING_PAYMENT | LOCKED | UPDATE_REQUIRED`. Thứ tự ưu tiên: `LOCKED` > `EXPIRED` / `PENDING_PAYMENT` > `UPDATE_REQUIRED` (khi `appVersion < min`) > `TRIAL` / `ACTIVE`. Như vậy khách hết hạn luôn thấy màn hình gia hạn trước.
+- `status` ∈ `ACTIVE | TRIAL | EXPIRED | PENDING_PAYMENT | LOCKED | DELETED | UPDATE_REQUIRED`. Thứ tự ưu tiên: `DELETED` > `LOCKED` > `EXPIRED` / `PENDING_PAYMENT` > `UPDATE_REQUIRED` (khi `appVersion < min`) > `TRIAL` / `ACTIVE`. Như vậy khách hết hạn luôn thấy màn hình gia hạn trước. Envelope kèm lỗi đăng nhập (mục 8.5) có thêm `DEVICE_LIMIT`, `TRIAL_USED_ON_DEVICE`.
 - `offlineValidUntil = min(serverTime + offlineGraceHours, expiresAt)`. Chỉ có với `ACTIVE` hoặc `TRIAL`. Các trạng thái khác thì là `null`.
 - `warn = daysLeft <= warnDays`.
 
@@ -711,11 +728,12 @@ Service: tải khách → tính trạng thái → xây payload → ký → trả
 
 - `pnpm --filter api cli generate-keys` sinh cặp Ed25519, ghi khóa bí mật PEM ra đường dẫn `LICENSE_PRIVATE_KEY_PATH` (quyền 600, **không commit**), in khóa công khai (base64 raw 32 byte) để nhúng vào phần mềm.
 - `kid` cho phép xoay khóa: phần mềm nhúng danh sách `{kid: publicKey}`. Server ký bằng khóa hiện hành `LICENSE_ACTIVE_KID`.
+- Sinh sẵn cặp khóa dự phòng `k2` và nhúng khóa công khai `k2` vào phần mềm ngay từ bản đầu. Khóa bí mật `k1`, `k2` cất ngoại tuyến theo `docs/VAN-HANH.md`. Mất hoặc lộ `k1` thì chuyển `LICENSE_ACTIVE_KID=k2` mà không phải phát hành lại app.
 
 ### 8.3 Thuật toán license gate phía phần mềm (giả mã)
 
 ```text
-const PUBLIC_KEYS = { "k1": "<base64 32 bytes>" }
+const PUBLIC_KEYS = { "k1": "<base64 32 bytes>", "k2": "<khóa dự phòng, mục 8.2>" }
 
 function verify(envelope, expectedNonce):
     key = PUBLIC_KEYS[envelope.kid] or fail
@@ -732,7 +750,8 @@ function licenseGate():
         res = POST /license/check {nonce}
     catch NetworkError:
         return offlineGate()
-    if res.status == 401: clearLocal(); return showLogin(reason=res.code)
+    if res.status == 401: clearLocal(); return showLogin(reason=res.error.code)
+    if res.status == 403 and res.error.code == MUST_CHANGE_PASSWORD: return showForceChangePassword()   # UX 4.8
     p = verify(res.envelope, nonce)
     store.lastServerTime = max(store.lastServerTime, p.serverTime)
     store.lastServerTimeMonotonic = monotonicNow()
@@ -745,7 +764,7 @@ function route(p):
         ACTIVE, TRIAL            -> showAnnouncements(p); openMainApp(); if p.warn: showBanner(p.daysLeft, p.expiresAt)
                                     startHeartbeat(p.heartbeatSec)
         EXPIRED, PENDING_PAYMENT -> showExpiredScreen()      # gọi /renewal-info
-        LOCKED                   -> showLockedScreen(p.reason)
+        LOCKED, DELETED          -> showLockedScreen(p.status, p.reason)   # UX 4.5, ẩn khối thanh toán
 
 function offlineGate():
     env = store.envelope or return showNoConnection()
@@ -766,7 +785,7 @@ heartbeat loop: giống licenseGate nhưng khi đang ở app chính:
 
 ### 8.4 Dấu vân tay thiết bị (gợi ý theo nền tảng)
 
-Gửi `fingerprint = sha256(appSalt + rawId)` dạng hex. Không gửi ID thô.
+Gửi `fingerprint = sha256(appSalt + rawId)` dạng hex chữ thường (64 ký tự). Không gửi ID thô. Server lưu nguyên chuỗi này, không băm lại (mục 7.2).
 
 | Nền tảng | rawId gợi ý | Lưu token an toàn |
 |---|---|---|
@@ -780,17 +799,41 @@ Gửi `fingerprint = sha256(appSalt + rawId)` dạng hex. Không gửi ID thô.
 
 Đồng hồ đơn điệu: `Stopwatch` (.NET), `performance.now()` / `process.hrtime` (JS), `SystemClock.elapsedRealtime()` (Android), `ProcessInfo.systemUptime` (iOS / macOS).
 
+### 8.5 Bảng mã trạng thái
+
+Bảng duy nhất cho mọi mã của Client API (PRD mục 5.7 trỏ về đây; chép nguyên sang `client-sdk/PROTOCOL.md`; thông điệp đặt ở `packages/shared/messages.vi.ts`, khớp UX 4.2). Lỗi trả theo định dạng chung `{ error: { code, message, details } }`. Cột "Envelope ký" là "Có" thì envelope nằm ở `details.envelope` (với lỗi) hoặc `envelope` (với 200), và phần mềm phải xác minh như mục 8.3 trước khi tin `status` và `reason`.
+
+| Mã | HTTP | Envelope ký | Thông điệp tiếng Việt / màn hình (UX) |
+|---|---|---|---|
+| `ACTIVE`, `TRIAL` | 200 | Có | Vào app chính; `warn` thì hiện banner (4.3) |
+| `EXPIRED` | 200 | Có | Màn hình "Tài khoản đã hết hạn" (4.5) |
+| `PENDING_PAYMENT` | 200 | Có | Màn hình "Tài khoản chưa được kích hoạt" (4.5) |
+| `UPDATE_REQUIRED` | 200 | Có | Màn hình Bắt buộc cập nhật (4.6) |
+| `LOCKED` | 200 (check, heartbeat) · 403 (login) | Có, kèm `reason` | "Tài khoản đã bị khóa: {lý do}. Liên hệ người bán." (4.2, 4.5) |
+| `DELETED` | 200 (check, heartbeat) · 403 (login) | Có | "Tài khoản không còn tồn tại." (4.2, 4.5) |
+| `DEVICE_LIMIT` | 403 (login) | Có; danh sách máy ở `details.devices` | "Tài khoản đang dùng trên tối đa {n} máy: {danh sách}. Liên hệ người bán để gỡ bớt máy." |
+| `TRIAL_USED_ON_DEVICE` | 403 (login) | Có | "Máy này đã dùng thử trước đó. Vui lòng mua gói để tiếp tục." |
+| `SESSION_ACTIVE_ELSEWHERE` | 409 (login, chính sách `REJECT_NEW`) | Không | "Tài khoản đang được dùng trên máy khác. Thoát ở máy đó rồi thử lại." |
+| `INVALID_CREDENTIALS` | 401 (login) | Không | "Sai tên đăng nhập hoặc mật khẩu." |
+| `RATE_LIMITED` | 429 | Không | Login: "Bạn nhập sai quá nhiều lần. Thử lại sau 15 phút." |
+| `SESSION_REVOKED` | 401 (mọi endpoint cần phiên) | Không | "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại." |
+| `DEVICE_REVOKED` | 401 (mọi endpoint cần phiên) | Không | "Máy này đã bị gỡ khỏi tài khoản. Đăng nhập lại hoặc liên hệ người bán." |
+| `PASSWORD_RESET` | 401 (mọi endpoint cần phiên) | Không | "Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán." |
+| `MUST_CHANGE_PASSWORD` | 403 (mọi endpoint cần phiên, trừ change-password và logout) | Không | Màn hình Đổi mật khẩu bắt buộc (4.8) |
+
+Envelope kèm lỗi đăng nhập có payload như mục 8.1 với `status` bằng mã lỗi, `sessionId`, `deviceId`, `offlineValidUntil` bằng `null`, `fingerprint` và `nonce` lấy từ request. Phần mềm không lưu envelope này.
+
 ## 9. Thông báo và tác vụ định kỳ
 
 - `NotificationsCron` chạy `@Cron('0 * * * *')` và một lần sau khi khởi động:
   - **EXPIRING_SOON:** khách chưa xóa, chưa khóa, `now < expiresAt` và `daysLeft ≤ warnDays`. `dedupeKey = EXPIRING_SOON:{customerId}:{expiresAt ISO}`.
   - **EXPIRED:** `now - 7 ngày < expiresAt ≤ now`. `dedupeKey = EXPIRED:{customerId}:{expiresAt ISO}`.
-  - **ORDER_PENDING_LONG:** đơn `PENDING` tạo hơn 3 ngày. Người nhận là người tạo đơn. `dedupeKey = ORDER_PENDING_LONG:{orderId}`.
+  - **ORDER_PENDING_LONG:** đơn `PENDING` tạo hơn 3 ngày. Người nhận là người phụ trách hiện tại của khách (`customer.ownerId`) + mọi ADMIN đang hoạt động (gộp trùng), không phải người tạo đơn, vì sau khi chuyển người phụ trách thì người tạo không còn phạm vi với khách. `dedupeKey = ORDER_PENDING_LONG:{orderId}`.
   - Người nhận EXPIRING_SOON và EXPIRED: `owner` của khách + mọi ADMIN đang hoạt động (gộp trùng nếu owner là admin).
   - Ghi bằng `createMany({ skipDuplicates: true })`. Với các bản ghi thật sự mới tạo, đẩy `notification:new` vào phòng `user:{recipientId}`.
 - Dùng khóa `pg_try_advisory_lock` để cron không chạy chồng (an toàn khi sau này chạy nhiều instance).
-- `GET /notifications/login-summary` trả số khách sắp hết hạn / vừa hết hạn trong phạm vi, để web hiện hộp thoại khi đăng nhập.
-- Cron dọn dẹp hằng ngày: xóa `RefreshToken` và `PasswordResetToken` hết hạn. Đóng `ClientSession` không có heartbeat quá 24 giờ.
+- `GET /notifications/login-summary` trả số khách sắp hết hạn / vừa hết hạn trong phạm vi, để web hiện hộp thoại khi đăng nhập. "Vừa hết hạn" dùng cùng điều kiện với cron `EXPIRED` (`now - 7 ngày < expiresAt ≤ now`, tức hết hạn trong 7 ngày qua và chưa gia hạn).
+- Cron dọn dẹp hằng ngày: xóa `RefreshToken` và `PasswordResetToken` hết hạn. **Không** kết thúc `ClientSession` vì lâu không có heartbeat, để giữ "Ghi nhớ đăng nhập" (khách tắt app qua cuối tuần vẫn vào lại được). Phiên lâu không heartbeat chỉ được coi là "không online" trong thống kê, dựa trên `lastHeartbeatAt` (mục 10).
 
 ## 10. Thống kê (SQL tham chiếu)
 
@@ -812,24 +855,25 @@ WHERE c."deletedAt" IS NULL AND c."expiresAt" >= $monthStart AND c."expiresAt" <
   AND ($staffId::uuid IS NULL OR c."ownerId" = $staffId)
 GROUP BY 1;
 ```
-- Doanh số và hoa hồng nhóm theo `o."createdById"` (người bán), không theo `ownerId`. Nhân viên chỉ xem dòng của mình.
+- Doanh số và hoa hồng nhóm theo `o."createdById"` (người bán), không theo `ownerId`. Nhân viên chỉ xem dòng của mình. Hoa hồng dùng `o."commissionRate"` đã chốt lúc xác nhận (đổi tỉ lệ của nhân viên không làm thay đổi các tháng cũ): tiền hoa hồng = Σ(`amountReceived` × `commissionRate`) / 100, tính bằng `numeric` trong SQL hoặc `Prisma.Decimal` (không dùng float), làm tròn xuống tới đồng.
 - "Đang online" = phiên chưa kết thúc có `lastHeartbeatAt > now() - interval '10 minutes'`.
-- Dashboard cache trong bộ nhớ 60 giây theo khóa (role, staffId).
+- Dashboard cache trong bộ nhớ 60 giây theo khóa `ADMIN:{staffId|all}` hoặc `STAFF:{user.id}`. Không bao giờ dùng chung một khóa cho mọi nhân viên.
 
 ## 11. Bảo mật
 
 - Argon2id (`memoryCost` 19 MiB, `timeCost` 2) cho mọi mật khẩu.
-- `@nestjs/throttler`: admin login 5 lần / 15 phút theo username + IP (kèm `failedLoginCount` / `lockedUntil`). Client login giống vậy. Check và heartbeat 30 lần / phút / phiên. Mặc định 300 request / phút / IP.
+- `@nestjs/throttler`: admin login 5 lần / 15 phút theo username + IP. Số lần sai đếm theo khóa `username + IP` bằng bộ đếm trong bộ nhớ của throttler (chỉ đếm lần sai, đăng nhập đúng thì xóa), không lưu trên `AdminUser`, để người khác không khóa được tài khoản Admin từ IP bất kỳ. Client login giống vậy. Check và heartbeat 30 lần / phút / phiên. Mặc định 300 request / phút / IP.
+- API chạy sau Caddy (mục 12): bật `app.set('trust proxy', 1)` và tracker của throttler dùng `req.ips[0]` (IP thật của client từ `X-Forwarded-For`), có test. Nếu không, mọi request mang IP của Caddy, cả hệ thống bị giới hạn chung 300 request / phút và khóa đăng nhập theo IP mất tác dụng.
 - `helmet`, CORS chỉ cho `ADMIN_ORIGIN`, cookie refresh `Secure; HttpOnly; SameSite=Strict; Path=/api/admin/auth`.
-- Refresh token xoay vòng có `familyId`: dùng lại token đã thu hồi thì thu hồi cả họ và buộc đăng nhập lại.
-- Nhân viên bị khóa: `JwtAdminGuard` kiểm tra `isActive` và `deletedAt` (cache 30 giây) để vô hiệu access token còn hạn.
+- Refresh token xoay vòng có `familyId`: dùng lại token đã thu hồi thì thu hồi cả họ và buộc đăng nhập lại. Ngoại lệ: token vừa bị xoay trong vòng 10 giây (nhiều tab hoặc tải lại trang gọi refresh gần như cùng lúc) vẫn được chấp nhận và cấp token mới cùng họ, không bị coi là dùng lại. Có test.
+- Nhân viên bị khóa: `JwtAdminGuard` kiểm tra `isActive` và `deletedAt` (cache 30 giây) để vô hiệu access token còn hạn. Tắt hoặc xóa nhân viên thì ngắt ngay mọi socket trong phòng `user:{id}`; gateway cũng kiểm tra `isActive` và `deletedAt` khi kết nối.
 - Upload: chỉ chấp nhận `image/jpeg|png|webp`, tối đa 5 MB, đổi tên bằng UUID, kiểm tra magic bytes, phục vụ qua endpoint có kiểm tra phạm vi.
 - Audit interceptor tự loại bỏ các trường `password`, `passwordHash`, `token`, `smtp.pass`.
 - Không có endpoint nào trả khóa bí mật Ed25519.
 
 ## 12. Triển khai
 
-`docker-compose.yml` gồm: `postgres` (volume `pgdata`), `api` (volume `uploads`, `keys` chỉ đọc), `admin` (bản build tĩnh phục vụ bởi Caddy, Caddy reverse proxy `/api` và `/ws` sang `api`, tự cấp TLS Let's Encrypt), `backup` (cron `pg_dump` 02:00 hằng ngày, giữ 14 bản).
+`docker-compose.yml` gồm: `postgres` (volume `pgdata`), `api` (volume `uploads`, `keys` chỉ đọc), `admin` (bản build tĩnh phục vụ bởi Caddy, Caddy reverse proxy `/api` và `/ws` sang `api`, tự cấp TLS Let's Encrypt), `backup` (cron 02:00 hằng ngày: `pg_dump` và nén volume `uploads` chứa ảnh biên lai, cùng giữ 14 bản). Khóa bí mật Ed25519 không nằm trong bản sao lưu tự động: cất ngoại tuyến theo quy trình trong `docs/VAN-HANH.md` (mục 8.2).
 
 **Biến môi trường (`.env.example`):**
 ```
@@ -842,12 +886,14 @@ REFRESH_TTL_DAYS=7
 ADMIN_ORIGIN=https://admin.example.com
 LICENSE_PRIVATE_KEY_PATH=/run/keys/license_ed25519.pem
 LICENSE_ACTIVE_KID=k1
-FINGERPRINT_SALT_NOTE=salt nằm ở phía app, server chỉ nhận hash
+# salt của dấu vân tay nằm ở phía app, server chỉ nhận hash (không có biến môi trường)
 SETTINGS_ENC_KEY=***32-byte-base64***
 UPLOAD_DIR=/data/uploads
 SEED_ADMIN_USERNAME=admin
 SEED_ADMIN_PASSWORD=***
+SEED_ADMIN_EMAIL=
 ```
+`SEED_ADMIN_EMAIL` tùy chọn: có thì ghi vào `email` của Admin đầu tiên.
 
 Lệnh vận hành: `pnpm --filter api prisma migrate deploy` (tự chạy khi container khởi động), `pnpm --filter api cli seed-admin`, `pnpm --filter api cli reset-admin-password <username>`, `pnpm --filter api cli generate-keys`.
 
@@ -856,7 +902,7 @@ Lệnh vận hành: `pnpm --filter api prisma migrate deploy` (tự chạy khi c
 | Lớp | Công cụ | Bắt buộc |
 |---|---|---|
 | Unit (domain) | Jest | `computeNewExpiry`, `daysLeft`, `customerStatus`, tính giảm giá, sinh mã chuyển khoản, VietQR CRC, `toVietnameseWords`, ký và xác minh envelope, chống trùng thông báo |
-| Integration / e2e API | Jest + Supertest + PostgreSQL thật (docker compose `postgres-test`) | Luồng login → check → heartbeat. Giới hạn máy. Một phiên (KICK_OLD và REJECT_NEW). Khóa tài khoản thì phiên bị chặn. Xác nhận đơn đồng thời (2 request song song chỉ 1 thành công). Void. **Ma trận phạm vi nhân viên** |
+| Integration / e2e API | Jest + Supertest + PostgreSQL thật (docker compose `postgres-test`), chạy tuần tự `--runInBand` vì các file dùng chung một DB | Luồng login → check → heartbeat. Giới hạn máy. Một phiên (KICK_OLD và REJECT_NEW). Khóa tài khoản thì phiên bị chặn. Xác nhận đơn đồng thời (2 request song song chỉ 1 thành công). Void. **Ma trận phạm vi nhân viên** |
 | Admin UI | Vitest + Testing Library | Các component tiền / ngày / trạng thái, RenewModal hiện đúng hạn trước → sau, RequireRole |
 | Thủ công | – | Quét VietQR bằng app ngân hàng thật. In phiếu thu tiếng Việt. Thử offline và chỉnh giờ trên client tham chiếu |
 

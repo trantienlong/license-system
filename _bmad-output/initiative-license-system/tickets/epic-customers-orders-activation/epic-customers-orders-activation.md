@@ -47,3 +47,4 @@ Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu 
 ## Notes
 
 - Source conflict: architecture 6.4 bước 9 tạo thông báo `ORDER_COMPLETED_BY_STAFF` trong Story 2.9, nhưng module thông báo (Story 5.1) làm sau Epic 2.
+- Decision (2026-12-03): Story 2.9 ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` (bảng có từ Story 1.2; Story 2.9 TCCN 8, architecture 6.4 bước 9); Story 5.1 chỉ bổ sung phát realtime (Story 5.1 TCCN 3). (architect-review mục 1.12)

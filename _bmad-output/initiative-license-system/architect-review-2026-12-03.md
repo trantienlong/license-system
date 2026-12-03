@@ -8,10 +8,12 @@ scope:
   - docs/planning/architecture.md
   - docs/planning/epics.md
   - AGENTS.md (đối chiếu quy tắc)
-status: chỉ báo cáo, chưa sửa tài liệu
+status: đã áp dụng một phần (2026-12-03), xem dòng Trạng thái
 ---
 
 # Rà soát kiến trúc trước khi code
+
+> **Trạng thái (2026-12-03):** Đã sửa vào `docs/planning/`, `AGENTS.md`, `CLAUDE.md`: 1.1–1.9, 1.10 (chỉ phần chuẩn `daysLeft ≤ warnDays` và "`warn_days` ngày"), 1.11, 1.12, 1.14, 2.1–2.3, 2.6–2.8, 2.10–2.18, 3.1–3.12. Chờ PM chốt: 1.10 (khách dùng thử có tính "sắp hết hạn" không), 1.13, 2.4, 2.5, 2.9, 3.13.
 
 Mức độ: **Cao** = sẽ gây lỗi dữ liệu, lỗ hổng hoặc chặn story nền móng nếu code theo tài liệu hiện tại · **TB** = gây làm lại hoặc hiểu sai giữa các story · **Thấp** = nên làm rõ, không chặn.
 

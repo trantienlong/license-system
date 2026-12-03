@@ -14,7 +14,7 @@ inputDocuments:
 1. **Thao tác tiền nhanh và khó nhầm.** Nút "Xác nhận đã thu & gia hạn" luôn hiện hạn trước → hạn sau và số tiền trong hộp xác nhận trước khi lưu.
 2. **Màu theo số ngày còn lại**, dùng thống nhất ở mọi nơi:
    - Đỏ: đã hết hạn hoặc bị khóa
-   - Cam: còn ≤ 2 ngày (`warn_days`)
+   - Cam: còn ≤ `warn_days` ngày (mặc định 2)
    - Vàng: còn ≤ 7 ngày
    - Xanh lá: còn > 7 ngày
    - Xanh dương: dùng thử
@@ -58,12 +58,16 @@ Menu nhóm "Admin" chỉ hiện với ADMIN. Nhân viên thấy "Thùng rác" (c
 ### 3.1 Đăng nhập
 Ô username, mật khẩu, nút "Đăng nhập", link "Quên mật khẩu?" (chỉ hiện khi đã cấu hình SMTP; nếu chưa thì hiện "Liên hệ Admin để đặt lại mật khẩu"). Lỗi: "Sai tên đăng nhập hoặc mật khẩu", "Tài khoản tạm khóa 15 phút do nhập sai nhiều lần", "Tài khoản đã bị khóa. Liên hệ Admin".
 
-Đăng nhập thành công mà có khách sắp hết hạn hoặc vừa hết hạn thì hiện **Modal tóm tắt**: "3 tài khoản sắp hết hạn trong 2 ngày · 1 tài khoản đã hết hạn", nút [Xem danh sách] [Để sau].
+Bấm "Quên mật khẩu?": ô username, nút [Gửi link đặt lại]. Luôn hiện "Nếu tài khoản có email, link đặt lại đã được gửi. Link hết hạn sau 30 phút."
+
+Trang **Đặt lại mật khẩu** (`/reset-password?token=…`): ô Mật khẩu mới (≥ 8 ký tự), Nhập lại, nút [Đặt lại mật khẩu]. Thành công thì về `/login` với thông báo "Đã đặt lại mật khẩu. Đăng nhập bằng mật khẩu mới". Link hết hạn hoặc đã dùng: "Link đặt lại mật khẩu đã hết hạn hoặc đã được dùng" kèm nút [Về trang đăng nhập].
+
+Đăng nhập thành công mà có khách sắp hết hạn hoặc vừa hết hạn thì hiện **Modal tóm tắt**: "3 tài khoản sắp hết hạn trong {warn_days} ngày · 1 tài khoản đã hết hạn" (`warn_days` mặc định 2), nút [Xem danh sách] [Để sau].
 
 Bị buộc đổi mật khẩu thì chuyển sang trang "Đổi mật khẩu" và chặn mọi trang khác.
 
 ### 3.2 Dashboard
-- Hàng thẻ số (4 cột, xuống dòng): Tổng khách · Đang hoạt động · Dùng thử · **Sắp hết hạn** (cam, bấm sang Lịch hết hạn tab "2 ngày") · **Đã hết hạn** (đỏ) · Chờ thanh toán · Đang online · Doanh thu hôm nay · Doanh thu tháng (± % so tháng trước) · Số đơn tháng.
+- Hàng thẻ số (4 cột, xuống dòng): Tổng khách · Đang hoạt động · Dùng thử · **Sắp hết hạn** (cam, bấm sang Lịch hết hạn tab "Trong `warn_days` ngày") · **Đã hết hạn** (đỏ) · Chờ thanh toán · Đang online · Doanh thu hôm nay · Doanh thu tháng (± % so tháng trước) · Số đơn tháng.
 - Lưới biểu đồ 2 cột: Doanh thu 30 ngày (cột) | Doanh thu 12 tháng (đường) · Khách mới theo tháng | Lượt đăng nhập 30 ngày · Tỉ trọng theo gói (tròn) | Top 5 nhân viên (thanh ngang, chỉ Admin).
 - Hai bảng nhỏ: "Sắp hết hạn" (10 dòng, nút Gia hạn nhanh) | "Đơn chờ thanh toán" (10 dòng, nút Xác nhận).
 - Admin có ô chọn "Nhân viên: Tất cả ▾" ở góc phải để lọc toàn dashboard.
@@ -76,7 +80,7 @@ Bị buộc đổi mật khẩu thì chuyển sang trang "Đổi mật khẩu" v
 
 ### 3.4 Tạo khách (Drawer bên phải, rộng 560px)
 1. Thông tin: Họ tên*, Username*, Mật khẩu* (nút sinh ngẫu nhiên + sao chép), SĐT, Email, Ghi chú, Số máy tối đa.
-2. Kích hoạt (Radio dạng thẻ): **Chờ thanh toán** · **Kích hoạt ngay** · **Dùng thử 3 ngày**.
+2. Kích hoạt (Radio dạng thẻ): **Chờ thanh toán** · **Kích hoạt ngay** · **Dùng thử {trial_days} ngày** (`trial_days` mặc định 3).
    - Chờ thanh toán / Kích hoạt ngay: chọn Gói (Select hiện giá) hoặc bật "Tự nhập thời hạn" → [Số lượng] [Ngày | Tháng | Năm] [Giá]. Ô mã giảm giá (kiểm tra ngay, hiện "Giảm 50.000 ₫"). Dòng tổng: **Phải trả: 450.000 ₫**. Hiện trước: "Hết hạn dự kiến: 03/01/2027".
    - Kích hoạt ngay: thêm Số tiền thực nhận, Phương thức, Upload ảnh biên lai.
 3. Nút [Hủy] [Tạo khách]. Thành công: nếu "Chờ thanh toán" thì mở luôn Modal QR của đơn; ngược lại về trang chi tiết.
@@ -110,7 +114,7 @@ Nút chính đổi chữ theo hành động: "Xác nhận đã thu 450.000 ₫ &
 Bảng toàn bộ đơn trong phạm vi: Mã CK · Khách · Loại · Gói / thời hạn · Thực thu · Trạng thái · Người tạo · Người xác nhận · Ngày. Lọc + Xuất Excel.
 
 ### 3.9 Lịch hết hạn
-- Tabs: Hôm nay · Trong 2 ngày · 7 ngày · 30 ngày · Đã hết hạn chưa gia hạn · **Lịch**.
+- Tabs: Hôm nay · Trong `warn_days` ngày (mặc định 2) · 7 ngày · 30 ngày · Đã hết hạn chưa gia hạn · **Lịch**.
 - Chế độ Lịch: Ant `Calendar` dạng tháng. Mỗi ô có badge số khách (màu theo mức). Bấm ô thì mở danh sách bên dưới. Mỗi dòng có nút [Gia hạn].
 
 ### 3.10 Thống kê
@@ -124,15 +128,17 @@ Trang dùng chung khung: [Khoảng thời gian: Hôm nay | 7 ngày | Tháng này
 ### 3.11 Chuông thông báo
 Icon chuông với badge số chưa đọc. Dropdown 360px: danh sách 10 mục mới nhất (icon theo loại, nội dung, "5 phút trước"), mục chưa đọc nền nhạt. Chân dropdown: [Đọc tất cả] [Xem tất cả]. Thông báo mới đến thì hiện `notification` của Ant góc phải trên, tự đóng sau 8 giây, bấm vào thì mở chi tiết khách.
 
+Trang **Tất cả thông báo** (`/notifications`, mở từ [Xem tất cả]): bộ lọc [Loại ▾] và Segmented Tất cả · Chưa đọc · Đã đọc, bảng (icon loại, nội dung, khách, "5 phút trước"), phân trang, nút [Đọc tất cả]. Bấm một dòng thì mở chi tiết khách và đánh dấu đã đọc. Rỗng: "Chưa có thông báo nào".
+
 ### 3.12 Các trang Admin khác
-- **Nhân viên:** bảng (Tên, username, SĐT, Trạng thái [Switch Kích hoạt], Tỉ lệ HH, Số khách, Doanh thu tháng) + Drawer tạo / sửa + [Reset mật khẩu].
+- **Nhân viên:** bảng (Tên, username, SĐT, Trạng thái [Switch Kích hoạt], Tỉ lệ HH, Số khách, Doanh thu tháng) + Drawer tạo / sửa (có ô Email, tùy chọn, dùng để nhận link quên mật khẩu) + [Reset mật khẩu].
 - **Gói & giá:** bảng kéo thả thứ tự, Switch "Đang bán", đánh dấu "Mặc định khi gia hạn".
 - **Mã giảm giá:** bảng (Mã, Loại, Giá trị, Hiệu lực, Đã dùng / Tối đa, Gói áp dụng, Bật).
 - **Thông báo app:** bảng + form (FR-110) với xem trước giống trong app.
 - **Phiên bản app:** bảng phiên bản + 2 ô cấu hình "Phiên bản mới nhất", "Phiên bản tối thiểu".
 - **Nhật ký:** bảng chỉ đọc. Mở một dòng để xem diff JSON trước / sau.
 - **Thùng rác:** tabs theo loại, [Khôi phục], [Xóa vĩnh viễn*].
-- **Cấu hình:** các nhóm Card: Công ty · Ngân hàng (Select ngân hàng theo danh sách BIN + xem trước QR mẫu) · License · SMTP · Khóa công khai (ô chỉ đọc + nút sao chép).
+- **Cấu hình:** các nhóm Card: Công ty (có ô tải logo PNG / JPEG ≤ 1 MB, xem trước ảnh) · Ngân hàng (Select ngân hàng theo danh sách BIN + xem trước QR mẫu) · License · SMTP · Khóa công khai (ô chỉ đọc + nút sao chép).
 
 ## 4. Màn hình trong phần mềm (module tích hợp)
 
@@ -147,9 +153,10 @@ Mở app
         └─ Có ───► [Đang kiểm tra bản quyền…] gọi /client/license/check
                      ├─ ACTIVE / TRIAL ──────► (UPDATE_REQUIRED? → [Bắt buộc cập nhật])
                      │                         → [Thông báo admin chưa xem]
-                     │                         → App chính (+ banner nếu còn ≤ 2 ngày)
-                     ├─ EXPIRED / PENDING / LOCKED ─► [Đã hết hạn / Bị khóa]
-                     ├─ SESSION_REVOKED / DEVICE_REVOKED / 401 ─► [Đăng nhập] + lý do
+                     │                         → App chính (+ banner nếu còn ≤ `warn_days` ngày)
+                     ├─ EXPIRED / PENDING / LOCKED / DELETED ─► [Đã hết hạn / Bị khóa]
+                     ├─ 401 (SESSION_REVOKED / DEVICE_REVOKED / PASSWORD_RESET) ─► [Đăng nhập] + lý do
+                     ├─ 403 MUST_CHANGE_PASSWORD ─► [Đổi mật khẩu] bắt buộc (4.8)
                      └─ Lỗi mạng ─► license cục bộ hợp lệ & chưa quá offline_valid_until
                                      & không phát hiện chỉnh giờ?
                                       ├─ Có ─► App chính + nhãn "Đang offline (còn Xh)"
@@ -167,6 +174,10 @@ Thông điệp lỗi theo mã:
 - `TRIAL_USED_ON_DEVICE`: "Máy này đã dùng thử trước đó. Vui lòng mua gói để tiếp tục."
 - `LOCKED`: "Tài khoản đã bị khóa: {lý do}. Liên hệ người bán."
 - `DELETED`: "Tài khoản không còn tồn tại."
+- `SESSION_ACTIVE_ELSEWHERE`: "Tài khoản đang được dùng trên máy khác. Thoát ở máy đó rồi thử lại."
+- `SESSION_REVOKED`: "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại."
+- `DEVICE_REVOKED`: "Máy này đã bị gỡ khỏi tài khoản. Đăng nhập lại hoặc liên hệ người bán."
+- `PASSWORD_RESET`: "Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán."
 - Lỗi mạng: "Không kết nối được máy chủ. Kiểm tra mạng và thử lại."
 
 ### 4.3 Banner sắp hết hạn
@@ -184,9 +195,13 @@ Thẻ: Họ tên · Mã khách · Tên đăng nhập · Gói · Kích hoạt t�
 - Người hỗ trợ: tên, SĐT, Zalo.
 - Nút [Tôi đã chuyển khoản, kiểm tra lại] [Đăng xuất].
 - Khi Bị khóa: ẩn khối thanh toán, chỉ hiện lý do và liên hệ.
+- Khi Đã xóa (`DELETED`): tiêu đề "Tài khoản không còn tồn tại", ẩn khối thanh toán như khi Bị khóa.
+- Khi Chờ thanh toán (`PENDING_PAYMENT`, chưa từng kích hoạt): tiêu đề "Tài khoản chưa được kích hoạt", thay dòng "Hết hạn lúc…" bằng "Thanh toán theo thông tin dưới đây, người bán sẽ kích hoạt cho bạn."; vẫn hiện bảng giá và khối thanh toán.
 
 ### 4.6 Bắt buộc cập nhật
 "Đã có phiên bản mới {latest}. Phiên bản {current} không còn được hỗ trợ." Ghi chú phát hành. Nút [Tải bản mới]. Không có nút bỏ qua.
+
+Khi chỉ có `update.available` (không bắt buộc): gợi ý nhẹ, ví dụ dòng nhỏ dưới thanh trên cùng "Đã có phiên bản {latest}. [Tải về] [×]". Không chặn app, đóng được, hiện lại ở lần mở app kế tiếp.
 
 ### 4.7 Thông báo từ admin
 Modal lần lượt từng thông báo chưa xem (Thông tin: xanh, Cảnh báo: cam). Nút [Đã hiểu].

@@ -42,3 +42,4 @@ Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập 
 ## Notes
 
 - Source conflict: Story 5.3 TCCN 2 mở trang Lịch hết hạn, nhưng trang này chỉ có ở Story 6.4 (Epic 6, làm sau Epic 5).
+- Decision (2026-12-03): Story 5.3 TCCN 2 tạm mở Danh sách khách với bộ lọc tương ứng; Story 6.4 TCCN 4 đổi đích sang Lịch hết hạn, tab tương ứng. (architect-review mục 1.12)
