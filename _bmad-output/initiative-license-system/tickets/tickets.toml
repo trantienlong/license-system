@@ -1,0 +1,64 @@
+# Initiative license-system: 7 epic lấy nguyên từ docs/planning/epics.md (không viết lại).
+# Thứ tự bảng = thứ tự làm đã chốt: 1 → 2 → 3 → 5 → 6 → 7; Epic 4 làm khi đã chốt nền tảng phần mềm.
+# id = số epic trong epics.md. `after` lấy từ cột "Phụ thuộc" ở epics.md › Tổng quan.
+
+[[epic]]
+id = 1
+slug = "epic-platform-admin-users"
+title = "Nền tảng & quản trị người dùng admin"
+description = "Dự án chạy được, Admin đăng nhập, quản lý nhân viên, cấu hình, nhật ký."
+covers = ["R1"]
+
+[[epic]]
+id = 2
+slug = "epic-customers-orders-activation"
+title = "Khách hàng, gói, đơn hàng & kích hoạt"
+description = "Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu."
+covers = ["R2"]
+after = [{ epic = 1, needs = "monorepo, schema DB, chuẩn lỗi, đăng nhập admin, AuditService, cấu hình (Story 1.1–1.4, 1.8, 1.9)" }]
+
+[[epic]]
+id = 3
+slug = "epic-license-api"
+title = "License API cho phần mềm"
+description = "Đăng nhập, kiểm tra hạn, heartbeat, thiết bị, phiên, ký số, phiên bản, thông báo app."
+covers = ["R3"]
+after = [{ epic = 2, needs = "khách, gói, hạn dùng, customerStatus, CustomerScopeService, VietQR (Story 2.1–2.10)" }]
+
+[[epic]]
+id = 5
+slug = "epic-web-notifications"
+title = "Thông báo trên web"
+description = "Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập."
+covers = ["R5"]
+after = [{ epic = 2, needs = "khách có hạn dùng và luồng xác nhận đơn (Story 2.1, 2.4, 2.9)" }]
+
+[[epic]]
+id = 6
+slug = "epic-stats-reports"
+title = "Thống kê & báo cáo"
+description = "Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hết hạn, hoa hồng, Excel."
+covers = ["R6"]
+after = [
+  { epic = 2, needs = "đơn hoàn tất, khách và phạm vi dữ liệu (Epic 2)" },
+  { epic = 3, needs = "UsageDaily, LoginEvent, ClientSession từ License API (Story 3.2, 3.3)" },
+]
+
+[[epic]]
+id = 7
+slug = "epic-trash-security-deploy"
+title = "Thùng rác, bảo mật & triển khai"
+description = "Thùng rác, gia cố bảo mật, Docker production, sao lưu, nghiệm thu."
+covers = ["R7"]
+after = [
+  { epic = 5, needs = "toàn bộ endpoint thông báo để rà soát bảo mật và nghiệm thu" },
+  { epic = 6, needs = "toàn bộ endpoint thống kê và xuất Excel để rà soát bảo mật và nghiệm thu" },
+]
+
+[[epic]]
+id = 4
+slug = "epic-client-integration"
+title = "Tích hợp vào phần mềm"
+description = "Màn hình đăng nhập, license gate, thông tin tài khoản, hết hạn, cập nhật."
+covers = ["R4"]
+after = [{ epic = 3, needs = "License API và envelope ký Ed25519 (architecture mục 7.2–8)" }]

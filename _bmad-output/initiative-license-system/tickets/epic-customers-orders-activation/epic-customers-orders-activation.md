@@ -1,0 +1,49 @@
+---
+type: epic
+title: "Khách hàng, gói, đơn hàng & kích hoạt"
+parent: initiative-license-system
+covers: [R2]
+sources:
+  - docs/planning/epics.md
+companions: []
+refined: false
+risk: high
+---
+
+# Khách hàng, gói, đơn hàng & kích hoạt
+
+## Description
+
+Epic 2 của `docs/planning/epics.md` (Story 2.1–2.13), lấy nguyên. Tên, ranh giới và tiêu chí chấp nhận của từng story nằm ở epics.md và không được viết lại ở đây. Khi lập kế hoạch story, Sofia giữ đúng danh sách đó.
+
+## Outcome
+
+Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu (epics.md › Tổng quan).
+
+## Done when
+
+- Story 2.1–2.13 đạt mọi tiêu chí chấp nhận trong epics.md và DoD chung (epics.md › "Quy ước cho mọi story").
+- Ma trận phạm vi e2e xanh cho mọi endpoint của epic (Story 2.2 TCCN 2).
+- Luồng H1 "Bán mới" chạy trên web admin tới bước xác nhận đã thu (PRD mục 4 H1); hai lần xác nhận song song chỉ một thành công (Story 2.9 TCCN 3, 4).
+- Kiểm thử thủ công VietQR với ít nhất 2 app ngân hàng đã ghi vào Dev Notes (Story 2.8 TCCN 4).
+
+## Boundaries
+
+- Chặn dùng thử lặp trên cùng máy thuộc Story 3.2 (Story 2.10 TCCN 4).
+- License API trả `EXPIRED` khi hết hạn mà chưa xác nhận: kiểm tra ở Epic 3 (Story 2.9 TCCN 7).
+- Thông báo `ORDER_COMPLETED_BY_STAFF` do Story 5.1 dựng; Story 2.9 chỉ gọi (Story 5.1 TCCN 3).
+- Xuất Excel khách và đơn thuộc Story 6.1.
+- Must not change: hạn dùng chỉ đổi qua các đường ở AGENTS.md quy tắc 3.
+
+## References
+
+- parent — _bmad-output/initiative-license-system/initiative-license-system.md, section Requirements (R2)
+- epics — docs/planning/epics.md › Epic 2
+- prd — docs/planning/PRD.md mục 3, 4 (H1, H2), 5.3–5.6
+- architecture — docs/planning/architecture.md mục 5, 6.1–6.6, 7.1
+- design — docs/planning/ux-design.md mục 1, 3.3–3.8, 3.12
+- rules — AGENTS.md
+
+## Notes
+
+- Source conflict: architecture 6.4 bước 9 tạo thông báo `ORDER_COMPLETED_BY_STAFF` trong Story 2.9, nhưng module thông báo (Story 5.1) làm sau Epic 2.

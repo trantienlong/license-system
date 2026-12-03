@@ -1,0 +1,45 @@
+---
+type: epic
+title: "Thùng rác, bảo mật & triển khai"
+parent: initiative-license-system
+covers: [R7]
+sources:
+  - docs/planning/epics.md
+companions: []
+refined: false
+risk: medium
+---
+
+# Thùng rác, bảo mật & triển khai
+
+## Description
+
+Epic 7 của `docs/planning/epics.md` (Story 7.1–7.4), lấy nguyên. Tên, ranh giới và tiêu chí chấp nhận của từng story nằm ở epics.md và không được viết lại ở đây. Khi lập kế hoạch story, Sofia giữ đúng danh sách đó.
+
+## Outcome
+
+Thùng rác, gia cố bảo mật, Docker production, sao lưu, nghiệm thu (epics.md › Tổng quan).
+
+## Done when
+
+- Story 7.1–7.4 đạt mọi tiêu chí chấp nhận trong epics.md và DoD chung (epics.md › "Quy ước cho mọi story").
+- `docker compose up -d` trên VPS mới chạy toàn hệ thống với HTTPS (Story 7.3 TCCN 1).
+- Kịch bản e2e toàn trình của Story 7.4 xanh; bảng truy vết PRD mục 7 đủ.
+
+## Boundaries
+
+- Story 7.4 dùng client tham chiếu của Story 4.1 (epic-client-integration).
+- Story 7.3 cần domain và VPS (PRD mục 8 câu 4).
+
+## References
+
+- parent — _bmad-output/initiative-license-system/initiative-license-system.md, section Requirements (R7)
+- epics — docs/planning/epics.md › Epic 7
+- prd — docs/planning/PRD.md mục 5.14, 6, 7
+- architecture — docs/planning/architecture.md mục 11, 12, 13
+- design — docs/planning/ux-design.md mục 3.12
+- rules — AGENTS.md
+
+## Notes
+
+- Source conflict: epics.md › Tổng quan ghi Epic 7 phụ thuộc Epic 1–6, nhưng thứ tự đã chốt làm Epic 7 trước Epic 4. Story 7.4 cần ít nhất Story 4.1, và bảng truy vết PRD mục 7 (A1, A2, D4–D7) cần màn hình của Story 4.2–4.6.
