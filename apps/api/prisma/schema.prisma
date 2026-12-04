@@ -1,4 +1,4 @@
-// Model và migration làm ở Story 1.2.
+// Nguồn: docs/planning/architecture.md mục 5. Sửa schema thì sửa cả tài liệu đó.
 
 generator client {
   provider            = "prisma-client"
@@ -10,4 +10,355 @@ generator client {
 datasource db {
   provider = "postgresql"
   // Prisma 7: URL kết nối đặt trong prisma.config.ts (đọc DATABASE_URL), PrismaClient dùng adapter @prisma/adapter-pg
+}
+
+enum AdminRole {
+  ADMIN
+  STAFF
+}
+enum DurationUnit {
+  DAY
+  MONTH
+  YEAR
+}
+enum OrderType {
+  NEW
+  RENEWAL
+}
+enum OrderStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  VOIDED
+}
+enum PaymentMethod {
+  BANK_TRANSFER
+  CASH
+}
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+enum NotificationType {
+  EXPIRING_SOON
+  EXPIRED
+  ORDER_COMPLETED_BY_STAFF
+  ORDER_PENDING_LONG
+  SYSTEM
+}
+enum AnnouncementLevel {
+  INFO
+  WARNING
+}
+enum AnnouncementTarget {
+  ALL
+  PLAN
+  OWNER
+}
+enum LoginResult {
+  SUCCESS
+  FAILED
+}
+enum SessionEndReason {
+  LOGOUT
+  KICKED_BY_NEW_LOGIN
+  REVOKED_BY_ADMIN
+  DEVICE_REVOKED
+  ACCOUNT_DELETED                                       // khi khôi phục khách từ thùng rác (khóa / xóa mềm không kết thúc phiên)
+  PASSWORD_RESET
+}
+
+model AdminUser {
+  id                 String    @id @default(uuid()) @db.Uuid
+  username           String                       // lưu chữ thường; duy nhất trong bản ghi chưa xóa (index một phần, xem dưới)
+  passwordHash       String
+  fullName           String
+  phone              String?
+  zalo               String?
+  email              String?
+  role               AdminRole
+  isActive           Boolean   @default(true)
+  commissionRate     Decimal   @default(0) @db.Decimal(5, 2)   // %
+  mustChangePassword Boolean   @default(false)
+  createdById        String?   @db.Uuid
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime? @db.Timestamptz(3)
+
+  createdCustomers   Customer[] @relation("CustomerCreatedBy")
+  ownedCustomers     Customer[] @relation("CustomerOwner")
+  refreshTokens      RefreshToken[]
+  notifications      Notification[]
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  adminUserId  String    @db.Uuid
+  tokenHash    String    @unique
+  familyId     String    @db.Uuid            // phát hiện tái sử dụng → thu hồi cả họ
+  expiresAt    DateTime @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  ip           String?
+  userAgent    String?
+  adminUser    AdminUser @relation(fields: [adminUserId], references: [id])
+}
+
+model PasswordResetToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  adminUserId String    @db.Uuid
+  tokenHash   String    @unique
+  expiresAt   DateTime @db.Timestamptz(3)
+  usedAt      DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+}
+
+model Customer {
+  id                 String    @id @default(uuid()) @db.Uuid
+  code               String    @unique              // KH000123 (sinh từ sequence customer_code_seq)
+  username           String                         // chữ thường; duy nhất trong bản ghi chưa xóa (index một phần)
+  passwordHash       String
+  fullName           String
+  phone              String?
+  email              String?
+  note               String?
+  maxDevices         Int       @default(1)
+  expiresAt          DateTime? @db.Timestamptz(3)   // null = chưa kích hoạt
+  firstActivatedAt   DateTime? @db.Timestamptz(3)
+  isTrial            Boolean   @default(false)
+  currentPlanId      String?   @db.Uuid
+  locked             Boolean   @default(false)
+  lockedReason       String?
+  lockedAt           DateTime? @db.Timestamptz(3)
+  mustChangePassword Boolean   @default(false)
+  createdById        String    @db.Uuid
+  ownerId            String    @db.Uuid
+  lastLoginAt        DateTime? @db.Timestamptz(3)
+  lastSeenAt         DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime? @db.Timestamptz(3)
+
+  createdBy  AdminUser @relation("CustomerCreatedBy", fields: [createdById], references: [id])
+  owner      AdminUser @relation("CustomerOwner", fields: [ownerId], references: [id])
+  plan       Plan?     @relation(fields: [currentPlanId], references: [id])
+  orders     Order[]
+  devices    Device[]
+  sessions   ClientSession[]
+
+  @@index([ownerId, deletedAt])
+  @@index([expiresAt])
+}
+
+model Plan {
+  id               String       @id @default(uuid()) @db.Uuid
+  name             String
+  description      String?
+  durationValue    Int
+  durationUnit     DurationUnit
+  price            Int                                // VND
+  maxDevices       Int          @default(1)
+  sortOrder        Int          @default(0)
+  isActive         Boolean      @default(true)
+  isDefaultRenewal Boolean      @default(false)       // tối đa 1 gói = true
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt        DateTime? @db.Timestamptz(3)
+  customers        Customer[]
+  orders           Order[]
+}
+
+model Order {
+  id               String         @id @default(uuid()) @db.Uuid
+  transferCode     String         @unique
+  customerId       String         @db.Uuid
+  type             OrderType
+  planId           String?        @db.Uuid
+  durationValue    Int
+  durationUnit     DurationUnit
+  listPrice        Int
+  discountCodeId   String?        @db.Uuid
+  discountAmount   Int            @default(0)
+  amountDue        Int
+  amountReceived   Int?
+  paymentMethod    PaymentMethod?
+  paidAt           DateTime? @db.Timestamptz(3)
+  receiptImageKey  String?
+  receiptNo        String?        @unique             // PT-202612-0001
+  status           OrderStatus    @default(PENDING)
+  prevExpiresAt    DateTime? @db.Timestamptz(3)
+  newExpiresAt     DateTime? @db.Timestamptz(3)
+  prevState        Json?                              // ảnh chụp khách trước khi xác nhận (để void khôi phục), xem 6.4
+  commissionRate   Decimal?       @db.Decimal(5, 2)   // % hoa hồng của người tạo đơn, chốt lúc xác nhận
+  note             String?
+  createdById      String         @db.Uuid            // người bán (tính hoa hồng)
+  confirmedById    String?        @db.Uuid
+  cancelledById    String?        @db.Uuid
+  cancelledAt      DateTime? @db.Timestamptz(3)
+  voidedById       String?        @db.Uuid
+  voidedAt         DateTime? @db.Timestamptz(3)
+  voidReason       String?
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+
+  customer     Customer      @relation(fields: [customerId], references: [id])
+  plan         Plan?         @relation(fields: [planId], references: [id])
+  discountCode DiscountCode? @relation(fields: [discountCodeId], references: [id])
+
+  @@index([customerId, createdAt])
+  @@index([status, paidAt])
+  @@index([createdById, paidAt])
+}
+
+model DiscountCode {
+  id        String       @id @default(uuid()) @db.Uuid
+  code      String                                   // chữ hoa; duy nhất trong bản ghi chưa xóa (index một phần)
+  type      DiscountType
+  value     Int                                      // % (1–100) hoặc VND
+  startsAt  DateTime? @db.Timestamptz(3)
+  endsAt    DateTime? @db.Timestamptz(3)
+  maxUses   Int?
+  usedCount Int          @default(0)
+  planIds   String[]     @db.Uuid                    // rỗng = mọi gói
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+  orders    Order[]
+}
+
+model Device {
+  id              String    @id @default(uuid()) @db.Uuid
+  customerId      String    @db.Uuid
+  fingerprintHash String                              // đúng chuỗi client gửi (hex 64 ký tự), server không băm lại
+  name            String
+  os              String?
+  appVersion      String?
+  firstSeenAt     DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt      DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+  revokedById     String?   @db.Uuid
+  customer        Customer  @relation(fields: [customerId], references: [id])
+  sessions        ClientSession[]
+  @@unique([customerId, fingerprintHash])
+}
+
+model TrialDeviceUsage {
+  fingerprintHash String   @id
+  customerId      String   @db.Uuid
+  firstUsedAt     DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model ClientSession {
+  id              String            @id @default(uuid()) @db.Uuid
+  customerId      String            @db.Uuid
+  deviceId        String            @db.Uuid
+  tokenHash       String            @unique          // sha256(token)
+  startedAt       DateTime          @default(now()) @db.Timestamptz(3)
+  lastHeartbeatAt DateTime          @default(now()) @db.Timestamptz(3)
+  endedAt         DateTime? @db.Timestamptz(3)
+  endReason       SessionEndReason?
+  ip              String?
+  appVersion      String?
+  customer        Customer          @relation(fields: [customerId], references: [id])
+  device          Device            @relation(fields: [deviceId], references: [id])
+  @@index([customerId, endedAt])
+  @@index([lastHeartbeatAt])
+}
+
+model LoginEvent {
+  id                BigInt      @id @default(autoincrement())
+  customerId        String?     @db.Uuid
+  usernameAttempted String
+  result            LoginResult
+  reason            String?                           // mã trạng thái license khi thất bại
+  ip                String?
+  deviceName        String?
+  fingerprintHash   String?
+  os                String?
+  appVersion        String?
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+  @@index([createdAt])
+  @@index([customerId, createdAt])
+}
+
+model UsageDaily {
+  customerId String   @db.Uuid
+  date       DateTime @db.Date                        // ngày theo giờ Việt Nam
+  minutes    Int      @default(0)
+  sessions   Int      @default(0)
+  @@id([customerId, date])
+  @@index([date])
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  recipientId String           @db.Uuid
+  type        NotificationType
+  customerId  String?          @db.Uuid
+  orderId     String?          @db.Uuid
+  title       String
+  body        String
+  dedupeKey   String
+  readAt      DateTime? @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  recipient   AdminUser        @relation(fields: [recipientId], references: [id])
+  @@unique([recipientId, dedupeKey])
+  @@index([recipientId, readAt, createdAt])
+}
+
+model Announcement {
+  id          String             @id @default(uuid()) @db.Uuid
+  title       String
+  content     String
+  level       AnnouncementLevel  @default(INFO)
+  target      AnnouncementTarget @default(ALL)
+  planId      String?            @db.Uuid             // khi target = PLAN
+  createdById String             @db.Uuid             // khi target = OWNER: khách có ownerId = createdById
+  startsAt    DateTime           @default(now()) @db.Timestamptz(3)
+  endsAt      DateTime? @db.Timestamptz(3)
+  isActive    Boolean            @default(true)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
+}
+
+model AppVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  version      String   @unique                       // semver
+  releasedAt   DateTime @default(now()) @db.Timestamptz(3)
+  downloadUrl  String
+  releaseNotes String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model Setting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  updatedById String?  @db.Uuid
+}
+
+model AuditLog {
+  id         BigInt    @id @default(autoincrement())
+  actorId    String?   @db.Uuid
+  actorRole  AdminRole?
+  action     String                                   // ví dụ ORDER_CONFIRM, CUSTOMER_LOCK
+  entityType String                                   // Customer, Order, AdminUser, ...
+  entityId   String
+  customerId String?   @db.Uuid                       // để lọc nhật ký theo khách
+  before     Json?
+  after      Json?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([customerId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model Counter {                                         // số phiếu thu theo tháng (giờ VN lúc xác nhận): key = "receipt:202612"
+  key   String @id
+  value Int    @default(0)
 }

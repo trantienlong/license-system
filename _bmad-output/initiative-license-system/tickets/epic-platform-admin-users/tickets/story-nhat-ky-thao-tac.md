@@ -62,3 +62,7 @@ risk: medium
 - design — docs/planning/ux-design.md mục 3.12 (Nhật ký)
 - architecture — docs/planning/architecture.md mục 4 (`common/audit`, `audit-logs`), 5, 7.1, 11
 - prd — docs/planning/PRD.md mục 5.13
+
+## Notes
+
+- CLI seed-admin và reset-admin-password (Story 1.2) chưa ghi audit vì chưa có AuditService; Story 1.8 bổ sung (actor null, không có request)

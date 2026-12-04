@@ -82,6 +82,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | eslint-config-prettier · react-hooks · react-refresh · globals | 10.1.9 · 7.1.1 · 0.5.8 · 17.15.0 | – |
 | @types/node · @types/react · @types/react-dom · @types/express | 24.19.4 · 19.3.3 · 19.3.0 · 5.0.6 | @types/node theo Node 24 |
 | reflect-metadata · rxjs | 0.2.2 · 7.8.2 | – |
+| argon2 (Story 1.2) | 0.45.2 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1.
@@ -94,8 +95,7 @@ license-system/
 │   ├── api/
 │   │   ├── prisma/
 │   │   │   ├── schema.prisma
-│   │   │   ├── migrations/
-│   │   │   └── seed.ts
+│   │   │   └── migrations/
 │   │   ├── src/
 │   │   │   ├── main.ts
 │   │   │   ├── app.module.ts
@@ -925,7 +925,7 @@ SEED_ADMIN_EMAIL=
 ```
 `SEED_ADMIN_EMAIL` tùy chọn: có thì ghi vào `email` của Admin đầu tiên.
 
-Lệnh vận hành: `pnpm --filter api prisma migrate deploy` (tự chạy khi container khởi động), `pnpm --filter api cli seed-admin`, `pnpm --filter api cli reset-admin-password <username>`, `pnpm --filter api cli generate-keys`.
+Lệnh vận hành: `pnpm --filter api prisma migrate deploy` (tự chạy khi container khởi động), `pnpm --filter api cli seed-admin`, `pnpm --filter api cli reset-admin-password <username>`, `pnpm --filter api cli generate-keys`. `cli` chạy bản build (`dist/cli/main.js`, cần `pnpm build` trước) và nạp `.env` ở gốc repo nếu có.
 
 ## 13. Chiến lược kiểm thử
 

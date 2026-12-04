@@ -2,9 +2,10 @@ packages:
   - apps/*
   - packages/*
 
-# Chỉ cho phép build script mà Prisma cần. Gói khác bỏ qua tường minh để pnpm không cảnh báo.
+# Chỉ cho phép build script mà Prisma và argon2 (thư viện native) cần. Gói khác bỏ qua tường minh để pnpm không cảnh báo.
 onlyBuiltDependencies:
   - '@prisma/engines'
+  - argon2
   - prisma
 ignoredBuiltDependencies:
   - '@parcel/watcher'
