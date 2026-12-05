@@ -359,10 +359,10 @@ model Order {
   prevExpiresAt    DateTime? @db.Timestamptz(3)
   newExpiresAt     DateTime? @db.Timestamptz(3)
   prevState        Json?                              // ảnh chụp khách trước khi xác nhận (để void khôi phục), xem 6.4
-  commissionRate   Decimal?       @db.Decimal(5, 2)   // % hoa hồng của người tạo đơn, chốt lúc xác nhận
+  commissionRate   Decimal?       @db.Decimal(5, 2)   // % hoa hồng của người xác nhận, chốt lúc xác nhận
   note             String?
-  createdById      String         @db.Uuid            // người bán (tính hoa hồng)
-  confirmedById    String?        @db.Uuid
+  createdById      String         @db.Uuid            // người tạo đơn
+  confirmedById    String?        @db.Uuid            // người xác nhận thu tiền (tính doanh số, hoa hồng; mục 10)
   cancelledById    String?        @db.Uuid
   cancelledAt      DateTime? @db.Timestamptz(3)
   voidedById       String?        @db.Uuid
@@ -378,6 +378,7 @@ model Order {
   @@index([customerId, createdAt])
   @@index([status, paidAt])
   @@index([createdById, paidAt])
+  @@index([confirmedById, paidAt])   // thêm bằng migration ở Story 6.3 (schema Story 1.2 chưa có)
 }
 
 model DiscountCode {
@@ -557,6 +558,11 @@ export function computeNewExpiry(current: Date | null, now: Date, value: number,
   return end.endOf('day').set({ millisecond: 0 }).toJSDate();      // 23:59:59 giờ VN
 }
 
+/** 23:59:59 giờ VN của ngày 'YYYY-MM-DD'. Chỉ dùng cho setExpiry (6.4). */
+export function endOfVnDay(date: string): Date {
+  return DateTime.fromISO(date, { zone: VN }).endOf('day').set({ millisecond: 0 }).toJSDate();
+}
+
 /** Số ngày lịch còn lại theo giờ VN. 0 = hết hạn trong hôm nay, âm = đã qua ngày hết hạn.
  *  Quyết định còn hạn hay không luôn dùng so sánh expiresAt > now, không dùng daysLeft. */
 export function daysLeft(expiresAt: Date, now: Date): number {
@@ -575,10 +581,11 @@ export function customerStatus(c, now, warnDays) {
   if (c.locked) return 'LOCKED';
   if (!c.expiresAt) return 'PENDING_PAYMENT';
   if (c.expiresAt <= now) return 'EXPIRED';
-  if (c.isTrial) return 'TRIAL';
-  return daysLeft(c.expiresAt, now) <= warnDays ? 'EXPIRING_SOON' : 'ACTIVE';
+  if (daysLeft(c.expiresAt, now) <= warnDays) return 'EXPIRING_SOON';   // kể cả khách dùng thử (PRD FR-23)
+  return c.isTrial ? 'TRIAL' : 'ACTIVE';
 }
 ```
+Khách dùng thử còn ≤ `warnDays` ngày là `EXPIRING_SOON` ở mọi nơi: thẻ và bộ lọc "Sắp hết hạn", hộp thoại khi đăng nhập, cron `EXPIRING_SOON` (mục 9). Envelope của License API không dùng hàm này để đặt `status` (mục 8.1).
 Lọc theo trạng thái trong danh sách dùng điều kiện SQL tương đương (`expires_at <= now()`, ...), không lọc trong bộ nhớ.
 
 ### 6.3 Phạm vi dữ liệu (`common/scope/customer-scope.service.ts`)
@@ -592,27 +599,31 @@ async findCustomerOrThrow(user, id) → findFirst({ where: customerWhere(user, {
 ```
 - **Mọi** service đụng tới khách, đơn, thiết bị, phiên, đăng nhập, sử dụng, thống kê, thông báo app đều phải đi qua `CustomerScopeService`. Ngoài phạm vi thì trả **404** (không trả 403, để không lộ dữ liệu có tồn tại).
 - `includeDeleted: true` chỉ dùng cho thùng rác (Story 7.1), để nhân viên tìm được khách đã xóa của mình mà vẫn giữ phạm vi.
-- Thống kê SQL thô: thêm `AND c.owner_id = $staffId` khi là STAFF. Admin lọc theo nhân viên cũng dùng tham số này.
+- Thống kê SQL thô: thêm `AND c.owner_id = $staffId` khi là STAFF. Admin lọc theo nhân viên cũng dùng tham số này. Ngoại lệ: số liệu tính từ đơn hoàn tất (doanh thu, số đơn, hoa hồng) lọc `o."confirmedById" = $staffId` thay cho người phụ trách (PRD mục 5.10, mục 10) và chỉ trả số tổng hợp, không trả danh sách khách hay đơn.
 - Có e2e test "nhân viên B không đọc / sửa / gia hạn / xuất được khách của nhân viên A" cho từng nhóm endpoint.
 
 ### 6.4 Báo giá và xác nhận đơn (`orders/orders.service.ts`)
 
 `quote(input)` → `{ listPrice, discountAmount, amountDue, prevExpiresAt, newExpiresAt }` (giao diện gọi để hiện trước). Giao diện luôn hiện hạn mới theo kết quả này; hàm dayjs phía frontend (nếu có) chỉ để hiện tức thì và phải qua cùng bộ test vector với `computeNewExpiry`.
 
+Mã giảm giá lúc tạo đơn (`POST /orders`): kiểm tra đủ hiệu lực (thời gian, bật / tắt, gói áp dụng, còn lượt) rồi chốt `discountCodeId` và `discountAmount` vào đơn. Mã có `planIds` không rỗng không áp cho đơn tự nhập thời hạn (`planId = null`) → `PLAN_NOT_APPLICABLE`. Sau đó mã hết hạn hoặc bị tắt thì đơn đã tạo vẫn giữ giảm giá.
+
 `confirm(orderId, payload, user)` chạy trong `prisma.$transaction` (isolation `ReadCommitted`):
 1. `SELECT … FROM "Order" WHERE id = $1 FOR UPDATE`. Đơn phải là `PENDING` và nằm trong phạm vi của `user`.
 2. `SELECT … FROM "Customer" WHERE id = $2 FOR UPDATE`.
 3. Nếu `requireReceiptImage` thì bắt buộc có file.
-4. Kiểm tra lại mã giảm giá (còn hiệu lực, còn lượt): `UPDATE "DiscountCode" SET "usedCount" = "usedCount" + 1 WHERE id = $ AND ("maxUses" IS NULL OR "usedCount" < "maxUses")`. Ảnh hưởng 0 dòng thì lỗi `DISCOUNT_EXHAUSTED`.
+4. Kiểm tra lại mã giảm giá, chỉ kiểm tra còn lượt (hiệu lực đã chốt lúc tạo đơn, xem trên): `UPDATE "DiscountCode" SET "usedCount" = "usedCount" + 1 WHERE id = $ AND ("maxUses" IS NULL OR "usedCount" < "maxUses")`. Ảnh hưởng 0 dòng thì lỗi `DISCOUNT_EXHAUSTED`.
 5. `newExpiresAt = computeNewExpiry(customer.expiresAt, now, durationValue, durationUnit)`.
-6. Cập nhật khách: `expiresAt`, `firstActivatedAt ??= now`, `isTrial = false`, `currentPlanId`, `maxDevices = plan.maxDevices` (nếu có gói). Trước khi cập nhật, chụp `prevState = { expiresAt, isTrial, currentPlanId, maxDevices, firstActivatedAt }` của khách.
+6. Cập nhật khách: `expiresAt`, `firstActivatedAt ??= now`, `isTrial = false`, `currentPlanId`, `maxDevices = max(customer.maxDevices, plan.maxDevices)` (nếu có gói; không tự giảm, giữ giá trị đã sửa tay). Trước khi cập nhật, chụp `prevState = { expiresAt, isTrial, currentPlanId, maxDevices, firstActivatedAt }` của khách.
 7. Cấp `receiptNo` bằng `Counter` (`UPDATE … SET value = value + 1 RETURNING value`, khóa `receipt:YYYYMM`, tháng theo giờ VN của thời điểm xác nhận).
-8. Cập nhật đơn: `COMPLETED`, `amountReceived`, `paidAt`, `paymentMethod`, `receiptImageKey`, `prevExpiresAt`, `newExpiresAt`, `prevState`, `commissionRate` (tỉ lệ hiện tại của người tạo đơn), `confirmedById`.
+8. Cập nhật đơn: `COMPLETED`, `amountReceived`, `paidAt`, `paymentMethod`, `receiptImageKey`, `prevExpiresAt`, `newExpiresAt`, `prevState`, `commissionRate` (tỉ lệ hiện tại của người xác nhận, tức `user`), `confirmedById`.
 9. Ghi audit `ORDER_CONFIRM`. Nếu `user` là STAFF thì ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` cho mọi Admin (bảng có từ Story 1.2). Phát realtime do Story 5.1 bổ sung.
 
 Ảnh biên lai được ghi qua `FileStorage` trước khi mở transaction. Transaction lỗi thì xóa file vừa ghi, không để lại file mồ côi.
 
 `void(orderId, reason)` (Admin): đơn phải `COMPLETED` **và** là đơn hoàn tất mới nhất của khách (`newExpiresAt` bằng `customer.expiresAt`). Khôi phục khách nguyên trạng từ `prevState` (`expiresAt`, `isTrial`, `currentPlanId`, `maxDevices`, `firstActivatedAt`), đơn thành `VOIDED`, giảm `usedCount` của mã giảm giá, ghi audit. `receiptNo` giữ nguyên trên đơn đã void (không cấp lại số).
+
+`setExpiry(customerId, expiryDate, reason)` (Admin, `CustomersService`): `expiryDate` là ngày `YYYY-MM-DD`, `expiresAt = endOfVnDay(expiryDate)` (6.1). Cho phép ngày trong quá khứ (khách thành `EXPIRED` ngay). Không đổi `firstActivatedAt`, `isTrial`. Khóa `Customer`, ghi audit trước / sau kèm lý do.
 
 **Thứ tự khóa dòng** (chống deadlock): mọi thao tác cần khóa nhiều bảng đều khóa theo thứ tự `Order` → `Customer` → `DiscountCode` → `Counter`, như `confirm` ở trên. `void` khóa đơn rồi khách; thao tác chỉ đụng khách (`setExpiry`, `transfer-owner`, khóa khách) chỉ khóa `Customer`; thao tác cần khóa mọi đơn của khách (ví dụ xóa vĩnh viễn) khóa các đơn trước rồi mới khóa khách.
 
@@ -655,7 +666,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Nhân viên | `GET/POST /staff` · `GET/PATCH/DELETE /staff/:id` · `POST /staff/:id/reset-password` | ADMIN |
 | Khách | `GET/POST /customers` · `GET/PATCH/DELETE /customers/:id` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/lock` · `/unlock` · `/reset-password` | ADMIN, STAFF (phạm vi) |
-| | `POST /customers/:id/set-expiry` {expiresAt, reason} | ADMIN |
+| | `POST /customers/:id/set-expiry` {expiryDate (`YYYY-MM-DD`), reason} | ADMIN |
 | | `POST /customers/transfer-owner` {customerIds[], toStaffId} | ADMIN |
 | | `GET /customers/:id/devices` · `DELETE /customers/:id/devices/:deviceId` | ADMIN, STAFF (phạm vi) |
 | | `GET /customers/:id/sessions` · `DELETE /customers/:id/sessions/:sessionId` | ADMIN, STAFF (phạm vi) |
@@ -754,6 +765,7 @@ Service: tải khách (kể cả đã xóa mềm) → tính trạng thái → x�
 - `status` ∈ `ACTIVE | TRIAL | EXPIRED | PENDING_PAYMENT | LOCKED | DELETED | UPDATE_REQUIRED`. Thứ tự ưu tiên: `DELETED` > `LOCKED` > `EXPIRED` / `PENDING_PAYMENT` > `UPDATE_REQUIRED` (khi `appVersion < min`) > `TRIAL` / `ACTIVE`. Như vậy khách hết hạn luôn thấy màn hình gia hạn trước. Envelope kèm lỗi đăng nhập (mục 8.5) có thêm `DEVICE_LIMIT`, `TRIAL_USED_ON_DEVICE`.
 - `offlineValidUntil = min(serverTime + offlineGraceHours, expiresAt)`. Chỉ có với `ACTIVE` hoặc `TRIAL`. Các trạng thái khác thì là `null`.
 - `warn = daysLeft <= warnDays`.
+- Envelope không có trạng thái `EXPIRING_SOON` của web admin (6.2): khách còn hạn nhận `TRIAL` nếu `isTrial`, ngược lại `ACTIVE`; sắp hết hạn chỉ thể hiện qua `warn`.
 
 ### 8.2 Quản lý khóa
 
@@ -857,7 +869,7 @@ Envelope kèm lỗi đăng nhập có payload như mục 8.1 với `status` bằ
 ## 9. Thông báo và tác vụ định kỳ
 
 - `NotificationsCron` chạy `@Cron('0 * * * *')` và một lần sau khi khởi động:
-  - **EXPIRING_SOON:** khách chưa xóa, chưa khóa, `now < expiresAt` và `daysLeft ≤ warnDays`. `dedupeKey = EXPIRING_SOON:{customerId}:{expiresAt ISO}`.
+  - **EXPIRING_SOON:** khách chưa xóa, chưa khóa, `now < expiresAt` và `daysLeft ≤ warnDays`, kể cả khách dùng thử (cùng điều kiện với 6.2). `dedupeKey = EXPIRING_SOON:{customerId}:{expiresAt ISO}`.
   - **EXPIRED:** `now - 7 ngày < expiresAt ≤ now`. `dedupeKey = EXPIRED:{customerId}:{expiresAt ISO}`.
   - **ORDER_PENDING_LONG:** đơn `PENDING` tạo hơn 3 ngày. Người nhận là người phụ trách hiện tại của khách (`customer.ownerId`) + mọi ADMIN đang hoạt động (gộp trùng), không phải người tạo đơn, vì sau khi chuyển người phụ trách thì người tạo không còn phạm vi với khách. `dedupeKey = ORDER_PENDING_LONG:{orderId}`.
   - Người nhận EXPIRING_SOON và EXPIRED: `owner` của khách + mọi ADMIN đang hoạt động (gộp trùng nếu owner là admin).
@@ -869,14 +881,14 @@ Envelope kèm lỗi đăng nhập có payload như mục 8.1 với `status` bằ
 ## 10. Thống kê (SQL tham chiếu)
 
 ```sql
--- Doanh thu theo ngày (giờ VN), phạm vi nhân viên tùy chọn
+-- Doanh thu theo ngày (giờ VN), lọc theo người xác nhận đơn tùy chọn (6.3)
 SELECT date_trunc('day', o."paidAt" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS bucket,
        count(*) AS orders, sum(o."amountReceived") AS revenue, sum(o."discountAmount") AS discount,
        count(*) FILTER (WHERE o.type = 'NEW') AS new_customers,
        count(*) FILTER (WHERE o.type = 'RENEWAL') AS renewals
 FROM "Order" o JOIN "Customer" c ON c.id = o."customerId"
 WHERE o.status = 'COMPLETED' AND o."paidAt" >= $from AND o."paidAt" < $to
-  AND ($staffId::uuid IS NULL OR c."ownerId" = $staffId)
+  AND ($staffId::uuid IS NULL OR o."confirmedById" = $staffId)
 GROUP BY 1 ORDER BY 1;
 
 -- Lịch hết hạn trong tháng
@@ -886,7 +898,7 @@ WHERE c."deletedAt" IS NULL AND c."expiresAt" >= $monthStart AND c."expiresAt" <
   AND ($staffId::uuid IS NULL OR c."ownerId" = $staffId)
 GROUP BY 1;
 ```
-- Doanh số và hoa hồng nhóm theo `o."createdById"` (người bán), không theo `ownerId`. Nhân viên chỉ xem dòng của mình. Hoa hồng dùng `o."commissionRate"` đã chốt lúc xác nhận (đổi tỉ lệ của nhân viên không làm thay đổi các tháng cũ): tiền hoa hồng = Σ(`amountReceived` × `commissionRate`) / 100, tính bằng `numeric` trong SQL hoặc `Prisma.Decimal` (không dùng float), làm tròn xuống tới đồng.
+- Doanh thu, doanh số và hoa hồng theo nhân viên (PRD FR-12, FR-100, FR-104, FR-106) nhóm theo `o."confirmedById"` (người xác nhận thu tiền), không theo `ownerId` hay `createdById`. Nhân viên chỉ xem dòng của mình. Hoa hồng dùng `o."commissionRate"` đã chốt lúc xác nhận (đổi tỉ lệ của nhân viên không làm thay đổi các tháng cũ): tiền hoa hồng = Σ(`amountReceived` × `commissionRate`) / 100, tính bằng `numeric` trong SQL hoặc `Prisma.Decimal` (không dùng float), làm tròn xuống tới đồng.
 - "Đang online" = phiên chưa kết thúc có `lastHeartbeatAt > now() - interval '10 minutes'`.
 - Dashboard cache trong bộ nhớ 60 giây theo khóa `ADMIN:{staffId|all}` hoặc `STAFF:{user.id}`. Không bao giờ dùng chung một khóa cho mọi nhân viên.
 

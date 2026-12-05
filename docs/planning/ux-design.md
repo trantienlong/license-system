@@ -17,7 +17,7 @@ inputDocuments:
    - Cam: còn ≤ `warn_days` ngày (mặc định 2)
    - Vàng: còn ≤ 7 ngày
    - Xanh lá: còn > 7 ngày
-   - Xanh dương: dùng thử
+   - Xanh dương: dùng thử (còn ≤ `warn_days` ngày thì tô cam, hiện "Sắp hết hạn" như khách trả phí)
    - Xám: chờ thanh toán hoặc đã xóa
 3. **Nhân viên không bao giờ thấy dữ liệu của người khác,** kể cả trong số đếm, biểu đồ và gợi ý tìm kiếm.
 4. **Tiếng Việt tự nhiên, ngắn gọn.** Nút bắt đầu bằng động từ ("Tạo khách", "Gia hạn").
@@ -86,7 +86,7 @@ Bị buộc đổi mật khẩu thì chuyển sang trang "Đổi mật khẩu" v
 3. Nút [Hủy] [Tạo khách]. Thành công: nếu "Chờ thanh toán" thì mở luôn Modal QR của đơn; ngược lại về trang chi tiết.
 
 ### 3.5 Chi tiết khách
-- Đầu trang: Tên + mã + Tag trạng thái + "Hết hạn 03/01/2027 · còn 31 ngày". Nút: [**Gia hạn**] [Khóa] [⋯ Reset mật khẩu · Đặt hạn tùy chỉnh* · Chuyển người phụ trách* · Xóa].
+- Đầu trang: Tên + mã + Tag trạng thái + "Hết hạn 03/01/2027 · còn 31 ngày". Nút: [**Gia hạn**] [Khóa] [⋯ Reset mật khẩu · Đặt hạn tùy chỉnh* · Chuyển người phụ trách* · Xóa]. Đặt hạn tùy chỉnh mở Modal: chọn ngày (không chọn giờ, cho chọn ngày đã qua), dòng "Hết hạn lúc 23:59:59 ngày {ngày}", ô Lý do bắt buộc.
 - Tabs:
   - **Thông tin:** các trường, người tạo, người phụ trách, ngày tạo, ngày kích hoạt đầu tiên. Sửa được.
   - **Giao dịch:** bảng đơn (FR-51). Mỗi dòng: [QR] khi chờ, [Xác nhận đã thu], [Hủy], [Phiếu thu PDF] khi hoàn tất, [Void*].

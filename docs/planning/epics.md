@@ -131,6 +131,7 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 5. Xóa nhân viên còn khách phụ trách → `409 STAFF_HAS_CUSTOMERS` kèm số khách. Không còn khách thì xóa mềm.
 6. Mọi thao tác ghi audit.
 7. Form nhân viên có ô Email (tùy chọn, kiểm tra định dạng) để nhận link quên mật khẩu (Story 1.7).
+8. Số đơn và doanh thu của nhân viên ở TCCN 4 tính theo đơn hoàn tất có `confirmedById` là nhân viên đó (PRD mục 5.10, `architecture.md` mục 10), không theo người phụ trách hiện tại. Test: chuyển khách sang nhân viên khác thì doanh thu của người xác nhận không đổi.
 
 ---
 
@@ -143,6 +144,7 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 1. `vnTime.ts` có `computeNewExpiry`, `daysLeft`, `vnDate`, `vnStartOfDay` đúng `architecture.md` 6.1. `customerStatus` đúng 6.2.
 2. Unit test phủ: còn hạn + 1 tháng; hết hạn + 1 tháng; 31/01 + 1 tháng → 28/02 (29/02 năm nhuận); 29/02 + 1 năm; + N ngày; ranh giới 23:59:59; tiến trình chạy với `TZ=UTC` và `TZ=Asia/Ho_Chi_Minh` cho kết quả như nhau.
 3. Giao diện hiện "Hết hạn dự kiến" theo `newExpiresAt` của `POST /orders/quote` (Story 2.7). Chỉ viết hàm dayjs tương đương khi cần hiện tức thì; nếu viết thì dùng chung bộ test vector với backend (đặt trong `packages/shared`).
+4. `vnTime.ts` có thêm `endOfVnDay` (6.1). Unit test: khách dùng thử còn ≤ `warnDays` ngày → `EXPIRING_SOON`, còn nhiều hơn → `TRIAL`; 31/01 + 1 tháng = 28/02 rồi + 1 tháng = 28/03 (hệ quả đã chấp nhận ở PRD FR-46).
 
 ### Story 2.2: Phạm vi dữ liệu theo vai trò
 *(PRD mục 3, A6)*
@@ -191,6 +193,7 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 2. `POST /discount-codes/validate {code, planId?, listPrice}` → `{valid, discountAmount, reason?}` với các lý do `NOT_FOUND`, `INACTIVE`, `NOT_STARTED`, `EXPIRED`, `EXHAUSTED`, `PLAN_NOT_APPLICABLE`.
 3. Hàm `calcDiscount(listPrice, code)` làm tròn xuống tới đồng, không âm, có unit test.
 4. Trang Mã giảm giá đúng UX 3.12.
+5. Mã có giới hạn gói (`planIds` không rỗng) mà không có `planId` (đơn tự nhập thời hạn) → `PLAN_NOT_APPLICABLE`.
 
 ### Story 2.7: Tạo đơn, báo giá, mã chuyển khoản, hủy đơn
 *(FR-40, 41, 43)*
@@ -201,6 +204,7 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 3. Loại đơn tự xác định: khách chưa từng có `firstActivatedAt` thì `NEW`, ngược lại là `RENEWAL`.
 4. `POST /orders/:id/cancel` chỉ với `PENDING` → `CANCELLED`.
 5. Drawer Tạo khách có thêm phần 2 với lựa chọn "Chờ thanh toán": `POST /customers` với `activation: "PENDING"` tạo khách và đơn trong một transaction, trả về đơn để frontend mở QR (sau Story 2.8).
+6. `POST /orders` kiểm tra đủ hiệu lực mã giảm giá (thời gian, bật / tắt, gói, còn lượt) và chốt `discountCodeId`, `discountAmount` vào đơn (`architecture.md` 6.4). Test: tắt mã hoặc mã hết hạn sau khi tạo đơn thì đơn vẫn giữ số tiền đã giảm.
 
 ### Story 2.8: VietQR
 *(FR-42, ADR-11)*
@@ -223,8 +227,10 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 6. `RenewModal` đúng UX 3.6: hiện tóm tắt hạn hiện tại → hạn mới, nút ghi số tiền, chống bấm hai lần.
 7. Không có job nào tự gia hạn. Hết hạn mà chưa xác nhận thì License API trả `EXPIRED` (kiểm tra ở Epic 3).
 8. Nhân viên xác nhận đơn thì ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` cho mọi Admin đang hoạt động (bảng có từ Story 1.2). Phát realtime do Story 5.1 bổ sung.
-9. Lúc xác nhận, đơn lưu `prevState` (ảnh chụp khách để void khôi phục) và `commissionRate` (tỉ lệ hiện tại của người tạo đơn), theo `architecture.md` 6.4.
+9. Lúc xác nhận, đơn lưu `prevState` (ảnh chụp khách để void khôi phục) và `commissionRate` (tỉ lệ hiện tại của người xác nhận đơn), theo `architecture.md` 6.4.
 10. Xác nhận lỗi (transaction rollback) thì không để lại file ảnh biên lai (có test).
+11. Đơn có gói: `maxDevices = max(giá trị hiện tại, plan.maxDevices)`. Test: khách đã được sửa tay lên 5 máy, gia hạn gói 2 máy thì vẫn 5; gia hạn gói 10 máy thì thành 10.
+12. Lúc xác nhận chỉ kiểm tra lượt của mã giảm giá: mã đã tắt hoặc hết hạn sau khi tạo đơn vẫn xác nhận được; hết lượt thì lỗi `DISCOUNT_EXHAUSTED`.
 
 ### Story 2.10: Dùng thử
 *(FR-21c, 55, 57)*
@@ -234,15 +240,17 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Xác nhận đơn đầu tiên cho khách đang dùng thử → `isTrial=false`, hạn cộng nối tiếp nếu còn hạn thử.
 3. Danh sách và chi tiết hiện Tag "Dùng thử" màu xanh dương.
 4. (Phần chặn dùng thử lặp trên cùng máy nằm ở Story 3.2.)
+5. Khách dùng thử còn ≤ `warnDays` ngày hiện trạng thái "Sắp hết hạn" (cam) thay cho Tag "Dùng thử", và được đếm ở bộ lọc "Sắp hết hạn" (PRD FR-23, UX mục 1).
 
 ### Story 2.11: Công cụ Admin: đặt hạn tùy chỉnh, hủy giao dịch, chuyển người phụ trách
 *(FR-13, 47, 48)*
 
 **Tiêu chí chấp nhận:**
-1. `POST /customers/:id/set-expiry {expiresAt, reason}` chỉ ADMIN, bắt buộc lý do, ghi audit kèm trước / sau.
+1. `POST /customers/:id/set-expiry {expiryDate, reason}` chỉ ADMIN, bắt buộc lý do, ghi audit kèm trước / sau.
 2. `POST /orders/:id/void {reason}` chỉ ADMIN, chỉ áp dụng cho đơn hoàn tất mới nhất (`newExpiresAt == customer.expiresAt`). Ngược lại trả `409 VOID_NOT_LATEST`. Khôi phục khách nguyên trạng từ `prevState` của đơn (`expiresAt`, `isTrial`, `currentPlanId`, `maxDevices`, `firstActivatedAt`), giảm `usedCount` của mã giảm giá, giữ `receiptNo` trên đơn đã void.
 3. `POST /customers/transfer-owner {customerIds, toStaffId}` chỉ ADMIN. Nhân viên đích phải đang hoạt động. `createdById` giữ nguyên. Ghi audit cho từng khách.
 4. Giao diện: menu ⋯ ở chi tiết khách, thao tác hàng loạt ở danh sách (chỉ Admin).
+5. Đặt hạn tùy chỉnh theo `architecture.md` 6.4 (`setExpiry`): `expiryDate` là ngày `YYYY-MM-DD`, hạn mới = 23:59:59 giờ VN của ngày đó (`endOfVnDay`). Test: ngày trong quá khứ thì khách thành `EXPIRED` ngay; khách chờ thanh toán không được đặt `firstActivatedAt`; khách dùng thử giữ `isTrial`. Modal đúng UX 3.5.
 
 ### Story 2.12: Lịch sử giao dịch và danh sách đơn
 *(FR-51, 53, C3)*
@@ -405,6 +413,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 3. `EXPIRED`, `ORDER_PENDING_LONG`, `ORDER_COMPLETED_BY_STAFF` (bản ghi do Story 2.9 ghi trực tiếp; story này bổ sung phát realtime) hoạt động đúng người nhận.
 4. Test: nhân viên B không bao giờ nhận thông báo về khách của A.
 5. `ORDER_PENDING_LONG` gửi người phụ trách hiện tại của khách và mọi Admin, chống trùng theo `orderId`. Test: sau khi chuyển người phụ trách, người tạo đơn cũ không nhận.
+6. Khách dùng thử còn ≤ `warnDays` ngày cũng nhận `EXPIRING_SOON` (có test), để số trong hộp thoại (Story 5.3) khớp với thẻ và bộ lọc "Sắp hết hạn".
 
 ### Story 5.2: Chuông thông báo realtime và toast
 *(FR-92, D1)*
@@ -445,6 +454,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Trang Dashboard đúng UX 3.2. Thẻ "Sắp hết hạn" và "Đã hết hạn" bấm được để chuyển trang.
 3. Admin có bộ chọn nhân viên. Nhân viên không thấy biểu đồ top nhân viên.
 4. Ma trận phạm vi cho dashboard: nhân viên B gọi ngay sau nhân viên A (cache còn hiệu lực) vẫn chỉ thấy số liệu của mình.
+5. Doanh thu, số đơn và top 5 nhân viên tính theo `confirmedById` (kể cả khi Admin lọc theo nhân viên); các thẻ về khách theo người phụ trách (PRD mục 5.10).
 
 ### Story 6.3: Doanh thu và số lượng bán
 *(FR-104, 107, A9)*
@@ -454,6 +464,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Component `DateRangeFilter` dùng chung cho mọi trang thống kê với các mốc FR-107 (Hôm nay · 7 ngày · Tháng này · Tháng trước · Năm nay · Tùy chọn).
 3. Trang đúng UX 3.10 (thẻ tổng, biểu đồ cột chồng theo gói, bảng). Xuất Excel.
 4. Test số liệu với dữ liệu mẫu cố định (gồm đơn ở ranh giới 00:00 giờ VN). Test chạy SQL thật trên cột `timestamptz` với `TZ=UTC`: đơn trả lúc 23:30 và 00:30 giờ VN hôm sau rơi vào hai ngày khác nhau.
+5. `staffId` (và phạm vi STAFF) lọc doanh thu theo `o."confirmedById"`, không theo người phụ trách (`architecture.md` 6.3, mục 10). Thêm migration index `Order(confirmedById, paidAt)` (mục 5).
 
 ### Story 6.4: Lịch hết hạn
 *(FR-105, A9)*
@@ -491,8 +502,8 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 *(FR-106, C8)*
 
 **Tiêu chí chấp nhận:**
-1. `GET /stats/commission?from&to` nhóm theo người tạo đơn: số đơn, thực thu, tỉ lệ (lấy `Order.commissionRate` đã chốt lúc xác nhận, đổi tỉ lệ không làm thay đổi các tháng cũ), tiền hoa hồng (tính bằng `Prisma.Decimal` hoặc `numeric`, không dùng float, làm tròn xuống tới đồng). Có dòng tổng.
-2. Nhân viên chỉ thấy dòng của mình. Admin thấy tất cả, kể cả đơn do Admin tạo (tỉ lệ 0).
+1. `GET /stats/commission?from&to` nhóm theo người xác nhận đơn (`confirmedById`): số đơn, thực thu, tỉ lệ (lấy `Order.commissionRate` đã chốt lúc xác nhận, đổi tỉ lệ không làm thay đổi các tháng cũ), tiền hoa hồng (tính bằng `Prisma.Decimal` hoặc `numeric`, không dùng float, làm tròn xuống tới đồng). Có dòng tổng.
+2. Nhân viên chỉ thấy dòng của mình. Admin thấy tất cả, kể cả đơn do Admin xác nhận (tỉ lệ của Admin, mặc định 0).
 3. Trang Hoa hồng đúng UX 3.10, xuất Excel.
 
 ---
@@ -552,7 +563,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 | 03 | 1.6 | 61, 62 | 3.3, 4.3 |
 | 04, 133 | 1.7 | 65 | 3.7 |
 | 10–14 | 1.10, 2.11 | 66, 67 | 3.3, 4.1 |
-| 20, 22, 23 | 2.1, 2.4 | 68, 134 | 3.1, 1.9 |
+| 20, 22, 23 | 2.1, 2.4, 2.10 | 68, 134 | 3.1, 1.9 |
 | 21 | 2.4, 2.7, 2.9, 2.10 | 69, 70, 73, 74 | 3.6, 4.4, 4.5 |
 | 24 | 2.5, 2.12, 3.7, 6.5, 6.6 | 71, 115 | 3.4, 4.6 |
 | 25, 26, 27 | 2.5, 3.3 | 72, 110, 111 | 3.5, 4.6 |
@@ -562,7 +573,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 | 42 | 2.8 | 84 | 4.5 |
 | 44, 45, 46, 49 | 2.1, 2.9 | 85, 86 | 4.6 |
 | 47, 48 | 2.11 | 90, 91, 94 | 5.1, 2.9 |
-| 50 | 2.6 | 92 | 5.2 |
+| 50 | 2.6, 2.7, 2.9 | 92 | 5.2 |
 | 51 | 2.12 | 93, 95 | 5.3, 6.4 |
 | 52 | 2.13 | 100 | 6.2 |
 | 55, 57 | 2.10 | 101–107 | 6.3–6.8 |

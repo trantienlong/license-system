@@ -78,7 +78,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 
 - **FR-10** Admin tạo nhân viên: họ tên, username, mật khẩu tạm, số điện thoại, Zalo, email (tùy chọn, để nhận link quên mật khẩu ở FR-04), tỉ lệ hoa hồng (%), trạng thái (Kích hoạt / Khóa). [A7, C8]
 - **FR-11** Admin kích hoạt, khóa, sửa, reset mật khẩu nhân viên. Nhân viên được reset phải đổi mật khẩu ở lần đăng nhập kế tiếp. [A7, B10]
-- **FR-12** Danh sách nhân viên hiện số khách đang phụ trách, số đơn và doanh thu tháng này.
+- **FR-12** Danh sách nhân viên hiện số khách đang phụ trách, số đơn và doanh thu tháng này (số đơn và doanh thu tính theo người xác nhận thu tiền, mục 5.10).
 - **FR-13** Admin chuyển một hoặc nhiều khách từ nhân viên A sang nhân viên B. `created_by` giữ nguyên, `owner` đổi. Có ghi nhật ký.
 - **FR-14** Xóa nhân viên là xóa mềm (vào thùng rác). Không xóa được nếu còn khách phụ trách, phải chuyển khách trước. [D9]
 
@@ -91,7 +91,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
   - Bị khóa: `locked = true`
   - Chờ thanh toán: chưa có `expires_at`
   - Hết hạn: `now > expires_at`
-  - Sắp hết hạn: số ngày lịch còn lại theo giờ Việt Nam (ngày của `expires_at` trừ hôm nay) ≤ `warn_days` (mặc định 2)
+  - Sắp hết hạn: số ngày lịch còn lại theo giờ Việt Nam (ngày của `expires_at` trừ hôm nay) ≤ `warn_days` (mặc định 2), áp dụng cả cho khách dùng thử (ưu tiên hơn "Dùng thử")
   - Dùng thử: đang trong thời gian thử
   - Đang hoạt động: các trường hợp còn lại
 - **FR-24** Trang chi tiết khách gồm các tab: Thông tin · Giao dịch · Thiết bị · Phiên đăng nhập · Lịch sử đăng nhập · Sử dụng (biểu đồ) · Nhật ký thao tác. [A9, C3]
@@ -112,17 +112,18 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 - **FR-41** Mỗi đơn có **mã chuyển khoản duy nhất** dạng `{PREFIX}{6 ký tự}` (ví dụ `LIC7K2Q9M`). Không dùng ký tự dễ nhầm (0/O, 1/I/L). Không trùng trong toàn hệ thống. [C5]
 - **FR-42** Mỗi đơn hiển thị **mã VietQR** (chuẩn NAPAS 247) với tài khoản nhận, số tiền phải trả và nội dung là mã chuyển khoản. Có nút sao chép nội dung, sao chép số tiền, tải ảnh QR. [C6]
 - **FR-43** Trạng thái đơn: `PENDING` (Chờ thanh toán) → `COMPLETED` (Đã thu & đã áp dụng hạn) hoặc `CANCELLED` (Đã hủy trước khi thu). Đơn đã hoàn tất có thể bị Admin chuyển sang `VOIDED` (xem FR-48).
-- **FR-44** Nút **"Xác nhận đã thu & gia hạn"** (với đơn kích hoạt mới thì là "kích hoạt"): nhập số tiền thực nhận (mặc định = số phải trả), ngày nhận, phương thức (chuyển khoản / tiền mặt), đính kèm **ảnh biên lai** (bắt buộc nếu bật `require_receipt_image`). Xác nhận xong hệ thống cập nhật `expires_at` và ghi lại `prev_expires_at` và `new_expires_at` vào đơn. [A4, A5, C4]
+- **FR-44** Nút **"Xác nhận đã thu & gia hạn"** (với đơn kích hoạt mới thì là "kích hoạt"): nhập số tiền thực nhận (mặc định = số phải trả), ngày nhận, phương thức (chuyển khoản / tiền mặt), đính kèm **ảnh biên lai** (bắt buộc nếu bật `require_receipt_image`). Xác nhận xong hệ thống cập nhật `expires_at` và ghi lại `prev_expires_at` và `new_expires_at` vào đơn. Đơn có gói thì số máy tối đa của khách thành số lớn hơn giữa giá trị hiện tại và số máy của gói (không tự giảm, giữ giá trị đã sửa tay). [A4, A5, C4]
 - **FR-45** Có thể **kích hoạt nhanh** ngay trong trang khách: tạo đơn và xác nhận trong một bước.
 - **FR-46** Cách tính hạn mới (múi giờ Asia/Ho_Chi_Minh):
   - `base_date` = ngày của `expires_at` nếu khách còn hạn, ngược lại = **hôm nay**.
   - `end_date` = `base_date` + thời hạn (NGÀY: cộng N ngày; THÁNG: cộng N tháng theo lịch, nếu tháng đích không có ngày đó thì lấy ngày cuối tháng; NĂM: cộng N năm, 29/2 thành 28/2).
   - `expires_at` = `end_date` lúc **23:59:59** giờ Việt Nam.
   - Ví dụ: hết hạn 10/01, gia hạn 1 tháng vào 08/01 → hết hạn mới 10/02 23:59:59. Đã hết hạn từ 05/01, gia hạn 1 tháng vào 08/01 → 08/02 23:59:59.
-- **FR-47** Admin được đặt **ngày hết hạn tùy chỉnh** cho khách (bắt buộc nhập lý do, có ghi nhật ký).
+  - Chấp nhận hệ quả: cộng tháng nối tiếp có thể làm ngày hết hạn lùi vĩnh viễn (31/01 + 1 tháng = 28/02, thêm 1 tháng = 28/03, không quay lại ngày 31).
+- **FR-47** Admin được đặt **ngày hết hạn tùy chỉnh** cho khách (bắt buộc nhập lý do, có ghi nhật ký). Chỉ nhập ngày, không nhập giờ: hạn mới là ngày đó lúc 23:59:59 giờ Việt Nam. Cho phép ngày trong quá khứ (để chặn khách ngay). Không đổi ngày kích hoạt đầu tiên và trạng thái dùng thử.
 - **FR-48** Admin được **hủy (void) giao dịch đã hoàn tất** nếu đó là giao dịch hoàn tất **mới nhất** của khách. Hệ thống trả `expires_at` về `prev_expires_at`. Doanh thu của đơn bị loại khỏi thống kê. Bắt buộc nhập lý do.
 - **FR-49** **Hết hạn mà chưa có ai bấm xác nhận gia hạn thì khách không dùng được phần mềm.** Không có gia hạn tự động. [A5]
-- **FR-50** **Mã giảm giá:** mã, loại (phần trăm / số tiền cố định), giá trị, ngày bắt đầu và kết thúc, số lượt dùng tối đa, áp dụng cho gói nào (để trống là tất cả), đang bật / tắt. Số tiền phải trả = giá − giảm, tối thiểu 0. Một lượt dùng chỉ được trừ khi đơn hoàn tất. [C7]
+- **FR-50** **Mã giảm giá:** mã, loại (phần trăm / số tiền cố định), giá trị, ngày bắt đầu và kết thúc, số lượt dùng tối đa, áp dụng cho gói nào (để trống là tất cả), đang bật / tắt. Số tiền phải trả = giá − giảm, tối thiểu 0. Một lượt dùng chỉ được trừ khi đơn hoàn tất. Hiệu lực của mã (thời gian, bật / tắt, gói áp dụng) được kiểm tra lúc tạo đơn và giữ nguyên cho đơn đó; lúc xác nhận chỉ kiểm tra còn lượt. Mã giới hạn theo gói không áp cho đơn tự nhập thời hạn. [C7]
 - **FR-51** **Lịch sử giao dịch** của từng khách: ngày, loại, gói / thời hạn, giá gốc, giảm giá, thực thu, mã chuyển khoản, người tạo đơn, người xác nhận, hạn trước → hạn sau, ảnh biên lai, trạng thái. [C3]
 - **FR-52** **Phiếu thu PDF** cho đơn đã hoàn tất. Số phiếu `PT-YYYYMM-NNNN` (`YYYYMM` là tháng theo giờ Việt Nam của thời điểm xác nhận). Nội dung: thông tin công ty (từ cấu hình), khách, gói, thời hạn áp dụng (từ → đến), giá, giảm giá, thực thu (bằng số và bằng chữ), phương thức, người thu, ngày. Hiển thị đúng tiếng Việt có dấu. [C10]
 - **FR-53** Danh sách đơn toàn hệ thống (Admin) hoặc của mình (Nhân viên): lọc theo trạng thái, ngày, gói, nhân viên. Xuất Excel. [C9]
@@ -169,7 +170,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 ### 5.9 Thông báo trên web admin
 
 - **FR-90** Tác vụ định kỳ (mỗi giờ, và khi server khởi động) tạo thông báo:
-  - `EXPIRING_SOON`: khách còn ≤ `warn_days` (mặc định **2 ngày**)
+  - `EXPIRING_SOON`: khách còn ≤ `warn_days` (mặc định **2 ngày**), kể cả khách dùng thử
   - `EXPIRED`: khách vừa hết hạn mà chưa gia hạn
   - Chống trùng: mỗi khách mỗi loại chỉ một thông báo cho mỗi giá trị `expires_at`. [A8]
 - **FR-91** Người nhận: người phụ trách khách đó và **tất cả Admin**. Nhân viên không bao giờ nhận thông báo về khách của người khác. [A6, A8]
@@ -182,6 +183,8 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 
 Mọi thống kê đều theo phạm vi vai trò. Admin có thêm bộ lọc "Nhân viên". Mọi bảng đều xuất được Excel. [C9]
 
+Số liệu tính từ đơn hoàn tất (doanh thu, số đơn, khách mới, lượt gia hạn, hoa hồng) khi gắn với một nhân viên (FR-12, top 5 và bộ lọc "Nhân viên" ở FR-100, "theo nhân viên" ở FR-104, FR-106) tính cho **người xác nhận thu tiền** của đơn, kể cả sau khi khách được chuyển người phụ trách (FR-13). Số liệu về khách (số khách, trạng thái, lịch hết hạn, sử dụng, đăng nhập) theo người phụ trách hiện tại.
+
 - **FR-100** **Dashboard** [D8]:
   - Thẻ số: tổng khách · đang hoạt động · dùng thử · sắp hết hạn (≤ `warn_days` ngày, mặc định 2) · đã hết hạn · chờ thanh toán · đang online (heartbeat trong 10 phút gần nhất) · doanh thu hôm nay · doanh thu tháng này (so với tháng trước) · số đơn tháng này.
   - Biểu đồ: doanh thu 30 ngày (cột) · doanh thu 12 tháng (đường) · khách mới theo tháng · lượt đăng nhập 30 ngày · tỉ trọng doanh thu theo gói (tròn) · top 5 nhân viên theo doanh thu (chỉ Admin).
@@ -191,7 +194,7 @@ Mọi thống kê đều theo phạm vi vai trò. Admin có thêm bộ lọc "Nh
 - **FR-103** **Thống kê theo tài khoản** [A9]: bảng mỗi khách một dòng gồm tổng tiền đã trả, số lần gia hạn, ngày kích hoạt đầu, ngày hết hạn, tổng giờ dùng, số lần đăng nhập, lần cuối online. Bấm vào mở chi tiết khách (tab Sử dụng có biểu đồ theo ngày).
 - **FR-104** **Doanh thu và số lượng bán** [A9]: nhóm theo **ngày / tháng / năm**, theo gói, theo nhân viên. Chỉ số: số đơn hoàn tất, số khách mới, số lượt gia hạn, tổng tiền gốc, tổng giảm giá, tổng thực thu. Đơn `VOIDED` không tính.
 - **FR-105** **Lịch hết hạn** [A9]: lịch tháng, mỗi ô ngày hiện số khách hết hạn ngày đó (tô màu theo mức độ). Bấm vào ngày thì hiện danh sách. Kèm các tab nhanh: Hôm nay · Trong `warn_days` ngày (mặc định 2) · 7 ngày · 30 ngày · Đã hết hạn chưa gia hạn.
-- **FR-106** **Doanh số và hoa hồng nhân viên** (Admin xem tất cả, Nhân viên chỉ xem của mình) [C8]: theo khoảng thời gian, gồm số đơn, thực thu, tỉ lệ hoa hồng, tiền hoa hồng = thực thu × tỉ lệ. Người được tính doanh số là **người tạo đơn**.
+- **FR-106** **Doanh số và hoa hồng nhân viên** (Admin xem tất cả, Nhân viên chỉ xem của mình) [C8]: theo khoảng thời gian, gồm số đơn, thực thu, tỉ lệ hoa hồng, tiền hoa hồng = thực thu × tỉ lệ. Người được tính doanh số là **người xác nhận thu tiền** của đơn.
 - **FR-107** Bộ lọc thời gian dùng chung: Hôm nay · 7 ngày · Tháng này · Tháng trước · Năm nay · Tùy chọn.
 
 ### 5.11 Thông báo xuống phần mềm (Announcements)
@@ -282,5 +285,5 @@ Mọi thống kê đều theo phạm vi vai trò. Admin có thêm bộ lọc "Nh
 
 1. **Phần mềm khách hàng chạy trên nền tảng nào, viết bằng ngôn ngữ gì?** Câu trả lời quyết định cách lấy dấu vân tay thiết bị, nơi lưu token an toàn và mã mẫu cho Epic 4. Cho đến khi có câu trả lời, Epic 4 viết theo hợp đồng API, độc lập nền tảng.
 2. Có bắt buộc ảnh biên lai cho mọi đơn không? (Mặc định: không bắt buộc, cấu hình được.)
-3. Hoa hồng tính cho người tạo đơn hay người xác nhận thu tiền? (Mặc định: người tạo đơn.)
+3. Hoa hồng tính cho người tạo đơn hay người xác nhận thu tiền? **Đã chốt (2026-12-05): người xác nhận thu tiền**, áp dụng cho cả doanh thu theo nhân viên (mục 5.10, FR-106).
 4. Domain và nơi host (VPS nào)?
