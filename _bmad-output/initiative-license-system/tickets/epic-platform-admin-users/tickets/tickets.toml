@@ -128,6 +128,5 @@ covers = ["R10"]
 after = [5, 6, 8]
 hitl = false
 risk = "medium"
-unknown = "FR-12: doanh thu tháng này (và số đơn) của nhân viên tính theo người tạo đơn hay người phụ trách hiện tại (architect-review mục 2.9, chờ PM)? Số đơn là trong tháng này hay tổng? ux-design 3.12 thiếu cột Số đơn mà PRD FR-12 có."
 references = ["design — docs/planning/ux-design.md mục 3.12", "architecture — docs/planning/architecture.md mục 5, 7.1, 10, 11"]
 refine = true
