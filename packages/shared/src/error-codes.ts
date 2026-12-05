@@ -1,0 +1,41 @@
+/**
+ * Mã lỗi API (AGENTS.md quy tắc 10). Giá trị bằng tên khóa, dạng UPPER_SNAKE.
+ * Thông điệp tiếng Việt tương ứng nằm ở `messages.vi.ts` (`ERROR_MESSAGES`).
+ * Story sau thêm mã mới (ví dụ `INVALID_CREDENTIALS`) thì thêm vào đây và vào `ERROR_MESSAGES`.
+ */
+export const ErrorCode = {
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+  BAD_REQUEST: 'BAD_REQUEST',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  CONFLICT: 'CONFLICT',
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
+  RATE_LIMITED: 'RATE_LIMITED',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+} as const;
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+/**
+ * Một trường sai trong lỗi `VALIDATION_ERROR`. `field` là đường dẫn nối bằng dấu chấm
+ * (ví dụ `items.0.name`). `field` rỗng (`''`) nghĩa là lỗi áp cho cả body, không cho một trường
+ * nào (body không phải object, hoặc refine ở cấp object).
+ */
+export interface ValidationFieldError {
+  field: string;
+  message: string;
+}
+
+/** `details` của lỗi `VALIDATION_ERROR`. */
+export interface ValidationErrorDetails {
+  fields: ValidationFieldError[];
+}
+
+/** Thân phản hồi lỗi chung của API: `{ error: { code, message, details } }`. `details` luôn là object. */
+export interface ApiErrorBody<Details extends object = Record<string, unknown>> {
+  error: {
+    code: ErrorCode;
+    message: string;
+    details: Details;
+  };
+}

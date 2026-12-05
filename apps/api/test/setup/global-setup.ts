@@ -23,6 +23,9 @@ function loadRepoEnv(): void {
 }
 
 export default async function globalSetup(): Promise<void> {
+  // E2E không in log (đặt trước khi nạp file env, để LOG_LEVEL trong .env không bật log).
+  // Test nào cần đọc log tự đặt LOG_LEVEL và ghi log vào stream riêng (logging.e2e-spec.ts).
+  process.env.LOG_LEVEL ??= 'silent';
   loadRepoEnv();
   const testUrl = resolveTestDatabaseUrl(process.env);
   // Worker (và PrismaService trong test) đọc DATABASE_URL, nên trỏ nó sang DB test.

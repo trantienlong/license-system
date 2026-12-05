@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm db:up && pnpm --filter @license-system/shared build && pnpm -r --parallel dev",
+    "dev": "pnpm db:up && node scripts/ensure-env.mjs && pnpm --filter @license-system/shared build && pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "lint": "eslint . && prettier --check .",
     "typecheck": "pnpm -r typecheck",

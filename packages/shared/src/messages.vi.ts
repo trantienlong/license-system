@@ -1,0 +1,14 @@
+import type { ErrorCode } from './error-codes';
+
+/** Thông điệp tiếng Việt cho từng mã lỗi API. Câu ngắn, hiển thị thẳng cho người dùng. */
+export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze({
+  VALIDATION_ERROR: 'Dữ liệu không hợp lệ.',
+  BAD_REQUEST: 'Yêu cầu không hợp lệ.',
+  UNAUTHORIZED: 'Bạn cần đăng nhập để tiếp tục.',
+  FORBIDDEN: 'Bạn không có quyền với dữ liệu này.',
+  NOT_FOUND: 'Không tìm thấy dữ liệu.',
+  CONFLICT: 'Dữ liệu bị trùng hoặc đã thay đổi.',
+  PAYLOAD_TOO_LARGE: 'Dữ liệu gửi lên quá lớn.',
+  RATE_LIMITED: 'Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
+  INTERNAL_ERROR: 'Hệ thống gặp lỗi. Vui lòng thử lại sau.',
+});
