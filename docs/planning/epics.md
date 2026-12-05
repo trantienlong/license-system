@@ -131,7 +131,7 @@ Là **Admin**, tôi muốn tạo và kích hoạt nhân viên để họ bán h�
 5. Xóa nhân viên còn khách phụ trách → `409 STAFF_HAS_CUSTOMERS` kèm số khách. Không còn khách thì xóa mềm.
 6. Mọi thao tác ghi audit.
 7. Form nhân viên có ô Email (tùy chọn, kiểm tra định dạng) để nhận link quên mật khẩu (Story 1.7).
-8. Số đơn và doanh thu của nhân viên ở TCCN 4 tính theo đơn hoàn tất có `confirmedById` là nhân viên đó (PRD mục 5.10, `architecture.md` mục 10), không theo người phụ trách hiện tại. Test: chuyển khách sang nhân viên khác thì doanh thu của người xác nhận không đổi.
+8. Số đơn hoàn tất và doanh thu trong tháng này (tháng theo giờ VN) ở TCCN 4 tính theo `Order.creditedToId` (PRD mục 5.10, `architecture.md` mục 10), không theo người phụ trách hiện tại. Story này thêm migration cột `Order.creditedToId` và index `(creditedToId, paidAt)` (`architecture.md` mục 5). Test bằng dữ liệu seed: chuyển khách sang nhân viên khác thì số liệu của người được tính không đổi. Bảng có cột Số đơn tháng (UX 3.12).
 
 ---
 
@@ -227,10 +227,11 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 6. `RenewModal` đúng UX 3.6: hiện tóm tắt hạn hiện tại → hạn mới, nút ghi số tiền, chống bấm hai lần.
 7. Không có job nào tự gia hạn. Hết hạn mà chưa xác nhận thì License API trả `EXPIRED` (kiểm tra ở Epic 3).
 8. Nhân viên xác nhận đơn thì ghi trực tiếp bản ghi `Notification` `ORDER_COMPLETED_BY_STAFF` cho mọi Admin đang hoạt động (bảng có từ Story 1.2). Phát realtime do Story 5.1 bổ sung.
-9. Lúc xác nhận, đơn lưu `prevState` (ảnh chụp khách để void khôi phục) và `commissionRate` (tỉ lệ hiện tại của người xác nhận đơn), theo `architecture.md` 6.4.
+9. Lúc xác nhận, đơn lưu `prevState` (ảnh chụp khách để void khôi phục) và `creditedToId`, `commissionRate` (tỉ lệ hiện tại của người được tính doanh số), theo `architecture.md` 6.4.
 10. Xác nhận lỗi (transaction rollback) thì không để lại file ảnh biên lai (có test).
 11. Đơn có gói: `maxDevices = max(giá trị hiện tại, plan.maxDevices)`. Test: khách đã được sửa tay lên 5 máy, gia hạn gói 2 máy thì vẫn 5; gia hạn gói 10 máy thì thành 10.
 12. Lúc xác nhận chỉ kiểm tra lượt của mã giảm giá: mã đã tắt hoặc hết hạn sau khi tạo đơn vẫn xác nhận được; hết lượt thì lỗi `DISCOUNT_EXHAUSTED`.
+13. Nhân viên xác nhận thì `creditedToId` là nhân viên đó; Admin xác nhận thì `creditedToId` là người tạo đơn (có test cả hai trường hợp).
 
 ### Story 2.10: Dùng thử
 *(FR-21c, 55, 57)*
@@ -240,7 +241,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Xác nhận đơn đầu tiên cho khách đang dùng thử → `isTrial=false`, hạn cộng nối tiếp nếu còn hạn thử.
 3. Danh sách và chi tiết hiện Tag "Dùng thử" màu xanh dương.
 4. (Phần chặn dùng thử lặp trên cùng máy nằm ở Story 3.2.)
-5. Khách dùng thử còn ≤ `warnDays` ngày hiện trạng thái "Sắp hết hạn" (cam) thay cho Tag "Dùng thử", và được đếm ở bộ lọc "Sắp hết hạn" (PRD FR-23, UX mục 1).
+5. Khách dùng thử còn ≤ `warnDays` ngày hiện Tag "Sắp hết hạn" (cam) kèm Tag "Dùng thử", và được đếm ở cả thẻ / bộ lọc "Sắp hết hạn" lẫn "Dùng thử" trong danh sách khách và dashboard (PRD FR-23, UX mục 1, 3.3, `architecture.md` 6.2).
 
 ### Story 2.11: Công cụ Admin: đặt hạn tùy chỉnh, hủy giao dịch, chuyển người phụ trách
 *(FR-13, 47, 48)*
@@ -454,7 +455,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Trang Dashboard đúng UX 3.2. Thẻ "Sắp hết hạn" và "Đã hết hạn" bấm được để chuyển trang.
 3. Admin có bộ chọn nhân viên. Nhân viên không thấy biểu đồ top nhân viên.
 4. Ma trận phạm vi cho dashboard: nhân viên B gọi ngay sau nhân viên A (cache còn hiệu lực) vẫn chỉ thấy số liệu của mình.
-5. Doanh thu, số đơn và top 5 nhân viên tính theo `confirmedById` (kể cả khi Admin lọc theo nhân viên); các thẻ về khách theo người phụ trách (PRD mục 5.10).
+5. Doanh thu, số đơn và top 5 nhân viên tính theo `creditedToId` (kể cả khi Admin lọc theo nhân viên); các thẻ về khách theo người phụ trách (PRD mục 5.10).
 
 ### Story 6.3: Doanh thu và số lượng bán
 *(FR-104, 107, A9)*
@@ -464,7 +465,7 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 2. Component `DateRangeFilter` dùng chung cho mọi trang thống kê với các mốc FR-107 (Hôm nay · 7 ngày · Tháng này · Tháng trước · Năm nay · Tùy chọn).
 3. Trang đúng UX 3.10 (thẻ tổng, biểu đồ cột chồng theo gói, bảng). Xuất Excel.
 4. Test số liệu với dữ liệu mẫu cố định (gồm đơn ở ranh giới 00:00 giờ VN). Test chạy SQL thật trên cột `timestamptz` với `TZ=UTC`: đơn trả lúc 23:30 và 00:30 giờ VN hôm sau rơi vào hai ngày khác nhau.
-5. `staffId` (và phạm vi STAFF) lọc doanh thu theo `o."confirmedById"`, không theo người phụ trách (`architecture.md` 6.3, mục 10). Thêm migration index `Order(confirmedById, paidAt)` (mục 5).
+5. `staffId` (và phạm vi STAFF) lọc doanh thu theo `o."creditedToId"`, không theo người phụ trách (`architecture.md` 6.3, mục 10). Cột và index có từ Story 1.10.
 
 ### Story 6.4: Lịch hết hạn
 *(FR-105, A9)*
@@ -502,8 +503,8 @@ Là **Nhân viên**, tôi muốn bấm một nút sau khi thấy tiền về đ�
 *(FR-106, C8)*
 
 **Tiêu chí chấp nhận:**
-1. `GET /stats/commission?from&to` nhóm theo người xác nhận đơn (`confirmedById`): số đơn, thực thu, tỉ lệ (lấy `Order.commissionRate` đã chốt lúc xác nhận, đổi tỉ lệ không làm thay đổi các tháng cũ), tiền hoa hồng (tính bằng `Prisma.Decimal` hoặc `numeric`, không dùng float, làm tròn xuống tới đồng). Có dòng tổng.
-2. Nhân viên chỉ thấy dòng của mình. Admin thấy tất cả, kể cả đơn do Admin xác nhận (tỉ lệ của Admin, mặc định 0).
+1. `GET /stats/commission?from&to` nhóm theo người được tính doanh số (`creditedToId`): số đơn, thực thu, tỉ lệ (lấy `Order.commissionRate` đã chốt lúc xác nhận, đổi tỉ lệ không làm thay đổi các tháng cũ), tiền hoa hồng (tính bằng `Prisma.Decimal` hoặc `numeric`, không dùng float, làm tròn xuống tới đồng). Có dòng tổng.
+2. Nhân viên chỉ thấy dòng của mình. Admin thấy tất cả, kể cả dòng của Admin (đơn Admin tạo và Admin xác nhận; tỉ lệ mặc định 0).
 3. Trang Hoa hồng đúng UX 3.10, xuất Excel.
 
 ---

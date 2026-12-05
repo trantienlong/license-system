@@ -16,7 +16,7 @@ Khi có mâu thuẫn: **PRD quyết định "làm gì", architecture quyết đ�
 - Muốn thêm thư viện ngoài danh sách trong `architecture.md` mục 3 thì phải ghi lý do vào Dev Notes của story.
 
 ## Quy tắc bắt buộc (vi phạm là lỗi chặn review)
-1. **Phạm vi dữ liệu:** mọi truy vấn hoặc thao tác dính tới khách, đơn, thiết bị, phiên, đăng nhập, sử dụng, thống kê, thông báo app **phải** đi qua `CustomerScopeService`. Nhân viên chỉ thấy khách có `ownerId = chính mình`. Ngoài phạm vi thì trả **404**. Mỗi endpoint mới phải thêm dòng vào e2e "ma trận phạm vi". Ngoại lệ duy nhất: doanh thu, số đơn, hoa hồng theo nhân viên lọc theo người xác nhận đơn (`confirmedById`) và chỉ trả số tổng hợp (`architecture.md` 6.3, mục 10).
+1. **Phạm vi dữ liệu:** mọi truy vấn hoặc thao tác dính tới khách, đơn, thiết bị, phiên, đăng nhập, sử dụng, thống kê, thông báo app **phải** đi qua `CustomerScopeService`. Nhân viên chỉ thấy khách có `ownerId = chính mình`. Ngoài phạm vi thì trả **404**. Mỗi endpoint mới phải thêm dòng vào e2e "ma trận phạm vi". Ngoại lệ duy nhất: doanh thu, số đơn, hoa hồng theo nhân viên lọc theo người được tính doanh số của đơn (`creditedToId`) và chỉ trả số tổng hợp (`architecture.md` 6.3, mục 10).
 2. **Không lưu cột trạng thái khách.** Dùng `customerStatus()` và điều kiện SQL tương đương.
 3. **Hạn dùng** chỉ được thay đổi qua: `OrdersService.confirm`, `OrdersService.void`, `CustomersService.setExpiry` (Admin), tạo khách dùng thử. Luôn dùng `computeNewExpiry()` (riêng `setExpiry` dùng `endOfVnDay()`, `architecture.md` 6.1). Không cộng ngày bằng tay.
 4. Xác nhận đơn chạy trong **một transaction có `SELECT … FOR UPDATE`** trên đơn và khách.

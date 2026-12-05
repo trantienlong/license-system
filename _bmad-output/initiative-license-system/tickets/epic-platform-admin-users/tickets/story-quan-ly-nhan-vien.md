@@ -81,4 +81,4 @@ Admin quản lý vòng đời tài khoản nhân viên trên trang Nhân viên: 
 ## Notes
 
 - Unknown: TCCN 4 chờ hai câu: doanh thu tháng này (và số đơn) của nhân viên tính theo người tạo đơn hay người phụ trách hiện tại (architect-review mục 2.9, chờ PM); "số đơn" là trong tháng này hay tổng (PRD FR-12 không rõ). Thêm nữa ux-design mục 3.12 không có cột Số đơn, còn PRD FR-12 và epics.md Story 1.10 TCCN 4 có. Entry 1.10 bị chặn tới khi có Decision.
-- Decision (2026-12-05): câu thứ nhất đã chốt: doanh thu (và số đơn) tính theo người xác nhận thu tiền (`confirmedById`), epics.md Story 1.10 TCCN 8. Còn mở: "số đơn" trong tháng hay tổng, và cột Số đơn thiếu ở ux-design 3.12. (architect-review mục 2.9)
+- Decision (2026-12-05): đã chốt cả hai câu. Doanh thu và số đơn tính theo `Order.creditedToId` (nhân viên xác nhận thu tiền, hoặc người tạo đơn khi Admin xác nhận thay); "số đơn" là đơn hoàn tất trong tháng này (giờ VN); ux-design 3.12 đã thêm cột Số đơn tháng. Story này thêm migration cột `creditedToId` và index `(creditedToId, paidAt)`, test bằng dữ liệu seed (epics.md Story 1.10 TCCN 8). (architect-review mục 2.9)

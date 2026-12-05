@@ -17,7 +17,7 @@ inputDocuments:
    - Cam: còn ≤ `warn_days` ngày (mặc định 2)
    - Vàng: còn ≤ 7 ngày
    - Xanh lá: còn > 7 ngày
-   - Xanh dương: dùng thử (còn ≤ `warn_days` ngày thì tô cam, hiện "Sắp hết hạn" như khách trả phí)
+   - Xanh dương: dùng thử (còn ≤ `warn_days` ngày thì tô cam và hiện hai Tag: "Sắp hết hạn" và "Dùng thử")
    - Xám: chờ thanh toán hoặc đã xóa
 3. **Nhân viên không bao giờ thấy dữ liệu của người khác,** kể cả trong số đếm, biểu đồ và gợi ý tìm kiếm.
 4. **Tiếng Việt tự nhiên, ngắn gọn.** Nút bắt đầu bằng động từ ("Tạo khách", "Gia hạn").
@@ -74,7 +74,7 @@ Bị buộc đổi mật khẩu thì chuyển sang trang "Đổi mật khẩu" v
 
 ### 3.3 Danh sách khách hàng
 - Thanh trên: [Tìm theo mã, tên, username, SĐT] [Trạng thái ▾] [Gói ▾] [Người phụ trách ▾ (Admin)] [Hết hạn từ – đến] [Xuất Excel] [**+ Tạo khách**].
-- Thẻ lọc nhanh dạng Segmented: Tất cả · Đang hoạt động · Dùng thử · Sắp hết hạn · Hết hạn · Chờ thanh toán · Bị khóa (mỗi thẻ có số đếm).
+- Thẻ lọc nhanh dạng Segmented: Tất cả · Đang hoạt động · Dùng thử · Sắp hết hạn · Hết hạn · Chờ thanh toán · Bị khóa (mỗi thẻ có số đếm). Khách dùng thử sắp hết hạn được đếm ở cả thẻ Dùng thử và Sắp hết hạn, nên tổng các thẻ có thể lớn hơn Tất cả.
 - Cột: Mã · Họ tên / username · Gói · Hết hạn (ngày + "còn X ngày" có màu) · Trạng thái (Tag màu) · Máy (1/2) · Đăng nhập cuối · Người tạo* · Người phụ trách* · Thao tác (Gia hạn · Xem · ⋯ [Khóa, Reset mật khẩu, Chuyển người phụ trách*, Xóa]). (*chỉ Admin)
 - Chọn nhiều dòng: Admin có thao tác hàng loạt "Chuyển người phụ trách", "Xuất Excel".
 
@@ -131,7 +131,7 @@ Icon chuông với badge số chưa đọc. Dropdown 360px: danh sách 10 mục 
 Trang **Tất cả thông báo** (`/notifications`, mở từ [Xem tất cả]): bộ lọc [Loại ▾] và Segmented Tất cả · Chưa đọc · Đã đọc, bảng (icon loại, nội dung, khách, "5 phút trước"), phân trang, nút [Đọc tất cả]. Bấm một dòng thì mở chi tiết khách và đánh dấu đã đọc. Rỗng: "Chưa có thông báo nào".
 
 ### 3.12 Các trang Admin khác
-- **Nhân viên:** bảng (Tên, username, SĐT, Trạng thái [Switch Kích hoạt], Tỉ lệ HH, Số khách, Doanh thu tháng) + Drawer tạo / sửa (có ô Email, tùy chọn, dùng để nhận link quên mật khẩu) + [Reset mật khẩu].
+- **Nhân viên:** bảng (Tên, username, SĐT, Trạng thái [Switch Kích hoạt], Tỉ lệ HH, Số khách, Số đơn tháng, Doanh thu tháng) + Drawer tạo / sửa (có ô Email, tùy chọn, dùng để nhận link quên mật khẩu) + [Reset mật khẩu].
 - **Gói & giá:** bảng kéo thả thứ tự, Switch "Đang bán", đánh dấu "Mặc định khi gia hạn".
 - **Mã giảm giá:** bảng (Mã, Loại, Giá trị, Hiệu lực, Đã dùng / Tối đa, Gói áp dụng, Bật).
 - **Thông báo app:** bảng + form (FR-110) với xem trước giống trong app.

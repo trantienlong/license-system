@@ -78,7 +78,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 
 - **FR-10** Admin tạo nhân viên: họ tên, username, mật khẩu tạm, số điện thoại, Zalo, email (tùy chọn, để nhận link quên mật khẩu ở FR-04), tỉ lệ hoa hồng (%), trạng thái (Kích hoạt / Khóa). [A7, C8]
 - **FR-11** Admin kích hoạt, khóa, sửa, reset mật khẩu nhân viên. Nhân viên được reset phải đổi mật khẩu ở lần đăng nhập kế tiếp. [A7, B10]
-- **FR-12** Danh sách nhân viên hiện số khách đang phụ trách, số đơn và doanh thu tháng này (số đơn và doanh thu tính theo người xác nhận thu tiền, mục 5.10).
+- **FR-12** Danh sách nhân viên hiện số khách đang phụ trách, số đơn hoàn tất và doanh thu trong tháng này (tháng theo giờ Việt Nam; đơn và doanh thu tính cho người được tính doanh số, mục 5.10).
 - **FR-13** Admin chuyển một hoặc nhiều khách từ nhân viên A sang nhân viên B. `created_by` giữ nguyên, `owner` đổi. Có ghi nhật ký.
 - **FR-14** Xóa nhân viên là xóa mềm (vào thùng rác). Không xóa được nếu còn khách phụ trách, phải chuyển khách trước. [D9]
 
@@ -91,7 +91,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
   - Bị khóa: `locked = true`
   - Chờ thanh toán: chưa có `expires_at`
   - Hết hạn: `now > expires_at`
-  - Sắp hết hạn: số ngày lịch còn lại theo giờ Việt Nam (ngày của `expires_at` trừ hôm nay) ≤ `warn_days` (mặc định 2), áp dụng cả cho khách dùng thử (ưu tiên hơn "Dùng thử")
+  - Sắp hết hạn: số ngày lịch còn lại theo giờ Việt Nam (ngày của `expires_at` trừ hôm nay) ≤ `warn_days` (mặc định 2), áp dụng cả cho khách dùng thử: khách đó mang cả hai trạng thái Sắp hết hạn và Dùng thử (hiện hai nhãn, được đếm ở cả hai thẻ và bộ lọc)
   - Dùng thử: đang trong thời gian thử
   - Đang hoạt động: các trường hợp còn lại
 - **FR-24** Trang chi tiết khách gồm các tab: Thông tin · Giao dịch · Thiết bị · Phiên đăng nhập · Lịch sử đăng nhập · Sử dụng (biểu đồ) · Nhật ký thao tác. [A9, C3]
@@ -183,7 +183,7 @@ Ký hiệu nguồn: mã trong ngoặc vuông là mục chủ đầu tư đã ch�
 
 Mọi thống kê đều theo phạm vi vai trò. Admin có thêm bộ lọc "Nhân viên". Mọi bảng đều xuất được Excel. [C9]
 
-Số liệu tính từ đơn hoàn tất (doanh thu, số đơn, khách mới, lượt gia hạn, hoa hồng) khi gắn với một nhân viên (FR-12, top 5 và bộ lọc "Nhân viên" ở FR-100, "theo nhân viên" ở FR-104, FR-106) tính cho **người xác nhận thu tiền** của đơn, kể cả sau khi khách được chuyển người phụ trách (FR-13). Số liệu về khách (số khách, trạng thái, lịch hết hạn, sử dụng, đăng nhập) theo người phụ trách hiện tại.
+Số liệu tính từ đơn hoàn tất (doanh thu, số đơn, khách mới, lượt gia hạn, hoa hồng) khi gắn với một nhân viên (FR-12, top 5 và bộ lọc "Nhân viên" ở FR-100, "theo nhân viên" ở FR-104, FR-106) tính cho **người được tính doanh số** của đơn: nhân viên bấm xác nhận thu tiền thì tính cho nhân viên đó; Admin xác nhận thay thì tính cho người tạo đơn. Người được tính chốt vào đơn lúc xác nhận, không đổi khi khách được chuyển người phụ trách (FR-13). Số liệu về khách (số khách, trạng thái, lịch hết hạn, sử dụng, đăng nhập) theo người phụ trách hiện tại.
 
 - **FR-100** **Dashboard** [D8]:
   - Thẻ số: tổng khách · đang hoạt động · dùng thử · sắp hết hạn (≤ `warn_days` ngày, mặc định 2) · đã hết hạn · chờ thanh toán · đang online (heartbeat trong 10 phút gần nhất) · doanh thu hôm nay · doanh thu tháng này (so với tháng trước) · số đơn tháng này.
@@ -194,7 +194,7 @@ Số liệu tính từ đơn hoàn tất (doanh thu, số đơn, khách mới, l
 - **FR-103** **Thống kê theo tài khoản** [A9]: bảng mỗi khách một dòng gồm tổng tiền đã trả, số lần gia hạn, ngày kích hoạt đầu, ngày hết hạn, tổng giờ dùng, số lần đăng nhập, lần cuối online. Bấm vào mở chi tiết khách (tab Sử dụng có biểu đồ theo ngày).
 - **FR-104** **Doanh thu và số lượng bán** [A9]: nhóm theo **ngày / tháng / năm**, theo gói, theo nhân viên. Chỉ số: số đơn hoàn tất, số khách mới, số lượt gia hạn, tổng tiền gốc, tổng giảm giá, tổng thực thu. Đơn `VOIDED` không tính.
 - **FR-105** **Lịch hết hạn** [A9]: lịch tháng, mỗi ô ngày hiện số khách hết hạn ngày đó (tô màu theo mức độ). Bấm vào ngày thì hiện danh sách. Kèm các tab nhanh: Hôm nay · Trong `warn_days` ngày (mặc định 2) · 7 ngày · 30 ngày · Đã hết hạn chưa gia hạn.
-- **FR-106** **Doanh số và hoa hồng nhân viên** (Admin xem tất cả, Nhân viên chỉ xem của mình) [C8]: theo khoảng thời gian, gồm số đơn, thực thu, tỉ lệ hoa hồng, tiền hoa hồng = thực thu × tỉ lệ. Người được tính doanh số là **người xác nhận thu tiền** của đơn.
+- **FR-106** **Doanh số và hoa hồng nhân viên** (Admin xem tất cả, Nhân viên chỉ xem của mình) [C8]: theo khoảng thời gian, gồm số đơn, thực thu, tỉ lệ hoa hồng, tiền hoa hồng = thực thu × tỉ lệ. Người được tính doanh số theo mục 5.10: **người xác nhận thu tiền**, hoặc người tạo đơn khi Admin xác nhận thay.
 - **FR-107** Bộ lọc thời gian dùng chung: Hôm nay · 7 ngày · Tháng này · Tháng trước · Năm nay · Tùy chọn.
 
 ### 5.11 Thông báo xuống phần mềm (Announcements)
@@ -285,5 +285,5 @@ Số liệu tính từ đơn hoàn tất (doanh thu, số đơn, khách mới, l
 
 1. **Phần mềm khách hàng chạy trên nền tảng nào, viết bằng ngôn ngữ gì?** Câu trả lời quyết định cách lấy dấu vân tay thiết bị, nơi lưu token an toàn và mã mẫu cho Epic 4. Cho đến khi có câu trả lời, Epic 4 viết theo hợp đồng API, độc lập nền tảng.
 2. Có bắt buộc ảnh biên lai cho mọi đơn không? (Mặc định: không bắt buộc, cấu hình được.)
-3. Hoa hồng tính cho người tạo đơn hay người xác nhận thu tiền? **Đã chốt (2026-12-05): người xác nhận thu tiền**, áp dụng cho cả doanh thu theo nhân viên (mục 5.10, FR-106).
+3. Hoa hồng tính cho người tạo đơn hay người xác nhận thu tiền? **Đã chốt (2026-12-05): người xác nhận thu tiền; Admin xác nhận thay thì tính cho người tạo đơn**, áp dụng cho cả doanh thu theo nhân viên (mục 5.10, FR-106).
 4. Domain và nơi host (VPS nào)?

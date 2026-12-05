@@ -189,9 +189,9 @@ model Order {
   prevExpiresAt    DateTime? @db.Timestamptz(3)
   newExpiresAt     DateTime? @db.Timestamptz(3)
   prevState        Json?                              // ảnh chụp khách trước khi xác nhận (để void khôi phục), xem 6.4
-  commissionRate   Decimal?       @db.Decimal(5, 2)   // % hoa hồng của người tạo đơn, chốt lúc xác nhận
+  commissionRate   Decimal?       @db.Decimal(5, 2)   // % hoa hồng của người được tính doanh số, chốt lúc xác nhận
   note             String?
-  createdById      String         @db.Uuid            // người bán (tính hoa hồng)
+  createdById      String         @db.Uuid            // người tạo đơn
   confirmedById    String?        @db.Uuid
   cancelledById    String?        @db.Uuid
   cancelledAt      DateTime? @db.Timestamptz(3)

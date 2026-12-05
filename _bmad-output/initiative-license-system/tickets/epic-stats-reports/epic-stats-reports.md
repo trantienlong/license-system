@@ -44,4 +44,4 @@ Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hế
 ## Notes
 
 - Open question: architect-review mục 2.9 (chờ PM), doanh thu "theo nhân viên" tính theo người tạo đơn hay người phụ trách hiện tại; ghi ở Notes của initiative. Liên quan Story 6.2, 6.3.
-- Decision (2026-12-05): doanh thu, số đơn và hoa hồng theo nhân viên tính theo người xác nhận thu tiền (`confirmedById`), thay cho mặc định "người tạo đơn" ghi ở Boundaries; số liệu về khách vẫn theo người phụ trách. PRD mục 5.10, FR-106; architecture 6.3, mục 10; Story 6.2 TCCN 5, 6.3 TCCN 5 (thêm index `Order(confirmedById, paidAt)`), 6.8 TCCN 1–2. (architect-review mục 2.9)
+- Decision (2026-12-05): doanh thu, số đơn và hoa hồng theo nhân viên tính theo `Order.creditedToId` (nhân viên xác nhận thu tiền, hoặc người tạo đơn khi Admin xác nhận thay; chốt lúc xác nhận), thay cho mặc định "người tạo đơn" ghi ở Boundaries; số liệu về khách vẫn theo người phụ trách. Cột và index có từ Story 1.10. PRD mục 5.10, FR-106; architecture 6.3, mục 10; Story 6.2 TCCN 5, 6.3 TCCN 5, 6.8 TCCN 1–2. (architect-review mục 2.9)
