@@ -19,7 +19,7 @@ inputDocuments:
 | **2. Khách hàng, gói, đơn hàng & kích hoạt** | Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu | 1 |
 | **3. License API cho phần mềm** | Đăng nhập, kiểm tra hạn, heartbeat, thiết bị, phiên, ký số, phiên bản, thông báo app | 2 |
 | **4. Tích hợp vào phần mềm** | Màn hình đăng nhập, license gate, thông tin tài khoản, hết hạn, cập nhật | 3 + **đã chốt nền tảng phần mềm** |
-| **5. Thông báo trên web** | Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập | 2 |
+| **5. Thông báo trên web** | Cảnh báo trước `warn_days` ngày (mặc định 2), chuông realtime, hộp thoại khi đăng nhập | 2 |
 | **6. Thống kê & báo cáo** | Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hết hạn, hoa hồng, Excel | 2, 3 |
 | **7. Thùng rác, bảo mật & triển khai** | Thùng rác, gia cố bảo mật, Docker production, sao lưu, nghiệm thu | 1–3, 5, 6 và Story 4.1 (Story 7.5 cần Epic 4) |
 
