@@ -1,7 +1,46 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { cleanup, configure } from '@testing-library/react';
+import { afterEach, beforeEach } from 'vitest';
+import { resetAppState } from './test-utils';
+
+// Chuyển trang của React Router chạy trong `startTransition`, React chia nhỏ lần render. Khi máy
+// bận (nhiều test chạy song song), render cả khung antd có thể quá 1 giây mặc định của `findBy*`
+// / `waitFor`. Nâng lên 5 giây để test không chập chờn; phần tử không bao giờ xuất hiện vẫn làm
+// test đỏ.
+configure({ asyncUtilTimeout: 5000 });
+
+// jsdom chưa có `matchMedia`, antd (Grid, responsive) cần nó.
+if (!window.matchMedia) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: (query: string): MediaQueryList => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
+// jsdom chưa có `ResizeObserver`, Dropdown / Tooltip của antd cần nó.
+if (!('ResizeObserver' in window)) {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(window, 'ResizeObserver', { writable: true, value: ResizeObserverStub });
+}
+
+beforeEach(() => {
+  resetAppState();
+});
 
 afterEach(() => {
   cleanup();
+  resetAppState();
 });

@@ -73,3 +73,4 @@ Admin chỉnh cấu hình dùng chung của hệ thống trên trang Cấu hình
 ## Notes
 
 - Decision (2026-12-03): gửi lại nhóm `smtp` với `pass = "••••"` giữ nguyên mật khẩu đã lưu, để form Cấu hình không ghi đè mật khẩu bằng chuỗi che.
+- Story 1.5: StatusTag / DaysLeftTag nhận warnDays qua prop (chưa có nguồn thật); story này cấp warnDays từ GET /settings/public cho web admin, và thay trang giữ chỗ /settings trong apps/admin/src/router.tsx (path lấy từ PAGES ở navigation.ts).

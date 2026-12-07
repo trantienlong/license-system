@@ -1,12 +1,34 @@
+import { ErrorCode } from '@license-system/shared';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
+import { ADMIN_ME, apiError, mockApi } from './test-utils';
 
 describe('App', () => {
-  it('renders the Vietnamese placeholder page', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows the login page at /login when there is no session to restore', async () => {
+    mockApi(() => apiError(401, ErrorCode.UNAUTHORIZED));
+
     render(<App />);
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Quản trị license' })).toBeInTheDocument();
-    expect(screen.getByText('Trang quản trị đang được xây dựng.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
+  });
+
+  it('restores the session from the refresh cookie and shows the dashboard', async () => {
+    mockApi((config) =>
+      config.url === '/auth/refresh'
+        ? { status: 200, data: { accessToken: 'token', expiresIn: 900 } }
+        : { status: 200, data: ADMIN_ME },
+    );
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByText('License Admin')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
   });
 });

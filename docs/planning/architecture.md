@@ -86,6 +86,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | @nestjs/throttler · nestjs-pino · pino · pino-http (Story 1.3) | 6.8.0 · 5.3.2 · 10.4.0 · 11.0.0 | – |
 | helmet · cookie-parser (Story 1.3) | 8.3.0 · 1.4.7 | – |
 | @nestjs/jwt (Story 1.4) | 11.0.2 | 12.x chỉ chạy ESM, api là CommonJS |
+| react-router · @tanstack/react-query · axios · dayjs · zustand (Story 1.5) | 8.5.3 · 5.108.6 · 1.22.0 · 1.11.23 · 5.1.0 | dayjs ghim trùng bản antd đang dùng để chỉ có một bản |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).

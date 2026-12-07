@@ -1,0 +1,47 @@
+import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
+import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+import { describe, expect, it } from 'vitest';
+import { NETWORK_ERROR_MESSAGE, apiErrorCode, apiErrorMessage } from './api-error';
+
+const config = { headers: {} } as InternalAxiosRequestConfig;
+
+function httpError(status: number, data: unknown): AxiosError {
+  const response = { status, data, statusText: '', headers: {}, config } as AxiosResponse;
+  return new AxiosError('failed', AxiosError.ERR_BAD_REQUEST, config, {}, response);
+}
+
+describe('apiErrorCode / apiErrorMessage', () => {
+  it('maps a known code to its Vietnamese message', () => {
+    const err = httpError(423, {
+      error: { code: 'ACCOUNT_TEMP_LOCKED', message: 'x', details: {} },
+    });
+
+    expect(apiErrorCode(err)).toBe(ErrorCode.ACCOUNT_TEMP_LOCKED);
+    expect(apiErrorMessage(err)).toBe('Tài khoản tạm khóa 15 phút do nhập sai nhiều lần.');
+  });
+
+  it('falls back to the server message for an unknown code', () => {
+    const err = httpError(409, { error: { code: 'SOMETHING_NEW', message: 'Thông điệp server.' } });
+
+    expect(apiErrorCode(err)).toBeNull();
+    expect(apiErrorMessage(err)).toBe('Thông điệp server.');
+  });
+
+  it('reports a network error when there is no response', () => {
+    const err = new AxiosError('Network Error', AxiosError.ERR_NETWORK, config, {});
+
+    expect(apiErrorCode(err)).toBeNull();
+    expect(apiErrorMessage(err)).toBe(NETWORK_ERROR_MESSAGE);
+    expect(NETWORK_ERROR_MESSAGE).toBe('Không kết nối được máy chủ. Kiểm tra mạng và thử lại.');
+  });
+
+  it.each([
+    ['a body without error', httpError(502, '<html>Bad gateway</html>')],
+    ['an empty server message', httpError(500, { error: { message: ' ' } })],
+    ['a non-axios error', new Error('boom')],
+    ['a non-error value', 'boom'],
+  ])('falls back to INTERNAL_ERROR for %s', (_name, err) => {
+    expect(apiErrorCode(err)).toBeNull();
+    expect(apiErrorMessage(err)).toBe(ERROR_MESSAGES.INTERNAL_ERROR);
+  });
+});
