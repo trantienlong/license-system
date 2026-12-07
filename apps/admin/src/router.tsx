@@ -1,18 +1,30 @@
 import { AdminRole } from '@license-system/shared';
+import type { ComponentType } from 'react';
 import { Route, Routes } from 'react-router';
 import { RequireAuth } from './auth/require-auth';
 import { RequireRole } from './auth/require-role';
 import { AdminLayout } from './layouts/admin-layout';
 import { PAGES, type AppPage } from './navigation';
+import { AuditPage } from './pages/audit/audit-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
+/** Trang thật theo `path` của `PAGES`. Path chưa có ở đây hiện trang giữ chỗ. */
+const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
+  '/audit': AuditPage,
+};
+
 function pageRoute(page: AppPage) {
+  const Page = PAGE_COMPONENTS[page.path];
   return (
-    <Route key={page.path} path={page.path} element={<PlaceholderPage title={page.title} />} />
+    <Route
+      key={page.path}
+      path={page.path}
+      element={Page ? <Page /> : <PlaceholderPage title={page.title} />}
+    />
   );
 }
 

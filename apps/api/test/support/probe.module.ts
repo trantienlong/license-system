@@ -6,6 +6,7 @@ import {
   HttpCode,
   Module,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -14,6 +15,8 @@ import { type AdminMe, AdminRole, ErrorCode } from '@license-system/shared';
 import type { Request, Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import type { AuditEntry } from '../../src/common/audit/audit-record';
+import { AuditService } from '../../src/common/audit/audit.service';
 import { CurrentUser } from '../../src/common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../src/common/auth/jwt-admin.guard';
 import { Roles } from '../../src/common/auth/roles.decorator';
@@ -86,5 +89,24 @@ export class ProbeAuthController {
   }
 }
 
-@Module({ controllers: [ProbeController, ProbeAuthController] })
+/**
+ * Route thử cho `AuditService`: ghi body thành một dòng nhật ký, actor / IP / user agent lấy từ
+ * ngữ cảnh request. `?delayMs=` chờ trước khi ghi, để hai request song song chồng lên nhau.
+ */
+@Controller('test-probe/audit')
+@UseGuards(JwtAdminGuard)
+export class ProbeAuditController {
+  constructor(private readonly audit: AuditService) {}
+
+  @Post()
+  @HttpCode(204)
+  async log(@Body() body: AuditEntry, @Query('delayMs') delayMs?: string): Promise<void> {
+    if (delayMs) {
+      await new Promise((resolve) => setTimeout(resolve, Number(delayMs)));
+    }
+    await this.audit.log(body);
+  }
+}
+
+@Module({ controllers: [ProbeController, ProbeAuthController, ProbeAuditController] })
 export class ProbeModule {}

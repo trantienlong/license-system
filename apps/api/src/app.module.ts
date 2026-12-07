@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ZodValidationPipe } from 'nestjs-zod';
+import { AuditModule } from './common/audit/audit.module';
 import { AuthModule } from './common/auth/auth.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggingModule } from './common/logging/logging.module';
@@ -10,6 +11,7 @@ import { IpThrottlerGuard } from './common/throttle/ip-throttler.guard';
 import { ClockModule } from './common/time/clock';
 import { ConfigModule } from './config/config.module';
 import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
+import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { HealthModule } from './modules/health/health.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -24,9 +26,11 @@ import { PrismaModule } from './prisma/prisma.module';
     ThrottlerModule.forRoot({ throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }] }),
     PrismaModule,
     AuthModule,
+    AuditModule,
     HealthModule,
     SettingsModule,
     AdminAuthModule,
+    AuditLogsModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AUDIT_ACTION_LABELS,
+  AUDIT_ENTITY_TYPE_LABELS,
+  AuditAction,
+  AuditEntityType,
+} from './index';
+
+describe('AuditAction', () => {
+  it('has UPPER_SNAKE values equal to keys', () => {
+    for (const [key, value] of Object.entries(AuditAction)) {
+      expect(value).toBe(key);
+      expect(value).toMatch(/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/);
+    }
+  });
+
+  it('has the CLI actions of Story 1.2', () => {
+    expect(AuditAction).toMatchObject({
+      ADMIN_SEED: 'ADMIN_SEED',
+      ADMIN_PASSWORD_RESET: 'ADMIN_PASSWORD_RESET',
+    });
+  });
+});
+
+describe('AUDIT_ACTION_LABELS', () => {
+  it('has a non-empty label for every action and nothing else', () => {
+    expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());
+    for (const action of Object.values(AuditAction)) {
+      expect(AUDIT_ACTION_LABELS[action].trim()).not.toBe('');
+    }
+  });
+
+  it('is frozen', () => {
+    expect(Object.isFrozen(AUDIT_ACTION_LABELS)).toBe(true);
+  });
+});
+
+describe('AuditEntityType', () => {
+  it('uses Prisma model names', () => {
+    expect(AuditEntityType).toEqual({ ADMIN_USER: 'AdminUser' });
+  });
+});
+
+describe('AUDIT_ENTITY_TYPE_LABELS', () => {
+  it('has a non-empty label for every entity type and nothing else', () => {
+    expect(Object.keys(AUDIT_ENTITY_TYPE_LABELS).sort()).toEqual(
+      Object.values(AuditEntityType).sort(),
+    );
+    for (const entityType of Object.values(AuditEntityType)) {
+      expect(AUDIT_ENTITY_TYPE_LABELS[entityType].trim()).not.toBe('');
+    }
+    expect(Object.isFrozen(AUDIT_ENTITY_TYPE_LABELS)).toBe(true);
+  });
+});

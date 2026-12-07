@@ -1,3 +1,5 @@
+import { AuditAction, AuditEntityType } from '@license-system/shared';
+import { buildAuditLogData } from '../common/audit/audit-record';
 import { hashPassword } from '../common/auth/password';
 import { AdminRole } from '../generated/prisma/client';
 import type { CliDeps } from './run-cli';
@@ -12,8 +14,8 @@ function isUniqueViolation(err: unknown): boolean {
 /**
  * Tạo Admin đầu tiên (NFR-10) từ SEED_ADMIN_USERNAME, SEED_ADMIN_PASSWORD, SEED_ADMIN_EMAIL.
  * Đã có bất kỳ ADMIN chưa xóa nào thì bỏ qua (chạy lại an toàn), kể cả khi username đã đổi.
- * Không bao giờ in mật khẩu.
- * TODO(Story 1.8): ghi AuditLog (actor null, không có request) khi tạo Admin.
+ * Không bao giờ in mật khẩu. Tạo Admin và ghi nhật ký `ADMIN_SEED` (actor null, không có request)
+ * trong cùng một transaction: lệnh lỗi thì không có dòng nhật ký nào.
  */
 export async function seedAdmin({ prisma, env, out }: CliDeps): Promise<number> {
   const username = (env.SEED_ADMIN_USERNAME ?? '').trim().toLowerCase();
@@ -43,15 +45,36 @@ export async function seedAdmin({ prisma, env, out }: CliDeps): Promise<number> 
 
   const passwordHash = await hashPassword(password);
   try {
-    await prisma.adminUser.create({
-      data: {
-        username,
-        passwordHash,
-        fullName: SEED_ADMIN_FULL_NAME,
-        email,
-        role: AdminRole.ADMIN,
-        mustChangePassword: false,
-      },
+    await prisma.$transaction(async (tx) => {
+      const { id, ...after } = await tx.adminUser.create({
+        data: {
+          username,
+          passwordHash,
+          fullName: SEED_ADMIN_FULL_NAME,
+          email,
+          role: AdminRole.ADMIN,
+          mustChangePassword: false,
+        },
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          email: true,
+          role: true,
+          mustChangePassword: true,
+        },
+      });
+      await tx.auditLog.create({
+        data: buildAuditLogData(
+          {
+            action: AuditAction.ADMIN_SEED,
+            entityType: AuditEntityType.ADMIN_USER,
+            entityId: id,
+            after,
+          },
+          null,
+        ),
+      });
     });
   } catch (err) {
     // Index một phần AdminUser_username_active_key: username đang thuộc một nhân viên chưa xóa.

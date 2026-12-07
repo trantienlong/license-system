@@ -110,7 +110,7 @@ license-system/
 │   │   │   │   ├── scope/               # CustomerScopeService (phạm vi dữ liệu)
 │   │   │   │   ├── time/                # vnTime.ts: computeNewExpiry, daysLeft, vnDate
 │   │   │   │   ├── money/               # toVietnameseWords, formatVnd
-│   │   │   │   ├── audit/               # AuditService + @Audit interceptor
+│   │   │   │   ├── audit/               # AuditService + request context (AsyncLocalStorage)
 │   │   │   │   ├── filters/             # chuẩn hóa lỗi
 │   │   │   │   └── pagination/
 │   │   │   ├── modules/
@@ -685,7 +685,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Thông báo web | `GET /notifications` · `GET /notifications/unread-count` · `GET /notifications/login-summary` · `POST /notifications/:id/read` · `POST /notifications/read-all` | Đã đăng nhập (của chính mình) |
 | Thông báo app | CRUD `/announcements` | ADMIN (mọi đối tượng), STAFF (chỉ `OWNER` của mình) |
 | Phiên bản | CRUD `/app-versions` · `PUT /settings/app` | ADMIN |
-| Nhật ký | `GET /audit-logs` | ADMIN |
+| Nhật ký | `GET /audit-logs` · `GET /audit-logs/actors` | ADMIN |
 | Thùng rác | `GET /trash?type=customer\|staff\|plan\|discount\|announcement` · `POST /trash/:type/:id/restore` · `DELETE /trash/:type/:id` | Khôi phục: ADMIN, STAFF (khách của mình) · Xóa vĩnh viễn: ADMIN |
 | Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` | ADMIN (`GET /settings/public` cho mọi người đã đăng nhập: company, warnDays) |
 
@@ -914,7 +914,7 @@ GROUP BY 1;
 - Refresh token xoay vòng có `familyId`: dùng lại token đã thu hồi thì thu hồi cả họ và buộc đăng nhập lại. Ngoại lệ: token vừa bị xoay trong vòng 10 giây (nhiều tab hoặc tải lại trang gọi refresh gần như cùng lúc) vẫn được chấp nhận và cấp token mới cùng họ, không bị coi là dùng lại. Có test.
 - Nhân viên bị khóa: `JwtAdminGuard` kiểm tra `isActive` và `deletedAt` (cache 30 giây) để vô hiệu access token còn hạn. Tắt hoặc xóa nhân viên thì ngắt ngay mọi socket trong phòng `user:{id}`; gateway cũng kiểm tra `isActive` và `deletedAt` khi kết nối.
 - Upload: chỉ chấp nhận `image/jpeg|png|webp`, tối đa 5 MB, đổi tên bằng UUID, kiểm tra magic bytes, phục vụ qua endpoint có kiểm tra phạm vi.
-- Audit interceptor tự loại bỏ các trường `password`, `passwordHash`, `token`, `smtp.pass`.
+- `AuditService` (`common/audit`) là nơi che trường nhạy cảm trước khi ghi nhật ký: giá trị của các khóa `password`, `passwordHash`, `newPassword`, `currentPassword`, `tempPassword`, `token`, `tokenHash`, `accessToken`, `refreshToken`, `sessionToken`, `pass` (gồm `smtp.pass`), `privateKey` ở mọi độ sâu thành `'[REDACTED]'`, khóa giữ nguyên. CLI ghi nhật ký qua cùng hàm `buildAuditLogData`.
 - Không có endpoint nào trả khóa bí mật Ed25519.
 
 ## 12. Triển khai

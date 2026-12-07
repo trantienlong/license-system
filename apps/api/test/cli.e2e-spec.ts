@@ -32,6 +32,7 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
   });
 
   beforeEach(async () => {
+    await prisma.auditLog.deleteMany();
     await prisma.refreshToken.deleteMany();
     await prisma.adminUser.deleteMany();
   });
@@ -80,6 +81,34 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       expect(out.stdout() + out.stderr()).not.toContain(SEED_PASSWORD);
     });
 
+    it('writes one ADMIN_SEED audit row without actor, IP, user agent or password', async () => {
+      expect((await cli(['seed-admin'], seedEnv())).code).toBe(0);
+
+      const admin = await prisma.adminUser.findFirstOrThrow();
+      const rows = await prisma.auditLog.findMany();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        action: 'ADMIN_SEED',
+        entityType: 'AdminUser',
+        entityId: admin.id,
+        customerId: null,
+        actorId: null,
+        actorRole: null,
+        ip: null,
+        userAgent: null,
+        before: null,
+      });
+      expect(rows[0]?.after).toStrictEqual({
+        username: 'admin',
+        fullName: 'Quản trị viên',
+        email: 'a@x.vn',
+        role: 'ADMIN',
+        mustChangePassword: false,
+      });
+      expect(JSON.stringify(rows[0]?.after)).not.toContain(SEED_PASSWORD);
+      expect(JSON.stringify(rows[0]?.after)).not.toContain(admin.passwordHash);
+    });
+
     it('skips without writing when an active Admin already exists, even with another username', async () => {
       expect((await cli(['seed-admin'], seedEnv())).code).toBe(0);
       const before = await prisma.adminUser.findFirstOrThrow();
@@ -94,6 +123,8 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       const users = await prisma.adminUser.findMany();
       expect(users).toHaveLength(1);
       expect(users[0]).toEqual(before);
+      // Bỏ qua thì không ghi nhật ký: chỉ còn dòng của lần tạo đầu tiên.
+      await expect(prisma.auditLog.count()).resolves.toBe(1);
     });
 
     it('does not count a soft-deleted Admin', async () => {
@@ -132,6 +163,7 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       expect(out.stderr()).toContain(name);
       expect(out.stdout()).toBe('');
       await expect(prisma.adminUser.count()).resolves.toBe(0);
+      await expect(prisma.auditLog.count()).resolves.toBe(0);
     });
 
     it('exits 1 when SEED_ADMIN_PASSWORD is shorter than 8 characters, without writing', async () => {
@@ -141,6 +173,7 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       expect(out.stderr()).toMatch(/SEED_ADMIN_PASSWORD phải có ít nhất 8 ký tự/);
       expect(out.stderr()).not.toContain('1234567');
       await expect(prisma.adminUser.count()).resolves.toBe(0);
+      await expect(prisma.auditLog.count()).resolves.toBe(0);
     });
 
     it('exits 1 when the username belongs to an active staff member', async () => {
@@ -152,6 +185,8 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       expect(out.stderr()).toMatch(/Username admin đã được dùng/);
       const users = await prisma.adminUser.findMany();
       expect(users).toEqual([staff]);
+      // Tạo Admin lỗi trong transaction: dòng nhật ký cũng bị rollback.
+      await expect(prisma.auditLog.count()).resolves.toBe(0);
     });
   });
 
@@ -208,6 +243,23 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       expect(byHash['admin-2']).toBeInstanceOf(Date);
       expect(byHash['admin-old']).toEqual(oldRevokedAt);
       expect(byHash['staff-1']).toBeNull();
+
+      const resets = await prisma.auditLog.findMany({ where: { action: 'ADMIN_PASSWORD_RESET' } });
+      expect(resets).toHaveLength(1);
+      expect(resets[0]).toMatchObject({
+        entityType: 'AdminUser',
+        entityId: admin.id,
+        customerId: null,
+        actorId: null,
+        actorRole: null,
+        ip: null,
+        userAgent: null,
+      });
+      expect(resets[0]?.before).toStrictEqual({ mustChangePassword: false });
+      expect(resets[0]?.after).toStrictEqual({ mustChangePassword: true });
+      const text = JSON.stringify([resets[0]?.before, resets[0]?.after]);
+      expect(text).not.toContain(tempPassword);
+      expect(text).not.toContain(after.passwordHash);
     });
 
     it('trims and lowercases the username argument', async () => {
@@ -240,6 +292,9 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       await expect(
         prisma.refreshToken.findMany({ orderBy: { tokenHash: 'asc' } }),
       ).resolves.toEqual(tokensBefore);
+      await expect(
+        prisma.auditLog.count({ where: { action: 'ADMIN_PASSWORD_RESET' } }),
+      ).resolves.toBe(0);
     });
 
     it('exits 1 with usage when the username argument is missing', async () => {
@@ -251,6 +306,9 @@ describe('CLI seed-admin / reset-admin-password (e2e)', () => {
       expect(out.stderr()).toContain('Cách dùng');
       const admin = await prisma.adminUser.findFirstOrThrow({ where: { role: AdminRole.ADMIN } });
       expect(admin.mustChangePassword).toBe(false);
+      await expect(
+        prisma.auditLog.count({ where: { action: 'ADMIN_PASSWORD_RESET' } }),
+      ).resolves.toBe(0);
     });
   });
 });
