@@ -1,7 +1,7 @@
 /**
  * Mã lỗi API (AGENTS.md quy tắc 10). Giá trị bằng tên khóa, dạng UPPER_SNAKE.
  * Thông điệp tiếng Việt tương ứng nằm ở `messages.vi.ts` (`ERROR_MESSAGES`).
- * Story sau thêm mã mới (ví dụ `INVALID_CREDENTIALS`) thì thêm vào đây và vào `ERROR_MESSAGES`.
+ * Story sau thêm mã mới thì thêm vào đây và vào `ERROR_MESSAGES`.
  */
 export const ErrorCode = {
   VALIDATION_ERROR: 'VALIDATION_ERROR',
@@ -13,6 +13,10 @@ export const ErrorCode = {
   PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
   RATE_LIMITED: 'RATE_LIMITED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  // Đăng nhập web admin (Story 1.4)
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  ACCOUNT_TEMP_LOCKED: 'ACCOUNT_TEMP_LOCKED',
+  ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

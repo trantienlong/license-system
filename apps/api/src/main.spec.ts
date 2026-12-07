@@ -7,6 +7,7 @@ import { main } from './main';
 const VALID_ENV = {
   DATABASE_URL: 'postgresql://license:license@localhost:5432/license',
   ADMIN_ORIGIN: 'http://localhost:5173',
+  JWT_ACCESS_SECRET: 'test-only-jwt-access-secret-0123456789',
   PORT: '4123',
 };
 

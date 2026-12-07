@@ -11,4 +11,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   PAYLOAD_TOO_LARGE: 'Dữ liệu gửi lên quá lớn.',
   RATE_LIMITED: 'Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
   INTERNAL_ERROR: 'Hệ thống gặp lỗi. Vui lòng thử lại sau.',
+  INVALID_CREDENTIALS: 'Sai tên đăng nhập hoặc mật khẩu.',
+  ACCOUNT_TEMP_LOCKED: 'Tài khoản tạm khóa 15 phút do nhập sai nhiều lần.',
+  ACCOUNT_DISABLED: 'Tài khoản đã bị khóa. Liên hệ Admin.',
 });

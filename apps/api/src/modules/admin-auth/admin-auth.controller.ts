@@ -1,0 +1,106 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { AdminMe, AdminTokenResponse } from '@license-system/shared';
+import type { Request, Response } from 'express';
+import { toAdminMe } from '../../common/auth/admin-request';
+import { CurrentUser } from '../../common/auth/current-user.decorator';
+import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
+import { RolesGuard } from '../../common/auth/roles.guard';
+import { AppException } from '../../common/errors/app.exception';
+import { clientIp } from '../../common/http/client-ip';
+import { ENV } from '../../config/config.module';
+import type { Env } from '../../config/env';
+import { type AdminSession, AdminAuthService } from './admin-auth.service';
+import { AdminLoginDto } from './dto/admin-login.dto';
+import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie';
+import type { RequestMeta } from './refresh-tokens.service';
+
+const USER_AGENT_MAX_LENGTH = 512;
+
+function requestMeta(req: Request): RequestMeta {
+  return {
+    ip: clientIp(req),
+    userAgent: req.get('user-agent')?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
+  };
+}
+
+function tokenResponse(session: AdminSession): AdminTokenResponse {
+  return { accessToken: session.accessToken, expiresIn: session.expiresIn };
+}
+
+/** Lỗi khiến refresh token trong cookie không còn dùng được (401, 403). */
+function rejectsRefreshToken(err: unknown): boolean {
+  if (!(err instanceof AppException)) {
+    return false;
+  }
+  const status = err.getStatus();
+  return status === HttpStatus.UNAUTHORIZED || status === HttpStatus.FORBIDDEN;
+}
+
+@Controller('admin/auth')
+export class AdminAuthController {
+  constructor(
+    private readonly auth: AdminAuthService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  async login(
+    @Body() body: AdminLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AdminTokenResponse> {
+    const session = await this.auth.login(body, requestMeta(req));
+    setRefreshCookie(res, session.refreshToken, this.env.REFRESH_TTL_DAYS);
+    return tokenResponse(session);
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refresh(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AdminTokenResponse> {
+    try {
+      const session = await this.auth.refresh(readRefreshCookie(req), requestMeta(req));
+      setRefreshCookie(res, session.refreshToken, this.env.REFRESH_TTL_DAYS);
+      return tokenResponse(session);
+    } catch (err) {
+      if (rejectsRefreshToken(err)) {
+        clearRefreshCookie(res);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Công khai: 204 và xóa cookie, kể cả khi không có cookie hoặc token không hợp lệ. Bước thu hồi
+   * lỗi (5xx) thì vẫn xóa cookie (`finally`).
+   */
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    try {
+      await this.auth.logout(readRefreshCookie(req));
+    } finally {
+      clearRefreshCookie(res);
+    }
+  }
+
+  @Get('me')
+  @UseGuards(JwtAdminGuard, RolesGuard)
+  me(@CurrentUser() user: AdminMe): AdminMe {
+    return toAdminMe(user);
+  }
+}

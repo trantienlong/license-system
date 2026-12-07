@@ -8,11 +8,16 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
-import { ErrorCode } from '@license-system/shared';
+import { type AdminMe, AdminRole, ErrorCode } from '@license-system/shared';
 import type { Request, Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { CurrentUser } from '../../src/common/auth/current-user.decorator';
+import { JwtAdminGuard } from '../../src/common/auth/jwt-admin.guard';
+import { Roles } from '../../src/common/auth/roles.decorator';
+import { RolesGuard } from '../../src/common/auth/roles.guard';
 import { AppException } from '../../src/common/errors/app.exception';
 
 /** Chỉ dùng trong e2e: route thử cho validation, lỗi, cookie. Không có trong app thật. */
@@ -65,5 +70,21 @@ export class ProbeController {
   }
 }
 
-@Module({ controllers: [ProbeController] })
+/** Route thử cho `JwtAdminGuard`, `RolesGuard`, `@Roles`, `@CurrentUser`. */
+@Controller('test-probe/auth')
+@UseGuards(JwtAdminGuard, RolesGuard)
+export class ProbeAuthController {
+  @Get('admin-only')
+  @Roles(AdminRole.ADMIN)
+  adminOnly(@CurrentUser() user: AdminMe): AdminMe {
+    return user;
+  }
+
+  @Get('any')
+  any(@CurrentUser() user: AdminMe): AdminMe {
+    return user;
+  }
+}
+
+@Module({ controllers: [ProbeController, ProbeAuthController] })
 export class ProbeModule {}

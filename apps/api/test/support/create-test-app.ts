@@ -4,11 +4,14 @@ import type { DestinationStream } from 'pino';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { LOG_DESTINATION } from '../../src/common/logging/logging.module';
+import { CLOCK, type Clock } from '../../src/common/time/clock';
 import { ProbeModule } from './probe.module';
 
 export interface CreateTestAppOptions {
   /** Stream nhận log thay cho stdout (để test đọc log). */
   logDestination?: DestinationStream;
+  /** Đồng hồ thay cho giờ hệ thống (ví dụ `FakeClock`, để tua giờ). */
+  clock?: Clock;
 }
 
 /**
@@ -22,6 +25,9 @@ export async function createTestApp(
   let builder = Test.createTestingModule({ imports: [AppModule, ProbeModule] });
   if (options.logDestination) {
     builder = builder.overrideProvider(LOG_DESTINATION).useValue(options.logDestination);
+  }
+  if (options.clock) {
+    builder = builder.overrideProvider(CLOCK).useValue(options.clock);
   }
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });

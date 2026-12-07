@@ -85,6 +85,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | argon2 (Story 1.2) | 0.45.2 | – |
 | @nestjs/throttler · nestjs-pino · pino · pino-http (Story 1.3) | 6.8.0 · 5.3.2 · 10.4.0 · 11.0.0 | – |
 | helmet · cookie-parser (Story 1.3) | 8.3.0 · 1.4.7 | – |
+| @nestjs/jwt (Story 1.4) | 11.0.2 | 12.x chỉ chạy ESM, api là CommonJS |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -906,7 +907,7 @@ GROUP BY 1;
 ## 11. Bảo mật
 
 - Argon2id (`memoryCost` 19 MiB, `timeCost` 2) cho mọi mật khẩu.
-- `@nestjs/throttler`: admin login 5 lần / 15 phút theo username + IP. Số lần sai đếm theo khóa `username + IP` bằng bộ đếm trong bộ nhớ của throttler (chỉ đếm lần sai, đăng nhập đúng thì xóa), không lưu trên `AdminUser`, để người khác không khóa được tài khoản Admin từ IP bất kỳ. Client login giống vậy. Check và heartbeat 30 lần / phút / phiên. Mặc định 300 request / phút / IP.
+- Admin login: sai 5 lần / 15 phút theo username + IP thì khóa tạm 15 phút. Số lần sai đếm theo khóa `username + IP` bằng bộ đếm trong bộ nhớ của api (`LoginAttemptsService`), chỉ đếm lần sai, đăng nhập đúng thì xóa, không lưu trên `AdminUser`, để người khác không khóa được tài khoản Admin từ IP bất kỳ. Không dùng storage của `@nestjs/throttler` cho bộ đếm này vì storage đó chỉ tăng được, không đọc hay xóa được bộ đếm. Client login giống vậy. Check và heartbeat 30 lần / phút / phiên. Mặc định 300 request / phút / IP.
 - API chạy sau Caddy (mục 12): bật `app.set('trust proxy', 1)` và tracker của throttler dùng `req.ips[0]` (IP thật của client từ `X-Forwarded-For`), có test. Nếu không, mọi request mang IP của Caddy, cả hệ thống bị giới hạn chung 300 request / phút và khóa đăng nhập theo IP mất tác dụng.
 - `helmet`, CORS chỉ cho `ADMIN_ORIGIN`, cookie refresh `Secure; HttpOnly; SameSite=Strict; Path=/api/admin/auth`.
 - Refresh token xoay vòng có `familyId`: dùng lại token đã thu hồi thì thu hồi cả họ và buộc đăng nhập lại. Ngoại lệ: token vừa bị xoay trong vòng 10 giây (nhiều tab hoặc tải lại trang gọi refresh gần như cùng lúc) vẫn được chấp nhận và cấp token mới cùng họ, không bị coi là dùng lại. Có test.
@@ -941,6 +942,8 @@ SEED_ADMIN_PASSWORD=***
 SEED_ADMIN_EMAIL=
 ```
 `SEED_ADMIN_EMAIL` tùy chọn: có thì ghi vào `email` của Admin đầu tiên.
+
+`JWT_ACCESS_SECRET` bắt buộc, ít nhất 32 ký tự. Giá trị trong `.env.example` chỉ dùng khi dev: khi `NODE_ENV=production`, api từ chối giá trị mẫu này và dừng. `JWT_ACCESS_TTL` là số nguyên dương kèm đơn vị `s`, `m`, `h`, `d` (mặc định `15m`). `REFRESH_TTL_DAYS` là số nguyên 1–365 (mặc định 7).
 
 api validate env bằng schema Zod trong `src/config/env.ts`; story dùng biến mới thì thêm vào schema đó.
 

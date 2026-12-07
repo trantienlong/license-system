@@ -48,26 +48,85 @@ const PORT_MESSAGE = 'phải là số nguyên từ 1 đến 65535';
 const DATABASE_URL_MESSAGE = 'phải là URL postgres:// hoặc postgresql://';
 const ADMIN_ORIGIN_MESSAGE =
   'phải là origin http(s), ví dụ https://admin.example.com (không có / cuối)';
+const JWT_ACCESS_SECRET_MIN_LENGTH = 32;
+const JWT_ACCESS_SECRET_MESSAGE = `phải có ít nhất ${JWT_ACCESS_SECRET_MIN_LENGTH} ký tự`;
+const JWT_ACCESS_SECRET_SAMPLE_MESSAGE =
+  'đang là giá trị mẫu trong .env.example, phải đổi khi chạy production';
+const JWT_ACCESS_TTL_MESSAGE = 'phải là số nguyên dương kèm đơn vị s, m, h hoặc d, ví dụ 15m';
+const REFRESH_TTL_DAYS_MESSAGE = 'phải là số nguyên từ 1 đến 365';
 
-export const envSchema = z.object({
-  NODE_ENV: z
-    .enum(
-      ['development', 'test', 'production'],
-      invalid('phải là development, test hoặc production'),
-    )
-    .default('development'),
-  PORT: z.coerce
-    .number(invalid(PORT_MESSAGE))
-    .int(PORT_MESSAGE)
-    .min(1, PORT_MESSAGE)
-    .max(65535, PORT_MESSAGE)
-    .default(3000),
-  DATABASE_URL: z.string(invalid(DATABASE_URL_MESSAGE)).refine(isPostgresUrl, DATABASE_URL_MESSAGE),
-  ADMIN_ORIGIN: z.string(invalid(ADMIN_ORIGIN_MESSAGE)).refine(isHttpOrigin, ADMIN_ORIGIN_MESSAGE),
-  LOG_LEVEL: z
-    .enum(LOG_LEVELS, invalid(`phải là một trong ${LOG_LEVELS.join(', ')}`))
-    .default('info'),
-});
+/**
+ * Giá trị `JWT_ACCESS_SECRET` trong `.env.example`, chỉ dùng khi dev. Production từ chối giá trị
+ * này (env.spec.ts kiểm tra hai nơi khớp nhau).
+ */
+export const SAMPLE_JWT_ACCESS_SECRET = 'dev-only-jwt-access-secret-change-me-before-deploy';
+
+const DURATION_PATTERN = /^(\d+)([smhd])$/;
+const SECONDS_PER_UNIT = { s: 1, m: 60, h: 3600, d: 86_400 } as const;
+
+/** Đổi `15m`, `1h`, `30s`, `7d` ra số giây. Sai dạng thì trả NaN. */
+export function durationToSeconds(value: string): number {
+  const match = DURATION_PATTERN.exec(value);
+  if (!match) {
+    return Number.NaN;
+  }
+  return Number(match[1]) * SECONDS_PER_UNIT[match[2] as keyof typeof SECONDS_PER_UNIT];
+}
+
+function isPositiveSeconds(seconds: number): boolean {
+  return Number.isSafeInteger(seconds) && seconds > 0;
+}
+
+function usesSampleSecretInProduction(env: unknown): boolean {
+  const { NODE_ENV, JWT_ACCESS_SECRET } = env as Record<string, unknown>;
+  return NODE_ENV === 'production' && JWT_ACCESS_SECRET === SAMPLE_JWT_ACCESS_SECRET;
+}
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(
+        ['development', 'test', 'production'],
+        invalid('phải là development, test hoặc production'),
+      )
+      .default('development'),
+    PORT: z.coerce
+      .number(invalid(PORT_MESSAGE))
+      .int(PORT_MESSAGE)
+      .min(1, PORT_MESSAGE)
+      .max(65535, PORT_MESSAGE)
+      .default(3000),
+    DATABASE_URL: z
+      .string(invalid(DATABASE_URL_MESSAGE))
+      .refine(isPostgresUrl, DATABASE_URL_MESSAGE),
+    ADMIN_ORIGIN: z
+      .string(invalid(ADMIN_ORIGIN_MESSAGE))
+      .refine(isHttpOrigin, ADMIN_ORIGIN_MESSAGE),
+    LOG_LEVEL: z
+      .enum(LOG_LEVELS, invalid(`phải là một trong ${LOG_LEVELS.join(', ')}`))
+      .default('info'),
+    JWT_ACCESS_SECRET: z
+      .string(invalid(JWT_ACCESS_SECRET_MESSAGE))
+      .min(JWT_ACCESS_SECRET_MIN_LENGTH, JWT_ACCESS_SECRET_MESSAGE),
+    /** Thời gian sống của access token, dạng `15m`. Sau khi kiểm tra là số giây. */
+    JWT_ACCESS_TTL: z
+      .string(invalid(JWT_ACCESS_TTL_MESSAGE))
+      .transform(durationToSeconds)
+      .refine(isPositiveSeconds, JWT_ACCESS_TTL_MESSAGE)
+      .prefault('15m'),
+    REFRESH_TTL_DAYS: z.coerce
+      .number(invalid(REFRESH_TTL_DAYS_MESSAGE))
+      .int(REFRESH_TTL_DAYS_MESSAGE)
+      .min(1, REFRESH_TTL_DAYS_MESSAGE)
+      .max(365, REFRESH_TTL_DAYS_MESSAGE)
+      .default(7),
+  })
+  // Kiểm tra cần hai biến. `when` cho nó chạy cả khi biến khác sai, để mọi lỗi được báo một lần.
+  .refine((env) => !usesSampleSecretInProduction(env), {
+    path: ['JWT_ACCESS_SECRET'],
+    message: JWT_ACCESS_SECRET_SAMPLE_MESSAGE,
+    when: (payload) => usesSampleSecretInProduction(payload.value),
+  });
 
 export type Env = Readonly<z.output<typeof envSchema>>;
 

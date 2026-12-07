@@ -3,10 +3,13 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ZodValidationPipe } from 'nestjs-zod';
+import { AuthModule } from './common/auth/auth.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggingModule } from './common/logging/logging.module';
 import { IpThrottlerGuard } from './common/throttle/ip-throttler.guard';
+import { ClockModule } from './common/time/clock';
 import { ConfigModule } from './config/config.module';
+import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -14,12 +17,16 @@ import { PrismaModule } from './prisma/prisma.module';
 @Module({
   imports: [
     ConfigModule,
+    ClockModule,
     LoggingModule,
-    // Mặc định 300 request / phút / IP (architecture mục 11). Story 1.4 thêm throttler cho đăng nhập.
+    // Mặc định 300 request / phút / IP (architecture mục 11). Khóa tạm khi đăng nhập sai không
+    // dùng throttler mà nằm ở LoginAttemptsService (modules/admin-auth).
     ThrottlerModule.forRoot({ throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }] }),
     PrismaModule,
+    AuthModule,
     HealthModule,
     SettingsModule,
+    AdminAuthModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

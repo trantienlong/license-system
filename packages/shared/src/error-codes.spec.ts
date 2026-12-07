@@ -42,4 +42,12 @@ describe('ERROR_MESSAGES', () => {
   it('uses the validation message of the API contract', () => {
     expect(ERROR_MESSAGES.VALIDATION_ERROR).toBe('Dữ liệu không hợp lệ.');
   });
+
+  it('has the admin login messages shown by the login page', () => {
+    expect(ERROR_MESSAGES.INVALID_CREDENTIALS).toBe('Sai tên đăng nhập hoặc mật khẩu.');
+    expect(ERROR_MESSAGES.ACCOUNT_TEMP_LOCKED).toBe(
+      'Tài khoản tạm khóa 15 phút do nhập sai nhiều lần.',
+    );
+    expect(ERROR_MESSAGES.ACCOUNT_DISABLED).toBe('Tài khoản đã bị khóa. Liên hệ Admin.');
+  });
 });

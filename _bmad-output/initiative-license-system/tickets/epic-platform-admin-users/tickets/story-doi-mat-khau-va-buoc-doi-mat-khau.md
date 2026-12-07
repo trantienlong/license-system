@@ -57,3 +57,4 @@ Người dùng tự đổi mật khẩu khi đã đăng nhập, và hệ thống
 ## Notes
 
 - Decision (2026-12-03): khi `mustChangePassword=true` vẫn dùng được `/auth/change-password`, `/auth/me`, `/auth/refresh`, `/auth/logout`, vì giao diện cần các endpoint này để đổi mật khẩu.
+- Story 1.4: JwtAdminGuard đọc user qua AdminUserCache (cache 30 giây, common/auth/admin-user.cache.ts): đổi mật khẩu phải gọi AdminUserCache.invalidate(userId); chặn 403 MUST_CHANGE_PASSWORD đặt trong JwtAdminGuard. Thu hồi refresh token của các phiên khác chạy trong một transaction gọi lockUserTokens(tx, adminUserId) trước (hàm export từ modules/admin-auth/refresh-tokens.service.ts), rồi updateMany theo adminUserId trừ familyId hiện tại. Login không lấy khóa này: một lần login bằng mật khẩu cũ đang chạy song song vẫn có thể tạo họ mới; muốn chặn thì cho login lấy khóa và kiểm tra lại passwordHash trong khóa.
