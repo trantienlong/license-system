@@ -185,6 +185,27 @@ export class RefreshTokensService {
     });
   }
 
+  /**
+   * Thu hồi mọi token chưa thu hồi của user, trừ họ `keepFamilyId` (null: thu hồi hết). Gọi trong
+   * transaction đang giữ `lockUserTokens(tx, adminUserId)`. Dùng khi đổi mật khẩu (giữ phiên hiện
+   * tại); Story 1.7 và 1.10 dùng lại để thu hồi mọi phiên. Trả số token bị thu hồi.
+   */
+  async revokeUserTokensIn(
+    tx: Prisma.TransactionClient,
+    adminUserId: string,
+    keepFamilyId: string | null = null,
+  ): Promise<number> {
+    const { count } = await tx.refreshToken.updateMany({
+      where: {
+        adminUserId,
+        revokedAt: null,
+        ...(keepFamilyId !== null && { familyId: { not: keepFamilyId } }),
+      },
+      data: { revokedAt: this.clock.now() },
+    });
+    return count;
+  }
+
   /** Thu hồi họ trong transaction đang giữ `lockUserTokens` của user sở hữu họ. */
   private async revokeFamilyIn(tx: Prisma.TransactionClient, familyId: string): Promise<void> {
     await tx.refreshToken.updateMany({

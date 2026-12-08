@@ -1,12 +1,22 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, type OnModuleInit } from '@nestjs/common';
-import { type AdminLoginInput, ErrorCode } from '@license-system/shared';
+import {
+  type AdminChangePasswordInput,
+  type AdminLoginInput,
+  type AdminMe,
+  AuditAction,
+  AuditEntityType,
+  ErrorCode,
+} from '@license-system/shared';
+import { AuditService } from '../../common/audit/audit.service';
 import { AccessTokenService } from '../../common/auth/access-token.service';
+import { toAdminMe } from '../../common/auth/admin-request';
+import { AdminUserCache } from '../../common/auth/admin-user.cache';
 import { hashPassword, verifyPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LoginAttemptsService } from './login-attempts.service';
-import { RefreshTokensService, type RequestMeta } from './refresh-tokens.service';
+import { RefreshTokensService, type RequestMeta, lockUserTokens } from './refresh-tokens.service';
 
 /** Kết quả đăng nhập hoặc refresh. `refreshToken` chỉ đặt vào cookie, không trả trong body. */
 export interface AdminSession {
@@ -25,6 +35,8 @@ export class AdminAuthService implements OnModuleInit {
     private readonly accessTokens: AccessTokenService,
     private readonly refreshTokens: RefreshTokensService,
     private readonly attempts: LoginAttemptsService,
+    private readonly audit: AuditService,
+    private readonly users: AdminUserCache,
   ) {}
 
   onModuleInit(): void {
@@ -84,6 +96,83 @@ export class AdminAuthService implements OnModuleInit {
     if (token) {
       await this.refreshTokens.revokeFamily(token.adminUserId, token.familyId);
     }
+  }
+
+  /**
+   * Người dùng tự đổi mật khẩu (FR-03). `rawRefreshToken` là cookie của request, để giữ phiên hiện
+   * tại.
+   * 1. Đọc user thẳng từ DB (không qua `AdminUserCache`). Mật khẩu hiện tại sai: 400
+   *    `INVALID_CURRENT_PASSWORD` (không phải 401, để interceptor của web admin không làm mới
+   *    token rồi gửi lại).
+   * 2. Băm mật khẩu mới ngoài transaction (Argon2 chậm). Họ cần giữ là họ của refresh token trong
+   *    cookie nếu token đó thuộc user này; còn lại thu hồi hết.
+   * 3. Transaction khóa theo user (`lockUserTokens`): ghi hash mới và tắt `mustChangePassword` chỉ
+   *    khi hash chưa đổi kể từ bước 1 (không thì request khác vừa đổi mật khẩu: 409 `CONFLICT`),
+   *    thu hồi refresh token của các họ khác, ghi nhật ký `PASSWORD_CHANGE`.
+   * 4. Sau commit xóa cache của guard để cờ có hiệu lực ngay. Trả `AdminMe` mới.
+   */
+  async changePassword(
+    adminUserId: string,
+    input: AdminChangePasswordInput,
+    rawRefreshToken: string | undefined,
+  ): Promise<AdminMe> {
+    const user = await this.prisma.adminUser.findUnique({
+      where: { id: adminUserId },
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        role: true,
+        mustChangePassword: true,
+        passwordHash: true,
+      },
+    });
+    if (!user) {
+      throw new AppException(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED);
+    }
+    if (!(await verifyPassword(user.passwordHash, input.currentPassword))) {
+      throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_CURRENT_PASSWORD);
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    const keepFamilyId = await this.currentFamilyId(adminUserId, rawRefreshToken);
+
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserTokens(tx, adminUserId);
+      const { count } = await tx.adminUser.updateMany({
+        where: { id: adminUserId, passwordHash: user.passwordHash },
+        data: { passwordHash, mustChangePassword: false },
+      });
+      if (count === 0) {
+        throw new AppException(HttpStatus.CONFLICT, ErrorCode.CONFLICT);
+      }
+      await this.refreshTokens.revokeUserTokensIn(tx, adminUserId, keepFamilyId);
+      await this.audit.log(
+        {
+          action: AuditAction.PASSWORD_CHANGE,
+          entityType: AuditEntityType.ADMIN_USER,
+          entityId: adminUserId,
+          before: { mustChangePassword: user.mustChangePassword },
+          after: { mustChangePassword: false },
+        },
+        tx,
+      );
+    });
+
+    this.users.invalidate(adminUserId);
+    return toAdminMe({ ...user, mustChangePassword: false });
+  }
+
+  /** Họ của refresh token trong cookie nếu token đó thuộc user; thiếu, không thấy hoặc của user khác: null. */
+  private async currentFamilyId(
+    adminUserId: string,
+    rawRefreshToken: string | undefined,
+  ): Promise<string | null> {
+    if (!rawRefreshToken) {
+      return null;
+    }
+    const token = await this.refreshTokens.findByToken(rawRefreshToken);
+    return token?.adminUserId === adminUserId ? token.familyId : null;
   }
 
   private session(adminUserId: string, refreshToken: string): AdminSession {

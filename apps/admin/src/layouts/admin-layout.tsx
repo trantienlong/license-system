@@ -2,6 +2,7 @@ import { Button, Dropdown, Layout, Menu, theme, Typography, type MenuProps } fro
 import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useLogout } from '../api/admin-auth';
+import { CHANGE_PASSWORD_PATH } from '../auth/require-auth';
 import { useMe } from '../hooks/use-me';
 import { menuItems, pageForPath, submenuKeyForPath } from '../navigation';
 
@@ -9,9 +10,13 @@ const { Header, Sider, Content } = Layout;
 
 const HEADER_HEIGHT = 64;
 const SIDER_WIDTH = 220;
+const CHANGE_PASSWORD_KEY = 'change-password';
 const LOGOUT_KEY = 'logout';
 
-const userMenuItems: MenuProps['items'] = [{ key: LOGOUT_KEY, label: 'Đăng xuất' }];
+const userMenuItems: MenuProps['items'] = [
+  { key: CHANGE_PASSWORD_KEY, label: 'Đổi mật khẩu' },
+  { key: LOGOUT_KEY, label: 'Đăng xuất' },
+];
 
 /** Khung web admin (UX mục 2): header cố định, sidebar theo vai trò, nội dung trang. */
 export function AdminLayout() {
@@ -38,7 +43,9 @@ export function AdminLayout() {
   const activePage = pageForPath(location.pathname);
 
   const onUserMenuClick: MenuProps['onClick'] = ({ key }) => {
-    if (key === LOGOUT_KEY) {
+    if (key === CHANGE_PASSWORD_KEY) {
+      navigate(CHANGE_PASSWORD_PATH);
+    } else if (key === LOGOUT_KEY) {
       logout.mutate();
     }
   };

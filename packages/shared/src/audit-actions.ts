@@ -8,6 +8,8 @@ export const AuditAction = {
   ADMIN_SEED: 'ADMIN_SEED',
   /** CLI `reset-admin-password` đặt mật khẩu tạm cho Admin (Story 1.2). */
   ADMIN_PASSWORD_RESET: 'ADMIN_PASSWORD_RESET',
+  /** Người dùng web admin tự đổi mật khẩu (Story 1.6). */
+  PASSWORD_CHANGE: 'PASSWORD_CHANGE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -15,6 +17,7 @@ export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object.freeze({
   ADMIN_SEED: 'Tạo Admin đầu tiên',
   ADMIN_PASSWORD_RESET: 'Đặt lại mật khẩu Admin',
+  PASSWORD_CHANGE: 'Tự đổi mật khẩu',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */

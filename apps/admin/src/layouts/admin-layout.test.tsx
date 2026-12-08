@@ -149,6 +149,25 @@ describe('AdminLayout', () => {
     expect(menuItem('Đơn hàng')).toHaveClass('ant-menu-item-selected');
   });
 
+  it('puts "Đổi mật khẩu" before "Đăng xuất" in the user menu and opens /change-password', async () => {
+    const api = mockApi(() => ({ status: 404, data: {} }));
+    renderApp('/customers', { me: STAFF_ME });
+
+    fireEvent.click(screen.getByRole('button', { name: `${STAFF_ME.fullName} ▾` }));
+    const item = await screen.findByText('Đổi mật khẩu');
+    const labels = [...document.querySelectorAll('.ant-dropdown-menu-item')].map(
+      (element) => element.textContent,
+    );
+    expect(labels).toEqual(['Đổi mật khẩu', 'Đăng xuất']);
+    fireEvent.click(item);
+
+    expect(await screen.findByRole('heading', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quay lại' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Khách hàng' })).not.toBeInTheDocument();
+    expect(screen.queryByText('License Admin')).not.toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+
   it.each([
     ['204', { status: 204 }],
     ['an error', apiError(500, ErrorCode.INTERNAL_ERROR)],

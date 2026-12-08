@@ -18,6 +18,8 @@ export interface AuthState {
   signedOut: boolean;
   setAccessToken(token: string): void;
   setSession(token: string, me: AdminMe): void;
+  /** Cập nhật người dùng của phiên đang có (đổi mật khẩu xong, bị buộc đổi mật khẩu). */
+  setMe(me: AdminMe): void;
   clear(reason?: ErrorCode): void;
   signOut(): void;
   clearEndReason(): void;
@@ -32,6 +34,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
   setAccessToken: (accessToken) => set({ accessToken }),
   setSession: (accessToken, me) =>
     set({ status: 'authenticated', accessToken, me, endReason: null, signedOut: false }),
+  setMe: (me) => set({ me }),
   clear: (reason) =>
     set({
       status: 'anonymous',

@@ -14,4 +14,6 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   INVALID_CREDENTIALS: 'Sai tên đăng nhập hoặc mật khẩu.',
   ACCOUNT_TEMP_LOCKED: 'Tài khoản tạm khóa 15 phút do nhập sai nhiều lần.',
   ACCOUNT_DISABLED: 'Tài khoản đã bị khóa. Liên hệ Admin.',
+  MUST_CHANGE_PASSWORD: 'Bạn cần đổi mật khẩu trước khi tiếp tục.',
+  INVALID_CURRENT_PASSWORD: 'Mật khẩu hiện tại không đúng.',
 });

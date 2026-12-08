@@ -50,4 +50,9 @@ describe('ERROR_MESSAGES', () => {
     );
     expect(ERROR_MESSAGES.ACCOUNT_DISABLED).toBe('Tài khoản đã bị khóa. Liên hệ Admin.');
   });
+
+  it('has the change-password messages', () => {
+    expect(ERROR_MESSAGES.MUST_CHANGE_PASSWORD).toBe('Bạn cần đổi mật khẩu trước khi tiếp tục.');
+    expect(ERROR_MESSAGES.INVALID_CURRENT_PASSWORD).toBe('Mật khẩu hiện tại không đúng.');
+  });
 });

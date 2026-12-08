@@ -1,4 +1,9 @@
-import type { AdminLoginInput, AdminMe, AdminTokenResponse } from '@license-system/shared';
+import type {
+  AdminChangePasswordInput,
+  AdminLoginInput,
+  AdminMe,
+  AdminTokenResponse,
+} from '@license-system/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../auth/auth-store';
 import { http, refreshAccessToken, sessionEndReason, signOutSession } from './http';
@@ -15,6 +20,12 @@ export async function logout(): Promise<void> {
 /** `GET /auth/me` với access token đang có trong store. */
 export async function fetchMe(): Promise<AdminMe> {
   const { data } = await http.get<AdminMe>('/auth/me');
+  return data;
+}
+
+/** Tự đổi mật khẩu. Server trả `AdminMe` mới (`mustChangePassword: false`). */
+export async function changePassword(input: AdminChangePasswordInput): Promise<AdminMe> {
+  const { data } = await http.post<AdminMe>('/auth/change-password', input);
   return data;
 }
 
@@ -63,6 +74,17 @@ export function useLogout() {
   return useMutation({
     mutationFn: logout,
     onSettled: signOutSession,
+  });
+}
+
+/**
+ * Đổi mật khẩu. Thành công thì cập nhật người dùng trong store bằng `AdminMe` server trả về (tắt
+ * cờ buộc đổi), phiên hiện tại giữ nguyên.
+ */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: changePassword,
+    onSuccess: (me) => useAuthStore.getState().setMe(me),
   });
 }
 

@@ -186,6 +186,26 @@ describe('http', () => {
     expect(useAuthStore.getState().status).toBe('authenticated');
   });
 
+  it('flags the user as having to change the password on 403 MUST_CHANGE_PASSWORD, keeping the session', async () => {
+    startSession();
+    queryClient.setQueryData(['cached'], 1);
+    const api = mockApi(() => apiError(403, ErrorCode.MUST_CHANGE_PASSWORD));
+
+    await expect(http.get('/customers')).rejects.toMatchObject({
+      response: { status: 403, data: { error: { code: ErrorCode.MUST_CHANGE_PASSWORD } } },
+    });
+
+    expect(api.calls).toHaveLength(1);
+    expect(api.callsTo('/auth/refresh')).toHaveLength(0);
+    expect(useAuthStore.getState()).toMatchObject({
+      status: 'authenticated',
+      accessToken: OLD,
+      me: { ...ADMIN_ME, mustChangePassword: true },
+      endReason: null,
+    });
+    expect(queryClient.getQueryData(['cached'])).toBe(1);
+  });
+
   it('does not end the session for 403 ACCOUNT_DISABLED from /auth/login', async () => {
     mockApi(() => apiError(403, ErrorCode.ACCOUNT_DISABLED));
 

@@ -1,4 +1,4 @@
-import { ErrorCode } from '@license-system/shared';
+import { ErrorCode, type AdminMe } from '@license-system/shared';
 import { act, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { http } from '../api/http';
@@ -15,6 +15,7 @@ import {
 import { useAuthStore } from './auth-store';
 
 const TOKEN = 'restored-token';
+const FORCED_ADMIN: AdminMe = { ...ADMIN_ME, mustChangePassword: true };
 
 describe('RequireAuth', () => {
   it('restores the session on reload: spinner, then refresh and me, then the page', async () => {
@@ -112,6 +113,58 @@ describe('RequireAuth', () => {
     expect(screen.queryByRole('heading', { name: 'Khách hàng' })).not.toBeInTheDocument();
     expect(api.callsTo('/auth/refresh')).toHaveLength(1);
     expect(queryClient.getQueryData(['customers'])).toBeUndefined();
+  });
+
+  it.each(['/', '/customers', '/audit', '/abc'])(
+    'keeps a user who must change the password on the change-password page when opening %s',
+    async (path) => {
+      const api = mockApi(() => ({ status: 200, data: {} }));
+
+      renderApp(path, { me: FORCED_ADMIN });
+
+      expect(await screen.findByRole('heading', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
+      for (const title of ['Dashboard', 'Khách hàng', 'Nhật ký']) {
+        expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
+      }
+      expect(screen.queryByText('Không tìm thấy trang.')).not.toBeInTheDocument();
+      expect(screen.queryByText('License Admin')).not.toBeInTheDocument();
+      expect(api.calls).toHaveLength(0);
+    },
+  );
+
+  it('sends a restored session that must change the password to the change-password page', async () => {
+    mockApi((config) =>
+      config.url === '/auth/refresh'
+        ? { status: 200, data: { accessToken: TOKEN, expiresIn: 900 } }
+        : { status: 200, data: FORCED_ADMIN },
+    );
+
+    renderApp('/orders');
+
+    expect(await screen.findByRole('heading', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Đơn hàng' })).not.toBeInTheDocument();
+    expect(useAuthStore.getState()).toMatchObject({ status: 'authenticated', me: FORCED_ADMIN });
+  });
+
+  it('moves a user to the change-password page when a request gets 403 MUST_CHANGE_PASSWORD', async () => {
+    const api = mockApi(() => apiError(403, ErrorCode.MUST_CHANGE_PASSWORD));
+    renderApp('/customers', { me: STAFF_ME });
+    expect(screen.getByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+
+    await act(async () => {
+      await http.get('/customers').catch(() => undefined);
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Khách hàng' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Bạn đang dùng mật khẩu tạm. Đổi mật khẩu để tiếp tục.'),
+    ).toBeInTheDocument();
+    expect(api.callsTo('/auth/refresh')).toHaveLength(0);
+    expect(useAuthStore.getState()).toMatchObject({
+      status: 'authenticated',
+      me: { ...STAFF_ME, mustChangePassword: true },
+    });
   });
 
   it('does not restore again once the session is known', () => {

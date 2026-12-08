@@ -13,6 +13,7 @@ import {
 import type { AdminMe, AdminTokenResponse } from '@license-system/shared';
 import type { Request, Response } from 'express';
 import { toAdminMe } from '../../common/auth/admin-request';
+import { AllowMustChangePassword } from '../../common/auth/allow-must-change-password.decorator';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
@@ -21,6 +22,7 @@ import { clientIp } from '../../common/http/client-ip';
 import { ENV } from '../../config/config.module';
 import type { Env } from '../../config/env';
 import { type AdminSession, AdminAuthService } from './admin-auth.service';
+import { AdminChangePasswordDto } from './dto/admin-change-password.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie';
 import type { RequestMeta } from './refresh-tokens.service';
@@ -98,9 +100,27 @@ export class AdminAuthController {
     }
   }
 
+  /** Dùng được cả khi đang bị buộc đổi mật khẩu: giao diện cần `mustChangePassword` để chuyển trang. */
   @Get('me')
   @UseGuards(JwtAdminGuard, RolesGuard)
+  @AllowMustChangePassword()
   me(@CurrentUser() user: AdminMe): AdminMe {
     return toAdminMe(user);
+  }
+
+  /**
+   * Tự đổi mật khẩu (FR-03), dùng được khi đang bị buộc đổi (FR-11). Giữ phiên của cookie
+   * `refresh_token` trong request, thu hồi refresh token của các phiên khác. Trả `AdminMe` mới.
+   */
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAdminGuard, RolesGuard)
+  @AllowMustChangePassword()
+  changePassword(
+    @CurrentUser() user: AdminMe,
+    @Body() body: AdminChangePasswordDto,
+    @Req() req: Request,
+  ): Promise<AdminMe> {
+    return this.auth.changePassword(user.id, body, readRefreshCookie(req));
   }
 }

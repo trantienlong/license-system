@@ -5,6 +5,7 @@ export const LOGIN_URL = '/api/admin/auth/login';
 export const REFRESH_URL = '/api/admin/auth/refresh';
 export const LOGOUT_URL = '/api/admin/auth/logout';
 export const ME_URL = '/api/admin/auth/me';
+export const CHANGE_PASSWORD_URL = '/api/admin/auth/change-password';
 
 function setCookieHeaders(res: Response): string[] {
   const raw = res.headers['set-cookie'] as string[] | string | undefined;

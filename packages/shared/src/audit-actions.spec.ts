@@ -20,6 +20,11 @@ describe('AuditAction', () => {
       ADMIN_PASSWORD_RESET: 'ADMIN_PASSWORD_RESET',
     });
   });
+
+  it('has the self-service password change of Story 1.6', () => {
+    expect(AuditAction.PASSWORD_CHANGE).toBe('PASSWORD_CHANGE');
+    expect(AUDIT_ACTION_LABELS.PASSWORD_CHANGE).toBe('Tự đổi mật khẩu');
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {

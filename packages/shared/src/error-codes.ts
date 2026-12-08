@@ -17,6 +17,9 @@ export const ErrorCode = {
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   ACCOUNT_TEMP_LOCKED: 'ACCOUNT_TEMP_LOCKED',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
+  // Đổi mật khẩu web admin (Story 1.6)
+  MUST_CHANGE_PASSWORD: 'MUST_CHANGE_PASSWORD',
+  INVALID_CURRENT_PASSWORD: 'INVALID_CURRENT_PASSWORD',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

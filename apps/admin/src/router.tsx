@@ -1,11 +1,12 @@
 import { AdminRole } from '@license-system/shared';
 import type { ComponentType } from 'react';
 import { Route, Routes } from 'react-router';
-import { RequireAuth } from './auth/require-auth';
+import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/require-auth';
 import { RequireRole } from './auth/require-role';
 import { AdminLayout } from './layouts/admin-layout';
 import { PAGES, type AppPage } from './navigation';
 import { AuditPage } from './pages/audit/audit-page';
+import { ChangePasswordPage } from './pages/change-password/change-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
@@ -28,12 +29,16 @@ function pageRoute(page: AppPage) {
   );
 }
 
-/** Mọi route của web admin. Trang lấy từ `PAGES`; trang `adminOnly` nằm trong `RequireRole`. */
+/**
+ * Mọi route của web admin. Trang lấy từ `PAGES`; trang `adminOnly` nằm trong `RequireRole`.
+ * `/change-password` cần đăng nhập nhưng nằm ngoài khung (không có sidebar), như trang đăng nhập.
+ */
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
+        <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
         <Route element={<AdminLayout />}>
           {PAGES.filter((page) => !page.adminOnly).map(pageRoute)}
           <Route element={<RequireRole roles={ADMIN_ONLY} />}>

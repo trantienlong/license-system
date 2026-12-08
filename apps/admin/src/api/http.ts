@@ -70,6 +70,17 @@ export function signOutSession(): void {
   queryClient.clear();
 }
 
+/**
+ * Server báo phải đổi mật khẩu (403 `MUST_CHANGE_PASSWORD`, ví dụ vừa bị reset mật khẩu): bật cờ
+ * của người dùng trong store, `RequireAuth` đưa sang `/change-password`.
+ */
+function markMustChangePassword(): void {
+  const { me, setMe } = useAuthStore.getState();
+  if (me && !me.mustChangePassword) {
+    setMe({ ...me, mustChangePassword: true });
+  }
+}
+
 let refreshing: Promise<string> | null = null;
 
 /**
@@ -113,6 +124,11 @@ http.interceptors.response.use(undefined, async (error: unknown) => {
     apiErrorCode(error) === ErrorCode.ACCOUNT_DISABLED
   ) {
     endSession(ErrorCode.ACCOUNT_DISABLED);
+    throw error;
+  }
+
+  if (response.status === 403 && apiErrorCode(error) === ErrorCode.MUST_CHANGE_PASSWORD) {
+    markMustChangePassword();
     throw error;
   }
 
