@@ -169,6 +169,15 @@ deferred:
   - `[low]` `[patch]` Trang Nhật ký chưa theo `ux-design.md` §5 — đã xác minh: §5 yêu cầu Skeleton cho bảng và bảng rỗng có "minh họa nhẹ + câu dẫn". Đã sửa: Skeleton thay bảng ở lần tải đầu (các lần sau giữ dòng cũ và spinner của bảng); bảng rỗng dùng `Empty.PRESENTED_IMAGE_SIMPLE` kèm câu "Không có nhật ký nào khớp bộ lọc." (không có nút vì trang chỉ đọc); có test. Phần "lỗi dùng `message.error`" không sửa: plan chủ động chọn `Alert` (trang đăng nhập cũng vậy); lỗi tải trang hiếm gặp; đổi sang toast phải thêm effect và làm bảng rỗng hiện như "không có dữ liệu".
   - `[low]` `[reject]` `flattenJson` trùng đường dẫn khi tên khóa chứa dấu chấm — đúng về lý thuyết, nhưng before / after của nhật ký là trường model Prisma và nhóm cấu hình có khóa camelCase, không có dấu chấm. Không sửa: sửa phải thêm cơ chế escape đường dẫn.
 
+### 2026-12-08 — Review pass
+- Lượt review tiếp theo (plan đã `built`). Diff được review là `360e064..4105d4b`, tức commit của story 1.8. Không lấy tới HEAD vì HEAD có thêm commit của story 1.6 (`1c16ed3`), story đó có plan riêng. Từ `4105d4b` tới HEAD, trong các file của story này chỉ `packages/shared/src/audit-actions.ts` đổi (story 1.6 thêm `PASSWORD_CHANGE`).
+- verdicts: 4 findings — high 0, medium 0, low 3, false 1, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Khi `GET /audit-logs` lỗi (lần tải đầu, hoặc khi đổi lọc / trang), bảng vẫn hiện "Không có nhật ký nào khớp bộ lọc." ngay dưới Alert lỗi — đã xác minh: TanStack Query v5 ở trạng thái `error` có `isPending` false và `data` undefined (`placeholderData` chỉ dùng khi còn `pending`), nên `audit-page.tsx:184-191` render `Table` rỗng kèm `emptyText`. Không sửa: lỗi tải hiếm gặp khi dùng bình thường, Alert ngay phía trên nêu đúng nguyên nhân, và muốn sửa phải thêm nhánh theo trạng thái lỗi. Lượt trước đã chấp nhận bảng rỗng khi lỗi (lúc bàn về `message.error`).
+  - `[low]` `[reject]` Trường bị che mà đổi giá trị thì diff không hiện, dòng mở rộng báo "Không có thay đổi" — đã xác minh chuỗi `audit-record.ts:123` → `json-diff.ts:67` → `audit-diff.tsx:49`. Với mã hiện tại thì chưa xảy ra: ba lời gọi ghi nhật ký (`ADMIN_SEED`, `ADMIN_PASSWORD_RESET`, `PASSWORD_CHANGE`) không ghi khóa nhạy cảm nào. Sẽ xảy ra khi Story 1.9 (đang làm) ghi `SETTINGS_UPDATE` cả nhóm smtp (plan 1.9, dòng "Audit" của I/O Matrix) và một lần lưu chỉ đổi `pass`. Khi đó dòng nhật ký vẫn có hành động, người thực hiện, thời gian và nhóm; chỉ mất chi tiết "mật khẩu đã đổi". Không sửa: đổi riêng mật khẩu SMTP hiếm gặp, và muốn sửa phải thêm cơ chế đánh dấu mà plan chưa chốt (giá trị che khác nhau khi có đổi, hoặc nhánh riêng trong diff). Không ghi note cho ticket 1.9 được vì ticket đó đã có trạng thái (`in-progress`). Đã đưa vào rủi ro còn lại.
+  - `[low]` `[defer]` AGENTS.md quy tắc 7 và TCCN 2 (epics.md) lệch với mã: CLI không gọi `AuditService.log`, đường dẫn file hằng số khác — carried: trùng dòng defer của lượt 2026-12-07. `seed-admin.ts` và `reset-admin-password.ts` vẫn dùng `buildAuditLogData` + `prisma.auditLog.create`. Không defer lại.
+  - `[false]` `[reject]` Thiếu dòng ma trận phạm vi (AGENTS.md quy tắc 1) cho `GET /audit-logs` và `GET /audit-logs/actors` — bác bỏ: mẫu ma trận do Story 2.2 tạo (`epics.md:154`: các story sau đó thêm endpoint thì thêm dòng), lúc này chưa có ma trận để thêm. E2e đã phủ 401 và 403 cho STAFF ở cả hai endpoint (`audit-logs.e2e-spec.ts:321-328`). Story 7.2 TCCN 2 yêu cầu ma trận phạm vi hoàn chỉnh cho mọi endpoint, nên hai endpoint này không bị bỏ sót.
+
 ## Design Notes
 
 **Vì sao middleware Nest, không dùng `app.use` hay interceptor.** `app.use` trong `configureApp` chạy trước body-parser. Callback `end` của body-parser chạy ngoài ngữ cảnh ALS, nên ngữ cảnh mất ở mọi request có body. Interceptor trả Observable, ALS khó đi theo. Middleware đăng ký qua `MiddlewareConsumer` chạy sau body-parser và trước guard. Store giữ tham chiếu `req`, nên lúc gọi `log` thì `req.user` (guard gắn sau) đã có. Route `forRoutes` viết theo cú pháp path-to-regexp v8 của Nest 11, không để lại cảnh báo deprecation. Case e2e "POST có body JSON" chính là phép thử cho chỗ này.
@@ -258,3 +267,17 @@ Status: built
 - Lỗi tải trang hiện bằng `Alert` (theo plan), còn UX §5 ghi `message.error`. Cần quyết chung cho các trang danh sách sau.
 - AGENTS.md quy tắc 7 chưa cập nhật (deferred).
 - Ticket đã ghi note: 1.6, 1.9, 1.10 (cách ghi audit và thêm hằng số). Story 2.1 nên gom helper ngày VN trong `audit-logs.service.ts` vào `vnTime.ts`; ticket Epic 2 chưa có trong cây nên chưa ghi note được.
+
+**Lượt review tiếp theo (2026-12-08, quick, 4 phát hiện):**
+- Diff được review: `360e064..4105d4b` (commit của story 1.8).
+- Patch 0. Không thêm mục deferred nào; 1 mục carried (AGENTS.md quy tắc 7, đã có trong `deferred`).
+- Rejected 3:
+  - Lỗi tải trang làm bảng hiện "Không có nhật ký nào khớp bộ lọc." dưới Alert (low): lỗi hiếm gặp, Alert đã nêu đúng lỗi, muốn sửa phải thêm nhánh.
+  - Trường bị che đổi giá trị thì diff báo "Không có thay đổi" (low): chưa lời gọi nào ghi khóa nhạy cảm; trường hợp đổi riêng mật khẩu SMTP (Story 1.9) hiếm gặp, và muốn sửa phải thêm cơ chế đánh dấu.
+  - Thiếu dòng ma trận phạm vi (false): ma trận có từ Story 2.2; 401 / 403 đã có e2e; Story 7.2 phủ mọi endpoint.
+- Follow-up review recommended: `false`. Đây là lượt tiếp theo và không có patch nào mức high. Số patch theo mức: high 0, medium 0, low 0.
+- Kiểm thử: lượt này không đổi mã nên không chạy lại các lệnh trong Verification. Kết quả ở trên vẫn là kết quả mới nhất cho mã của story 1.8. Lúc review, cây làm việc có plan chưa commit của story 1.9 và 1.7 do phiên khác đang làm, nên không chạy e2e để tránh dùng chung DB `postgres-test` cùng lúc.
+- Rủi ro còn lại thêm:
+  - Story 1.9 (đang làm) ghi `SETTINGS_UPDATE` cả nhóm smtp, `pass` bị che. Nếu một lần lưu chỉ đổi mật khẩu SMTP, dòng mở rộng báo "Không có thay đổi". Cần quyết một trong hai cách: ghi thêm cờ không nhạy cảm (ví dụ `passChanged`) ở 1.9, hoặc đổi cách che trong `audit-record.ts`. Không ghi note cho ticket 1.9 được vì ticket đó đã có trạng thái.
+  - Lỗi cùng kiểu với mật khẩu tài khoản: before / after chỉ có `mustChangePassword`, nên dòng mở rộng cũng báo "Không có thay đổi" trong hai trường hợp: `PASSWORD_CHANGE` khi người dùng tự đổi mà không bị buộc (`false` → `false`), và `ADMIN_PASSWORD_RESET` khi Admin vốn đang bị buộc đổi (`true` → `true`). Tên hành động vẫn cho biết mật khẩu đã đổi.
+  - Khi review, trên cây làm việc có file của phiên khác (plan story 1.9 và 1.7, chưa commit). Lượt này chỉ commit plan của story 1.8.
