@@ -14,6 +14,7 @@ import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { HealthModule } from './modules/health/health.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { VietqrModule } from './modules/vietqr/vietqr.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -31,6 +32,7 @@ import { PrismaModule } from './prisma/prisma.module';
     SettingsModule,
     AdminAuthModule,
     AuditLogsModule,
+    VietqrModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

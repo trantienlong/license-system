@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AdminRole, CustomerStatus } from './index';
+import { AdminRole, CustomerStatus, SessionPolicy } from './index';
 
 describe('AdminRole', () => {
   it('has exactly ADMIN and STAFF, with values equal to keys', () => {
@@ -28,5 +28,16 @@ describe('CustomerStatus', () => {
   it('is usable as a type', () => {
     const status: CustomerStatus = CustomerStatus.EXPIRING_SOON;
     expect(Object.values(CustomerStatus)).toContain(status);
+  });
+});
+
+describe('SessionPolicy', () => {
+  it('has exactly KICK_OLD and REJECT_NEW, with values equal to keys', () => {
+    expect(SessionPolicy).toEqual({ KICK_OLD: 'KICK_OLD', REJECT_NEW: 'REJECT_NEW' });
+  });
+
+  it('is usable as a type', () => {
+    const policy: SessionPolicy = SessionPolicy.REJECT_NEW;
+    expect(Object.values(SessionPolicy)).toContain(policy);
   });
 });

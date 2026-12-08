@@ -10,6 +10,8 @@ export const AuditAction = {
   ADMIN_PASSWORD_RESET: 'ADMIN_PASSWORD_RESET',
   /** Người dùng web admin tự đổi mật khẩu (Story 1.6). */
   PASSWORD_CHANGE: 'PASSWORD_CHANGE',
+  /** Admin sửa một nhóm cấu hình hoặc tải logo công ty (Story 1.9). `entityId` là tên nhóm. */
+  SETTINGS_UPDATE: 'SETTINGS_UPDATE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -18,15 +20,18 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ADMIN_SEED: 'Tạo Admin đầu tiên',
   ADMIN_PASSWORD_RESET: 'Đặt lại mật khẩu Admin',
   PASSWORD_CHANGE: 'Tự đổi mật khẩu',
+  SETTINGS_UPDATE: 'Sửa cấu hình',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
 export const AuditEntityType = {
   ADMIN_USER: 'AdminUser',
+  SETTING: 'Setting',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
 /** Nhãn tiếng Việt của từng loại đối tượng, hiển thị trên trang Nhật ký. */
 export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>> = Object.freeze({
   AdminUser: 'Tài khoản admin',
+  Setting: 'Cấu hình',
 });

@@ -1,25 +1,23 @@
-import { Test, type TestingModule } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SETTING_DEFAULTS, SETTING_GROUPS } from '../src/modules/settings/defaults';
-import { SettingsModule } from '../src/modules/settings/settings.module';
 import { SettingsService } from '../src/modules/settings/settings.service';
-import { PrismaModule } from '../src/prisma/prisma.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { createTestApp } from './support/create-test-app';
 
 describe('SettingsService.get (e2e)', () => {
-  let moduleRef: TestingModule;
+  let app: NestExpressApplication;
   let settings: SettingsService;
   let prisma: PrismaService;
 
   beforeAll(async () => {
-    moduleRef = await Test.createTestingModule({
-      imports: [PrismaModule, SettingsModule],
-    }).compile();
-    settings = moduleRef.get(SettingsService);
-    prisma = moduleRef.get(PrismaService);
+    // App đầy đủ: SettingsService cần ENV, AuditService và FileStorage của các module khác.
+    app = await createTestApp();
+    settings = app.get(SettingsService);
+    prisma = app.get(PrismaService);
   });
 
   afterAll(async () => {
-    await moduleRef.close();
+    await app.close();
   });
 
   beforeEach(async () => {

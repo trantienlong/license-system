@@ -25,6 +25,11 @@ describe('AuditAction', () => {
     expect(AuditAction.PASSWORD_CHANGE).toBe('PASSWORD_CHANGE');
     expect(AUDIT_ACTION_LABELS.PASSWORD_CHANGE).toBe('Tự đổi mật khẩu');
   });
+
+  it('has the settings update of Story 1.9', () => {
+    expect(AuditAction.SETTINGS_UPDATE).toBe('SETTINGS_UPDATE');
+    expect(AUDIT_ACTION_LABELS.SETTINGS_UPDATE).toBe('Sửa cấu hình');
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {
@@ -42,7 +47,8 @@ describe('AUDIT_ACTION_LABELS', () => {
 
 describe('AuditEntityType', () => {
   it('uses Prisma model names', () => {
-    expect(AuditEntityType).toEqual({ ADMIN_USER: 'AdminUser' });
+    expect(AuditEntityType).toEqual({ ADMIN_USER: 'AdminUser', SETTING: 'Setting' });
+    expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
   });
 });
 

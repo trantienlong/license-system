@@ -1,0 +1,133 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Put,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  type AdminMe,
+  AdminRole,
+  type BankSettings,
+  type CompanySettings,
+  ErrorCode,
+  LOGO_MAX_BYTES,
+  LOGO_REQUIRED_MESSAGE,
+  type LicenseSettings,
+  type PublicSettings,
+  type SmtpSettings,
+} from '@license-system/shared';
+import type { Response } from 'express';
+import { CurrentUser } from '../../common/auth/current-user.decorator';
+import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
+import { Roles } from '../../common/auth/roles.decorator';
+import { RolesGuard } from '../../common/auth/roles.guard';
+import { AppException } from '../../common/errors/app.exception';
+import {
+  BankSettingsDto,
+  CompanySettingsDto,
+  LicenseSettingsDto,
+  SmtpSettingsDto,
+} from './dto/settings.dto';
+import { SettingsService } from './settings.service';
+
+/** Phần của file multer (bộ nhớ) mà route logo dùng. Khai báo tại chỗ, không cần `@types/multer`. */
+interface UploadedLogoFile {
+  buffer: Buffer;
+  size: number;
+}
+
+/**
+ * Cấu hình hệ thống (`/api/admin/settings`, ADMIN; riêng `GET public` cho mọi người đã đăng nhập).
+ * Route tĩnh theo từng nhóm: nhóm khác (`app`, nhóm lạ) không có route nên trả 404.
+ */
+@Controller('admin/settings')
+@UseGuards(JwtAdminGuard, RolesGuard)
+@Roles(AdminRole.ADMIN)
+export class SettingsController {
+  constructor(private readonly settings: SettingsService) {}
+
+  @Get('public')
+  @Roles(AdminRole.ADMIN, AdminRole.STAFF)
+  getPublic(): Promise<PublicSettings> {
+    return this.settings.getPublic();
+  }
+
+  @Get('company')
+  getCompany(): Promise<CompanySettings> {
+    return this.settings.view('company');
+  }
+
+  @Put('company')
+  updateCompany(
+    @Body() body: CompanySettingsDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CompanySettings> {
+    return this.settings.updateCompany(body, me.id);
+  }
+
+  /** Multipart, field `file`: PNG / JPEG tối đa `LOGO_MAX_BYTES` (lớn hơn thì 413). */
+  @Post('company/logo')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: LOGO_MAX_BYTES, files: 1 } }))
+  uploadCompanyLogo(
+    @UploadedFile() file: UploadedLogoFile | undefined,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CompanySettings> {
+    if (!file) {
+      throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
+        fields: [{ field: 'file', message: LOGO_REQUIRED_MESSAGE }],
+      });
+    }
+    return this.settings.setCompanyLogo(file.buffer, me.id);
+  }
+
+  /** Ảnh logo đang dùng (để trang Cấu hình xem trước). Chưa có logo thì 404. */
+  @Get('company/logo')
+  async getCompanyLogo(@Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const logo = await this.settings.readCompanyLogo();
+    res.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(logo.data, { type: logo.contentType, length: logo.data.length });
+  }
+
+  @Get('bank')
+  getBank(): Promise<BankSettings> {
+    return this.settings.view('bank');
+  }
+
+  @Put('bank')
+  updateBank(@Body() body: BankSettingsDto, @CurrentUser() me: AdminMe): Promise<BankSettings> {
+    return this.settings.updateBank(body, me.id);
+  }
+
+  @Get('license')
+  getLicense(): Promise<LicenseSettings> {
+    return this.settings.view('license');
+  }
+
+  @Put('license')
+  updateLicense(
+    @Body() body: LicenseSettingsDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<LicenseSettings> {
+    return this.settings.updateLicense(body, me.id);
+  }
+
+  @Get('smtp')
+  getSmtp(): Promise<SmtpSettings> {
+    return this.settings.view('smtp');
+  }
+
+  @Put('smtp')
+  updateSmtp(@Body() body: SmtpSettingsDto, @CurrentUser() me: AdminMe): Promise<SmtpSettings> {
+    return this.settings.updateSmtp(body, me.id);
+  }
+}

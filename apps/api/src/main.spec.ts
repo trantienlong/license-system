@@ -8,6 +8,8 @@ const VALID_ENV = {
   DATABASE_URL: 'postgresql://license:license@localhost:5432/license',
   ADMIN_ORIGIN: 'http://localhost:5173',
   JWT_ACCESS_SECRET: 'test-only-jwt-access-secret-0123456789',
+  SETTINGS_ENC_KEY: Buffer.alloc(32, 7).toString('base64'),
+  UPLOAD_DIR: '/tmp/license-uploads',
   PORT: '4123',
 };
 
@@ -61,6 +63,32 @@ describe('api main', () => {
     expect(stderr).toContain('- DATABASE_URL: thiếu');
     expect(stderr).toContain('- ADMIN_ORIGIN:');
     expect(stderr).not.toMatch(/\bat \S+ \(/); // không có stack trace
+    expect(createApp).not.toHaveBeenCalled();
+  });
+
+  it.each(['SETTINGS_ENC_KEY', 'UPLOAD_DIR'])(
+    'exits 1 naming %s when it is missing',
+    async (variable) => {
+      const createApp = jest.fn();
+      const error = jest.fn();
+
+      await expect(main({ ...VALID_ENV, [variable]: '' }, { error }, createApp)).resolves.toBe(1);
+
+      expect(String(error.mock.calls[0][0])).toContain(`- ${variable}: thiếu`);
+      expect(createApp).not.toHaveBeenCalled();
+    },
+  );
+
+  it('exits 1 when SETTINGS_ENC_KEY is not a 32-byte base64 key', async () => {
+    const createApp = jest.fn();
+    const error = jest.fn();
+
+    const code = await main({ ...VALID_ENV, SETTINGS_ENC_KEY: 'short' }, { error }, createApp);
+
+    expect(code).toBe(1);
+    expect(String(error.mock.calls[0][0])).toContain(
+      '- SETTINGS_ENC_KEY: phải là khóa 32 byte mã hóa base64 (44 ký tự)',
+    );
     expect(createApp).not.toHaveBeenCalled();
   });
 

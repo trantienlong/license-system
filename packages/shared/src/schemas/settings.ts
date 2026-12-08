@@ -1,0 +1,169 @@
+import { z } from 'zod';
+import { SessionPolicy } from '../enums';
+
+/**
+ * Cấu hình hệ thống (Story 1.9, FR-130 đến FR-133). Mỗi nhóm có một schema cho body của
+ * `PUT /api/admin/settings/{nhóm}`, dùng chung cho form trang Cấu hình. PUT thay cả nhóm: mọi khóa
+ * đều bắt buộc, khóa lạ bị bỏ. Thông điệp lỗi viết sẵn ở đây để API và form báo giống nhau.
+ */
+
+/** Nhóm cấu hình sửa được qua `/settings/{nhóm}`. Nhóm `app` thuộc Story 3.4. */
+export const EDITABLE_SETTING_GROUPS = ['company', 'bank', 'license', 'smtp'] as const;
+export type EditableSettingGroup = (typeof EDITABLE_SETTING_GROUPS)[number];
+
+/** Giá trị API trả thay cho mật khẩu SMTP đã lưu. PUT gửi lại đúng chuỗi này thì giữ mật khẩu cũ. */
+export const SMTP_PASSWORD_MASK = '••••';
+
+/** Dung lượng tối đa của file logo: 1 MB. */
+export const LOGO_MAX_BYTES = 1_048_576;
+
+/** Loại ảnh logo nhận được. Server kiểm tra bằng magic bytes, không tin `Content-Type`. */
+export const LOGO_CONTENT_TYPES = ['image/png', 'image/jpeg'] as const;
+export type LogoContentType = (typeof LOGO_CONTENT_TYPES)[number];
+
+/** `warnDays` mặc định (FR-132), cũng là giá trị web admin dùng khi chưa tải được cấu hình. */
+export const DEFAULT_WARN_DAYS = 2;
+
+export const LOGO_REQUIRED_MESSAGE = 'Chọn file ảnh logo.';
+export const LOGO_TYPE_MESSAGE = 'Logo phải là ảnh PNG hoặc JPEG.';
+export const LOGO_TOO_LARGE_MESSAGE = 'Logo tối đa 1 MB.';
+export const UNKNOWN_BANK_MESSAGE = 'Ngân hàng không có trong danh sách.';
+
+/** Chuỗi được trim, dài tối đa `max` ký tự (`min` mặc định 0: được để trống). */
+function trimmedText(label: string, max: number, min = 0) {
+  const schema = z.string({ error: `${label} phải là chuỗi ký tự.` }).trim();
+  return (min > 0 ? schema.min(min, { error: `Nhập ${label.toLowerCase()}.` }) : schema).max(max, {
+    error: `${label} tối đa ${max} ký tự.`,
+  });
+}
+
+/** Số nguyên trong `[min, max]`. Một thông điệp cho mọi lỗi (thiếu, không phải số, lẻ, ngoài khoảng). */
+function intInRange(label: string, min: number, max: number) {
+  const error = `${label} phải là số nguyên từ ${min} đến ${max}.`;
+  return z.number({ error }).int({ error }).min(min, { error }).max(max, { error });
+}
+
+const PHONE_PATTERN = /^[0-9+().\s-]*$/;
+const BIN_PATTERN = /^\d{6}$/;
+const ACCOUNT_NO_PATTERN = /^[0-9A-Za-z]{1,19}$/;
+const TRANSFER_CODE_PREFIX_PATTERN = /^[A-Z0-9]{2,10}$/;
+const NO_WHITESPACE_PATTERN = /^\S*$/;
+const emailSchema = z.email();
+
+/** Body của `PUT /settings/company` (FR-130). `logoKey` chỉ đổi qua endpoint logo. */
+export const companySettingsSchema = z.object({
+  name: trimmedText('Tên công ty', 200, 1),
+  address: trimmedText('Địa chỉ', 500),
+  phone: trimmedText('Số điện thoại', 30).regex(PHONE_PATTERN, {
+    error: 'Số điện thoại chỉ gồm chữ số, khoảng trắng và các ký tự + ( ) . -',
+  }),
+  zalo: trimmedText('Zalo', 100),
+});
+export type CompanySettingsInput = z.input<typeof companySettingsSchema>;
+
+/** Body của `PUT /settings/bank` (FR-131). Tên ngân hàng server lấy từ danh sách theo `bin`. */
+export const bankSettingsSchema = z.object({
+  bin: z.string({ error: 'Chọn ngân hàng.' }).regex(BIN_PATTERN, { error: 'Chọn ngân hàng.' }),
+  accountNo: z.string({ error: 'Nhập số tài khoản.' }).regex(ACCOUNT_NO_PATTERN, {
+    error: 'Số tài khoản gồm 1 đến 19 chữ số hoặc chữ cái không dấu.',
+  }),
+  accountName: trimmedText('Tên chủ tài khoản', 100, 1),
+});
+export type BankSettingsInput = z.input<typeof bankSettingsSchema>;
+
+/** Body của `PUT /settings/license`: tám tham số license của FR-132. */
+export const licenseSettingsSchema = z.object({
+  warnDays: intInRange('Số ngày cảnh báo trước hạn', 0, 30),
+  trialDays: intInRange('Số ngày dùng thử', 1, 90),
+  offlineGraceHours: intInRange('Số giờ dùng offline', 0, 720),
+  // Tối đa 10 phút: "đang online" là có heartbeat trong 10 phút gần nhất (architecture mục 10).
+  heartbeatIntervalMinutes: intInRange('Chu kỳ heartbeat (phút)', 1, 10),
+  sessionPolicy: z.enum(SessionPolicy, { error: 'Chọn chính sách phiên đăng nhập.' }),
+  defaultMaxDevices: intInRange('Số máy tối đa mặc định', 1, 100),
+  requireReceiptImage: z.boolean({ error: 'Chọn bật hoặc tắt.' }),
+  transferCodePrefix: z
+    .string({ error: 'Nhập tiền tố mã chuyển khoản.' })
+    .trim()
+    .toUpperCase()
+    .regex(TRANSFER_CODE_PREFIX_PATTERN, {
+      error: 'Tiền tố mã chuyển khoản gồm 2 đến 10 chữ cái không dấu hoặc chữ số.',
+    }),
+});
+export type LicenseSettingsInput = z.input<typeof licenseSettingsSchema>;
+
+/**
+ * Body của `PUT /settings/smtp` (FR-133, không bắt buộc cấu hình). `pass`: gửi `SMTP_PASSWORD_MASK`
+ * thì giữ mật khẩu đã lưu, `''` thì xóa, chuỗi khác là mật khẩu mới. Mật khẩu không bị trim.
+ */
+export const smtpSettingsSchema = z.object({
+  host: trimmedText('Máy chủ SMTP', 255).regex(NO_WHITESPACE_PATTERN, {
+    error: 'Máy chủ SMTP không được chứa khoảng trắng.',
+  }),
+  port: intInRange('Cổng SMTP', 1, 65535),
+  user: z
+    .string({ error: 'Tên đăng nhập SMTP phải là chuỗi ký tự.' })
+    .max(255, { error: 'Tên đăng nhập SMTP tối đa 255 ký tự.' }),
+  pass: z
+    .string({ error: 'Mật khẩu SMTP phải là chuỗi ký tự.' })
+    .max(256, { error: 'Mật khẩu SMTP tối đa 256 ký tự.' }),
+  from: z
+    .string({ error: 'Email người gửi phải là chuỗi ký tự.' })
+    .trim()
+    .refine((value) => value === '' || emailSchema.safeParse(value).success, {
+      error: 'Email người gửi không hợp lệ.',
+    }),
+});
+export type SmtpSettingsInput = z.input<typeof smtpSettingsSchema>;
+
+/** Schema body PUT theo nhóm. */
+export const EDITABLE_SETTINGS_SCHEMAS = Object.freeze({
+  company: companySettingsSchema,
+  bank: bankSettingsSchema,
+  license: licenseSettingsSchema,
+  smtp: smtpSettingsSchema,
+});
+
+/** `GET /settings/company`. `logoKey` là khóa file logo trong FileStorage; null = chưa có logo. */
+export interface CompanySettings extends z.output<typeof companySettingsSchema> {
+  logoKey: string | null;
+}
+
+/** `GET /settings/bank`. `bankName` là tên viết tắt của ngân hàng theo `bin` (danh sách `GET /banks`). */
+export interface BankSettings extends z.output<typeof bankSettingsSchema> {
+  bankName: string;
+}
+
+/** `GET /settings/license`. */
+export type LicenseSettings = z.output<typeof licenseSettingsSchema>;
+
+/** `GET /settings/smtp`. `pass` là `SMTP_PASSWORD_MASK` khi đã có mật khẩu, `''` khi chưa có. */
+export type SmtpSettings = z.output<typeof smtpSettingsSchema>;
+
+/** Cấu hình đọc ra theo nhóm. */
+export interface EditableSettings {
+  company: CompanySettings;
+  bank: BankSettings;
+  license: LicenseSettings;
+  smtp: SmtpSettings;
+}
+
+/** Body PUT theo nhóm. */
+export interface EditableSettingsInput {
+  company: CompanySettingsInput;
+  bank: BankSettingsInput;
+  license: LicenseSettingsInput;
+  smtp: SmtpSettingsInput;
+}
+
+/** `GET /settings/public` (mọi người đã đăng nhập): thông tin công ty và `warnDays`, không thêm gì. */
+export interface PublicSettings {
+  company: Pick<CompanySettings, 'name' | 'address' | 'phone' | 'zalo' | 'logoKey'>;
+  license: Pick<LicenseSettings, 'warnDays'>;
+}
+
+/** Một ngân hàng của `GET /banks` (VietQR, mã BIN NAPAS). */
+export interface Bank {
+  bin: string;
+  shortName: string;
+  name: string;
+}

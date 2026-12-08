@@ -16,3 +16,10 @@ export const CustomerStatus = {
   DELETED: 'DELETED',
 } as const;
 export type CustomerStatus = (typeof CustomerStatus)[keyof typeof CustomerStatus];
+
+/**
+ * Chính sách một phiên cùng lúc của khách (FR-64, tham số `sessionPolicy` của FR-132).
+ * `KICK_OLD`: đăng nhập mới đá phiên cũ (mặc định). `REJECT_NEW`: từ chối đăng nhập mới.
+ */
+export const SessionPolicy = { KICK_OLD: 'KICK_OLD', REJECT_NEW: 'REJECT_NEW' } as const;
+export type SessionPolicy = (typeof SessionPolicy)[keyof typeof SessionPolicy];

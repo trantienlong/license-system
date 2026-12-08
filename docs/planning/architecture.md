@@ -120,9 +120,9 @@ license-system/
 │   │   │   │   ├── plans/
 │   │   │   │   ├── discounts/
 │   │   │   │   ├── orders/              # quote, create, confirm, cancel, void
-│   │   │   │   ├── vietqr/              # build payload + PNG, danh sách ngân hàng (BIN)
+│   │   │   │   ├── vietqr/              # build payload + PNG, danh sách ngân hàng (banks.json: BIN, tên)
 │   │   │   │   ├── receipts/            # PDF phiếu thu
-│   │   │   │   ├── files/               # FileStorage (local / S3)
+│   │   │   │   ├── files/               # FileStorage (local; S3 sau)
 │   │   │   │   ├── client-auth/         # login/logout/change-password của phần mềm
 │   │   │   │   ├── license/             # check, heartbeat, signer, device & session policy
 │   │   │   │   ├── notifications/       # cron, service, gateway (Socket.IO)
@@ -687,7 +687,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Phiên bản | CRUD `/app-versions` · `PUT /settings/app` | ADMIN |
 | Nhật ký | `GET /audit-logs` · `GET /audit-logs/actors` | ADMIN |
 | Thùng rác | `GET /trash?type=customer\|staff\|plan\|discount\|announcement` · `POST /trash/:type/:id/restore` · `DELETE /trash/:type/:id` | Khôi phục: ADMIN, STAFF (khách của mình) · Xóa vĩnh viễn: ADMIN |
-| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` | ADMIN (`GET /settings/public` cho mọi người đã đăng nhập: company, warnDays) |
+| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/company/logo` (ảnh logo đang dùng, để trang Cấu hình xem trước) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` | ADMIN. Riêng `GET /settings/public` cho mọi người đã đăng nhập, trả đúng `{ company: { name, address, phone, zalo, logoKey }, license: { warnDays } }` |
 
 **WebSocket** `/ws` (Socket.IO): đặt `path: '/ws'` ở cả gateway (`@WebSocketGateway({ path: '/ws' })`) lẫn `socket.io-client` (`io({ path: '/ws' })`), dùng namespace mặc định `/`, để proxy `/ws` ở Vite và Caddy bắt được. Client gửi access token trong `auth.token` khi kết nối. Server cho socket vào phòng `user:{id}`. Sự kiện: `notification:new` {notification}, `notification:count` {unread}. Khi access token hết hạn, client làm mới token rồi kết nối lại.
 
@@ -946,6 +946,8 @@ SEED_ADMIN_EMAIL=
 `SEED_ADMIN_EMAIL` tùy chọn: có thì ghi vào `email` của Admin đầu tiên.
 
 `JWT_ACCESS_SECRET` bắt buộc, ít nhất 32 ký tự. Giá trị trong `.env.example` chỉ dùng khi dev: khi `NODE_ENV=production`, api từ chối giá trị mẫu này và dừng. `JWT_ACCESS_TTL` là số nguyên dương kèm đơn vị `s`, `m`, `h`, `d` (mặc định `15m`). `REFRESH_TTL_DAYS` là số nguyên 1–365 (mặc định 7).
+
+`SETTINGS_ENC_KEY` bắt buộc: đúng 32 byte mã hóa base64 chuẩn (44 ký tự, khớp `^[A-Za-z0-9+/]{43}=$`). Giá trị trong `.env.example` chỉ dùng khi dev: khi `NODE_ENV=production`, api từ chối giá trị mẫu này và dừng (thông điệp không in khóa). Sinh khóa: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Đổi khóa thì mật khẩu SMTP đã lưu không giải mã được nữa, phải nhập lại. `UPLOAD_DIR` bắt buộc: thư mục của `FileStorage` bản local; đường dẫn tương đối tính từ thư mục chạy api (khi dev là `apps/api`, `.env.example` đặt `./uploads`), api đổi sang đường dẫn tuyệt đối khi khởi động.
 
 api validate env bằng schema Zod trong `src/config/env.ts`; story dùng biến mới thì thêm vào schema đó.
 

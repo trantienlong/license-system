@@ -1,4 +1,9 @@
-import { ERROR_MESSAGES, type ApiErrorBody, type ErrorCode } from '@license-system/shared';
+import {
+  ERROR_MESSAGES,
+  type ApiErrorBody,
+  type ErrorCode,
+  type ValidationFieldError,
+} from '@license-system/shared';
 import axios from 'axios';
 
 export const NETWORK_ERROR_MESSAGE = 'Không kết nối được máy chủ. Kiểm tra mạng và thử lại.';
@@ -44,4 +49,25 @@ export function apiErrorMessage(err: unknown): string {
     return NETWORK_ERROR_MESSAGE;
   }
   return ERROR_MESSAGES.INTERNAL_ERROR;
+}
+
+function isFieldError(value: unknown): value is ValidationFieldError {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { field, message } = value as Record<string, unknown>;
+  return typeof field === 'string' && typeof message === 'string';
+}
+
+/**
+ * Các trường sai trong `details.fields` của lỗi API (`VALIDATION_ERROR`), để gắn lỗi vào ô của
+ * form. Rỗng khi lỗi không có danh sách này; phần tử sai dạng bị bỏ qua.
+ */
+export function apiFieldErrors(err: unknown): ValidationFieldError[] {
+  const details: unknown = errorBody(err)?.details;
+  if (typeof details !== 'object' || details === null) {
+    return [];
+  }
+  const fields: unknown = (details as { fields?: unknown }).fields;
+  return Array.isArray(fields) ? fields.filter(isFieldError) : [];
 }

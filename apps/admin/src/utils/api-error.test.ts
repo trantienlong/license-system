@@ -1,7 +1,7 @@
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { describe, expect, it } from 'vitest';
-import { NETWORK_ERROR_MESSAGE, apiErrorCode, apiErrorMessage } from './api-error';
+import { NETWORK_ERROR_MESSAGE, apiErrorCode, apiErrorMessage, apiFieldErrors } from './api-error';
 
 const config = { headers: {} } as InternalAxiosRequestConfig;
 
@@ -43,5 +43,54 @@ describe('apiErrorCode / apiErrorMessage', () => {
   ])('falls back to INTERNAL_ERROR for %s', (_name, err) => {
     expect(apiErrorCode(err)).toBeNull();
     expect(apiErrorMessage(err)).toBe(ERROR_MESSAGES.INTERNAL_ERROR);
+  });
+});
+
+describe('apiFieldErrors', () => {
+  it('returns the fields of a VALIDATION_ERROR', () => {
+    const err = httpError(400, {
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'x',
+        details: {
+          fields: [
+            { field: 'bin', message: 'Ngân hàng không có trong danh sách.' },
+            { field: 'items.0.name', message: 'Sai.' },
+          ],
+        },
+      },
+    });
+
+    expect(apiFieldErrors(err)).toEqual([
+      { field: 'bin', message: 'Ngân hàng không có trong danh sách.' },
+      { field: 'items.0.name', message: 'Sai.' },
+    ]);
+  });
+
+  it('skips malformed entries', () => {
+    const err = httpError(400, {
+      error: {
+        code: 'VALIDATION_ERROR',
+        details: {
+          fields: [{ field: 'a', message: 'A.' }, { field: 1 }, null, 'x', { message: 'B' }],
+        },
+      },
+    });
+
+    expect(apiFieldErrors(err)).toEqual([{ field: 'a', message: 'A.' }]);
+  });
+
+  it.each([
+    ['an error without details', httpError(403, { error: { code: 'FORBIDDEN', message: 'x' } })],
+    ['empty details', httpError(413, { error: { code: 'PAYLOAD_TOO_LARGE', details: {} } })],
+    [
+      'non-array fields',
+      httpError(400, { error: { code: 'VALIDATION_ERROR', details: { fields: 'x' } } }),
+    ],
+    ['a network error', new AxiosError('Network Error', AxiosError.ERR_NETWORK, config, {})],
+    ['a non-axios error', new Error('boom')],
+    ['undefined', undefined],
+  ])('is empty for %s', (_name, err) => {
+    expect(apiFieldErrors(err)).toEqual([]);
   });
 });

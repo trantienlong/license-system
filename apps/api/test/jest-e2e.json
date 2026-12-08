@@ -1,6 +1,6 @@
 {
   "rootDir": "..",
-  "moduleFileExtensions": ["js", "json", "ts"],
+  "moduleFileExtensions": ["ts", "js", "json"],
   "roots": ["<rootDir>/test"],
   "testRegex": "\\.e2e-spec\\.ts$",
   "transform": {

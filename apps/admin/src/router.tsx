@@ -10,12 +10,14 @@ import { ChangePasswordPage } from './pages/change-password/change-password-page
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
+import { SettingsPage } from './pages/settings/settings-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
 /** Trang thật theo `path` của `PAGES`. Path chưa có ở đây hiện trang giữ chỗ. */
 const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/audit': AuditPage,
+  '/settings': SettingsPage,
 };
 
 function pageRoute(page: AppPage) {

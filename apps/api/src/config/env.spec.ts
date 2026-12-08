@@ -1,15 +1,32 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-import { EnvValidationError, SAMPLE_JWT_ACCESS_SECRET, durationToSeconds, loadEnv } from './env';
+import {
+  EnvValidationError,
+  SAMPLE_JWT_ACCESS_SECRET,
+  SAMPLE_SETTINGS_ENC_KEY,
+  durationToSeconds,
+  loadEnv,
+} from './env';
 
 const SECRET = 'x'.repeat(32);
+const ENC_KEY = randomBytes(32).toString('base64');
+const UPLOAD_DIR = '/data/uploads';
 
 const VALID = {
   DATABASE_URL: 'postgresql://license:license@localhost:5432/license',
   ADMIN_ORIGIN: 'http://localhost:5173',
   JWT_ACCESS_SECRET: SECRET,
+  SETTINGS_ENC_KEY: ENC_KEY,
+  UPLOAD_DIR,
 };
+
+function readEnvExample(): Record<string, string | undefined> {
+  return parseEnv(readFileSync(resolve(__dirname, '../../../../.env.example'), 'utf8'));
+}
+
+const SAMPLE_MESSAGE = 'đang là giá trị mẫu trong .env.example, phải đổi khi chạy production';
 
 /** Gọi loadEnv và trả lỗi nó ném (test thất bại nếu không ném). */
 function loadError(raw: Record<string, string | undefined>): EnvValidationError {
@@ -33,6 +50,8 @@ describe('loadEnv', () => {
       JWT_ACCESS_SECRET: SECRET,
       JWT_ACCESS_TTL: 900,
       REFRESH_TTL_DAYS: 7,
+      SETTINGS_ENC_KEY: ENC_KEY,
+      UPLOAD_DIR,
     });
   });
 
@@ -57,6 +76,8 @@ describe('loadEnv', () => {
       JWT_ACCESS_SECRET: SECRET,
       JWT_ACCESS_TTL: 3600,
       REFRESH_TTL_DAYS: 30,
+      SETTINGS_ENC_KEY: ENC_KEY,
+      UPLOAD_DIR,
     });
     expect(Object.isFrozen(env)).toBe(true);
   });
@@ -90,6 +111,8 @@ describe('loadEnv', () => {
         '- DATABASE_URL: thiếu',
         '- ADMIN_ORIGIN: phải là origin http(s), ví dụ https://admin.example.com (không có / cuối)',
         '- JWT_ACCESS_SECRET: thiếu',
+        '- SETTINGS_ENC_KEY: thiếu',
+        '- UPLOAD_DIR: thiếu',
       ].join('\n'),
     );
   });
@@ -162,18 +185,108 @@ describe('loadEnv', () => {
         { variable: 'DATABASE_URL', message: 'thiếu' },
         {
           variable: 'JWT_ACCESS_SECRET',
-          message: 'đang là giá trị mẫu trong .env.example, phải đổi khi chạy production',
+          message: SAMPLE_MESSAGE,
         },
       ]);
       expect(err.message).not.toContain(SAMPLE_JWT_ACCESS_SECRET);
     });
 
     it('matches the value shipped in .env.example', () => {
-      const example = parseEnv(
-        readFileSync(resolve(__dirname, '../../../../.env.example'), 'utf8'),
-      );
+      const example = readEnvExample();
       expect(example.JWT_ACCESS_SECRET).toBe(SAMPLE_JWT_ACCESS_SECRET);
       expect(SAMPLE_JWT_ACCESS_SECRET.length).toBeGreaterThanOrEqual(32);
+    });
+  });
+
+  describe('SETTINGS_ENC_KEY', () => {
+    const KEY_MESSAGE = 'phải là khóa 32 byte mã hóa base64 (44 ký tự)';
+
+    it.each([
+      ['not set', undefined],
+      ['empty', ''],
+      ['blank', '  '],
+    ])('is reported missing when %s', (_name, value) => {
+      const err = loadError({ ...VALID, SETTINGS_ENC_KEY: value });
+      expect(err.issues).toEqual([{ variable: 'SETTINGS_ENC_KEY', message: 'thiếu' }]);
+    });
+
+    it.each([
+      ['16 bytes', randomBytes(16).toString('base64')],
+      ['31 bytes', randomBytes(31).toString('base64')],
+      ['33 bytes', randomBytes(33).toString('base64')],
+      ['64 bytes', randomBytes(64).toString('base64')],
+      ['base64url without padding', 'ZGV2LW9ubHktc2V0dGluZ3MtZW5jLWtleS0zMmJ5dGU'],
+      ['base64url characters', `${'-_'.repeat(21)}A=`],
+      ['hex', randomBytes(32).toString('hex')],
+      ['a 44-character passphrase', 'p'.repeat(44)],
+    ])('rejects a key of %s without echoing it', (_name, value) => {
+      const err = loadError({ ...VALID, SETTINGS_ENC_KEY: value });
+      expect(err.issues).toEqual([{ variable: 'SETTINGS_ENC_KEY', message: KEY_MESSAGE }]);
+      expect(err.message).not.toContain(value);
+    });
+
+    it('accepts any 32-byte base64 key and keeps it as a string', () => {
+      for (let i = 0; i < 20; i += 1) {
+        const key = randomBytes(32).toString('base64');
+        const env = loadEnv({ ...VALID, SETTINGS_ENC_KEY: key });
+        expect(env.SETTINGS_ENC_KEY).toBe(key);
+        expect(Buffer.from(env.SETTINGS_ENC_KEY, 'base64')).toHaveLength(32);
+      }
+    });
+
+    it('accepts the sample key outside production', () => {
+      for (const NODE_ENV of [undefined, 'development', 'test']) {
+        const env = loadEnv({ ...VALID, NODE_ENV, SETTINGS_ENC_KEY: SAMPLE_SETTINGS_ENC_KEY });
+        expect(env.SETTINGS_ENC_KEY).toBe(SAMPLE_SETTINGS_ENC_KEY);
+      }
+    });
+
+    it('rejects the sample key in production without echoing it, together with the JWT sample', () => {
+      const err = loadError({
+        ...VALID,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: SAMPLE_JWT_ACCESS_SECRET,
+        SETTINGS_ENC_KEY: SAMPLE_SETTINGS_ENC_KEY,
+      });
+      expect(err.issues).toEqual([
+        { variable: 'JWT_ACCESS_SECRET', message: SAMPLE_MESSAGE },
+        { variable: 'SETTINGS_ENC_KEY', message: SAMPLE_MESSAGE },
+      ]);
+      expect(err.message).not.toContain(SAMPLE_SETTINGS_ENC_KEY);
+    });
+
+    it('matches the value shipped in .env.example: 32 bytes of a dev-only marker', () => {
+      expect(readEnvExample().SETTINGS_ENC_KEY).toBe(SAMPLE_SETTINGS_ENC_KEY);
+      const raw = Buffer.from(SAMPLE_SETTINGS_ENC_KEY, 'base64');
+      expect(raw).toHaveLength(32);
+      expect(raw.toString('utf8')).toBe('dev-only-settings-enc-key-32byte');
+    });
+  });
+
+  describe('UPLOAD_DIR', () => {
+    it.each([
+      ['not set', undefined],
+      ['empty', ''],
+    ])('is reported missing when %s', (_name, value) => {
+      const err = loadError({ ...VALID, UPLOAD_DIR: value });
+      expect(err.issues).toEqual([{ variable: 'UPLOAD_DIR', message: 'thiếu' }]);
+    });
+
+    it('keeps an absolute path', () => {
+      expect(loadEnv({ ...VALID, UPLOAD_DIR: '/data/uploads' }).UPLOAD_DIR).toBe('/data/uploads');
+    });
+
+    it('resolves a relative path against the working directory of the api', () => {
+      expect(loadEnv({ ...VALID, UPLOAD_DIR: './uploads' }).UPLOAD_DIR).toBe(
+        resolve(process.cwd(), 'uploads'),
+      );
+      expect(loadEnv({ ...VALID, UPLOAD_DIR: 'a/../b' }).UPLOAD_DIR).toBe(
+        resolve(process.cwd(), 'b'),
+      );
+    });
+
+    it('ships ./uploads in .env.example', () => {
+      expect(readEnvExample().UPLOAD_DIR).toBe('./uploads');
     });
   });
 
