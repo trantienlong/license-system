@@ -191,6 +191,16 @@ deferred: []
   - File 1 048 577 byte: 413 `PAYLOAD_TOO_LARGE`. Text "GIF89a…" đặt tên `logo.png`: 400 field `file`. `GET /settings/app`: 404. Thư mục upload vẫn chỉ có 1 file.
   - Nhật ký: `SETTINGS_UPDATE / Setting / smtp` (`pass: [REDACTED]`) và `... / company`.
   - Đã dừng api, xóa thư mục tạm, xóa dữ liệu thử trong `postgres-test`.
+- Kiểm thử trên trình duyệt thật (2026-12-08, sau commit 443fe6e): api bản build (cổng 3000) và Vite dev (cổng 5173) trên `postgres-test`, biến môi trường truyền qua shell, `UPLOAD_DIR` tạm, không tạo `.env`. Chrome headless điều khiển bằng `playwright-core`.
+  - Đăng nhập ADMIN, bấm menu "Cấu hình": tới `/settings`, mục menu được chọn. 5 Card đúng thứ tự: Công ty, Ngân hàng, License, SMTP, Khóa công khai.
+  - License: đổi "Số ngày dùng thử" 3 → 5, Lưu: PUT 200, toast "Đã lưu cấu hình.".
+  - SMTP: nhập máy chủ, cổng, tên đăng nhập, mật khẩu, email, Lưu: PUT 200. Ô mật khẩu chuyển thành `••••`. DB lưu `iv:tag:ct`. Lưu lại với `••••` thì chuỗi mã hóa trong DB không đổi.
+  - Ngân hàng: gõ "Vietcombank" trong ô chọn, chọn, Lưu: PUT 200, `bin = 970436`.
+  - Logo: chọn file PNG 96x48: POST 200, ảnh xem trước hiện đúng 96x48, toast "Đã cập nhật logo.".
+  - Tải lại trang: mật khẩu vẫn `••••`, máy chủ SMTP, số ngày dùng thử 5, ngân hàng Vietcombank, logo đều còn.
+  - Nhật ký: 5 dòng `SETTINGS_UPDATE`, mật khẩu là `[REDACTED]`, không dòng nào chứa mật khẩu thật.
+  - Không có phản hồi `/api` lỗi. Lỗi console duy nhất: `/favicon.ico` 404, do web admin chưa có favicon (có từ trước, ngoài phạm vi 1.9).
+  - Đã dừng api và Vite, xóa thư mục tạm, xóa ADMIN thử, cấu hình, nhật ký, refresh token trong `postgres-test`.
 - Lưu ý vận hành: `.env` đã có từ trước cần thêm `SETTINGS_ENC_KEY` và `UPLOAD_DIR` (lấy từ `.env.example`), nếu không api không khởi động và báo tên biến. E2E tự lấy từ `.env.example`.
 - Không thêm thư viện. Không sửa schema Prisma, `navigation.ts`.
 - Khác plan (ghi khi làm, chưa qua review):
