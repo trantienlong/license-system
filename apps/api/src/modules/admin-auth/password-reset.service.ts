@@ -19,6 +19,7 @@ import { ENV } from '../../config/config.module';
 import type { Env } from '../../config/env';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmtpMailService, smtpErrorReason } from '../settings/smtp-mail.service';
+import { LoginAttemptsService } from './login-attempts.service';
 import { RefreshTokensService, lockUserTokens } from './refresh-tokens.service';
 
 const RESET_TOKEN_BYTES = 32;
@@ -73,6 +74,7 @@ export class PasswordResetService {
     @Inject(ENV) private readonly env: Env,
     private readonly mail: SmtpMailService,
     private readonly refreshTokens: RefreshTokensService,
+    private readonly attempts: LoginAttemptsService,
     private readonly audit: AuditService,
     private readonly users: AdminUserCache,
     private readonly logger: PinoLogger,
@@ -120,7 +122,7 @@ export class PasswordResetService {
   }
 
   /**
-   * Đặt lại mật khẩu bằng token của link.
+   * Đặt lại mật khẩu bằng token của link. `ip` là IP client của request đặt lại.
    * 1. Tìm token theo hash (chỉ lấy `id`, `adminUserId`). Không thấy: 400 `RESET_TOKEN_INVALID`.
    * 2. Băm mật khẩu mới ngoài transaction (Argon2 chậm).
    * 3. Một transaction: khóa theo user trước tiên (`lockUserTokens`: hai link khác nhau của cùng
@@ -129,10 +131,11 @@ export class PasswordResetService {
    *    `RESET_TOKEN_INVALID` (rollback, token vẫn chưa dùng); ghi hash mới và tắt
    *    `mustChangePassword`, thu hồi mọi refresh token, đánh dấu đã dùng mọi token đặt lại khác của
    *    user, ghi nhật ký `PASSWORD_RESET`.
-   * 4. Sau commit xóa cache của guard.
+   * 4. Sau commit xóa cache của guard và xóa khóa tạm đăng nhập của cặp username + `ip`, để người
+   *    vừa bị khóa vì nhập sai đăng nhập ngay được bằng mật khẩu mới từ cùng máy.
    * Không bao giờ trả 401 (web admin sẽ thử refresh) hay `ACCOUNT_DISABLED`.
    */
-  async reset({ token, newPassword }: AdminResetPasswordInput): Promise<void> {
+  async reset({ token, newPassword }: AdminResetPasswordInput, ip: string): Promise<void> {
     const found = await this.prisma.passwordResetToken.findUnique({
       where: { tokenHash: hashResetToken(token) },
       select: { id: true, adminUserId: true },
@@ -143,7 +146,7 @@ export class PasswordResetService {
     const { id, adminUserId } = found;
     const passwordHash = await hashPassword(newPassword);
 
-    await this.prisma.$transaction(async (tx) => {
+    const username = await this.prisma.$transaction(async (tx) => {
       await lockUserTokens(tx, adminUserId);
       const now = this.clock.now();
       const { count } = await tx.passwordResetToken.updateMany({
@@ -155,7 +158,7 @@ export class PasswordResetService {
       }
       const user = await tx.adminUser.findUnique({
         where: { id: adminUserId },
-        select: { isActive: true, deletedAt: true, mustChangePassword: true },
+        select: { username: true, isActive: true, deletedAt: true, mustChangePassword: true },
       });
       if (!user || !user.isActive || user.deletedAt !== null) {
         throw invalidResetToken();
@@ -180,9 +183,11 @@ export class PasswordResetService {
         },
         tx,
       );
+      return user.username;
     });
 
     this.users.invalidate(adminUserId);
+    this.attempts.clear(username, ip);
   }
 
   /** Gửi email chứa link. Lỗi chỉ ghi log (`adminUserId`, mã lỗi), không có token, link, mật khẩu. */

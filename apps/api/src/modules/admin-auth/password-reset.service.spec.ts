@@ -9,6 +9,7 @@ import type { Clock } from '../../common/time/clock';
 import type { Env } from '../../config/env';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { MailMessage, SmtpMailService } from '../settings/smtp-mail.service';
+import type { LoginAttemptsService } from './login-attempts.service';
 import {
   PasswordResetService,
   RESET_EMAIL_SUBJECT,
@@ -23,6 +24,7 @@ const NOW = new Date('2026-12-09T03:00:00.000Z');
 const ORIGIN = 'https://admin.example.com';
 const NEW_PASSWORD = 'mat-khau-moi-456';
 const RAW_TOKEN = 'raw-reset-token-from-the-link';
+const CLIENT_IP = '203.0.113.7';
 const USER = {
   id: USER_ID,
   username: 'an',
@@ -40,7 +42,12 @@ interface SetupOptions {
   /** Số dòng của lần giành token. */
   claimed?: number;
   /** User đọc trong transaction. */
-  txUser?: { isActive: boolean; deletedAt: Date | null; mustChangePassword: boolean } | null;
+  txUser?: {
+    username: string;
+    isActive: boolean;
+    deletedAt: Date | null;
+    mustChangePassword: boolean;
+  } | null;
   /** `mail.send` trả promise này. */
   sendResult?: Promise<void>;
 }
@@ -51,7 +58,7 @@ function setup({
   user = USER,
   token = { id: TOKEN_ID, adminUserId: USER_ID },
   claimed = 1,
-  txUser = { isActive: true, deletedAt: null, mustChangePassword: true },
+  txUser = { username: USER.username, isActive: true, deletedAt: null, mustChangePassword: true },
   sendResult = Promise.resolve(),
 }: SetupOptions = {}) {
   const steps: string[] = [];
@@ -118,6 +125,11 @@ function setup({
       steps.push('invalidate');
     }),
   };
+  const attempts = {
+    clear: jest.fn(() => {
+      steps.push('clear-lock');
+    }),
+  };
   const logger = { setContext: jest.fn(), error: jest.fn(), warn: jest.fn() };
   const clock: Clock = { now: () => new Date(NOW) };
   const service = new PasswordResetService(
@@ -126,11 +138,12 @@ function setup({
     { ADMIN_ORIGIN: ORIGIN } as Env,
     mail as unknown as SmtpMailService,
     refreshTokens as unknown as RefreshTokensService,
+    attempts as unknown as LoginAttemptsService,
     audit as unknown as AuditService,
     users as unknown as AdminUserCache,
     logger as unknown as PinoLogger,
   );
-  return { service, prisma, tx, mail, refreshTokens, audit, users, logger, steps };
+  return { service, prisma, tx, mail, refreshTokens, attempts, audit, users, logger, steps };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -258,10 +271,10 @@ describe('PasswordResetService.request', () => {
 });
 
 describe('PasswordResetService.reset', () => {
-  it('locks, claims the token, swaps the password, revokes every session, uses other tokens, audits, then clears the cache', async () => {
-    const { service, prisma, tx, refreshTokens, audit, users, steps } = setup();
+  it('locks, claims the token, swaps the password, revokes every session, uses other tokens, audits, then clears the cache and the login lock', async () => {
+    const { service, prisma, tx, refreshTokens, attempts, audit, users, steps } = setup();
 
-    await service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD });
+    await service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }, CLIENT_IP);
 
     expect(prisma.passwordResetToken.findUnique).toHaveBeenCalledWith({
       where: { tokenHash: hashResetToken(RAW_TOKEN) },
@@ -278,6 +291,7 @@ describe('PasswordResetService.reset', () => {
       'audit',
       'commit',
       'invalidate',
+      'clear-lock',
     ]);
     expect(tx.passwordResetToken.updateMany).toHaveBeenNthCalledWith(1, {
       where: { id: TOKEN_ID, usedAt: null, expiresAt: { gt: NOW } },
@@ -309,12 +323,15 @@ describe('PasswordResetService.reset', () => {
     expect(JSON.stringify(audit.log.mock.calls)).not.toContain(NEW_PASSWORD);
     expect(JSON.stringify(audit.log.mock.calls)).not.toContain(RAW_TOKEN);
     expect(users.invalidate).toHaveBeenCalledWith(USER_ID);
+    expect(attempts.clear).toHaveBeenCalledWith(USER.username, CLIENT_IP);
   });
 
   it('answers 400 RESET_TOKEN_INVALID for an unknown token without hashing or a transaction', async () => {
     const { service, prisma } = setup({ token: null });
 
-    const err = await errorOf(service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }));
+    const err = await errorOf(
+      service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }, CLIENT_IP),
+    );
 
     expect(err.getStatus()).toBe(400);
     expect(err.code).toBe(ErrorCode.RESET_TOKEN_INVALID);
@@ -323,28 +340,34 @@ describe('PasswordResetService.reset', () => {
   });
 
   it('answers 400 RESET_TOKEN_INVALID when the token is used or expired, changing nothing', async () => {
-    const { service, steps, users } = setup({ claimed: 0 });
+    const { service, steps, users, attempts } = setup({ claimed: 0 });
 
-    const err = await errorOf(service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }));
+    const err = await errorOf(
+      service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }, CLIENT_IP),
+    );
 
     expect(err.code).toBe(ErrorCode.RESET_TOKEN_INVALID);
     expect(steps).toEqual(['begin', 'lock', 'claim']);
     expect(users.invalidate).not.toHaveBeenCalled();
+    expect(attempts.clear).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['disabled', { isActive: false, deletedAt: null, mustChangePassword: false }],
-    ['deleted', { isActive: true, deletedAt: NOW, mustChangePassword: false }],
+    ['disabled', { username: 'an', isActive: false, deletedAt: null, mustChangePassword: false }],
+    ['deleted', { username: 'an', isActive: true, deletedAt: NOW, mustChangePassword: false }],
     ['missing', null],
   ])('answers 400 RESET_TOKEN_INVALID and rolls back when the user is %s', async (_n, txUser) => {
-    const { service, steps, users } = setup({ txUser });
+    const { service, steps, users, attempts } = setup({ txUser });
 
-    const err = await errorOf(service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }));
+    const err = await errorOf(
+      service.reset({ token: RAW_TOKEN, newPassword: NEW_PASSWORD }, CLIENT_IP),
+    );
 
     expect(err.getStatus()).toBe(400);
     expect(err.code).toBe(ErrorCode.RESET_TOKEN_INVALID);
     // Lỗi ném trong transaction: Prisma rollback cả lần giành token.
     expect(steps).toEqual(['begin', 'lock', 'claim', 'read-user']);
     expect(users.invalidate).not.toHaveBeenCalled();
+    expect(attempts.clear).not.toHaveBeenCalled();
   });
 });

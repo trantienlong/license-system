@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/AGENTS.md'
 warnings: [oversized]
@@ -27,6 +27,15 @@ deferred:
     location: >-
       apps/api/src/modules/admin-auth/password-reset.service.ts (request)
     severity: medium (unverified)
+  - summary: >-
+      Link đặt lại còn hạn (tối đa 30 phút) vẫn dùng được sau khi mật khẩu hoặc email của user bị đổi bằng đường khác (tự đổi mật khẩu, Admin reset mật khẩu, đổi email, tắt rồi bật lại, CLI).
+    evidence: |-
+      Chỉ `PasswordResetService.reset` đánh dấu `usedAt` cho các token khác của user; `AdminAuthService.changePassword` (Story 1.6), `StaffService.resetPassword` và `StaffService.update` (Story 1.10), `cli/reset-admin-password.ts` (Story 1.2) không chạm `passwordResetToken` (grep ngoài `src/generated`).
+      Kịch bản: kẻ tấn công tạm vào được hộp thư và yêu cầu link; Admin reset mật khẩu hoặc đổi email; trong 30 phút link cũ vẫn đặt được mật khẩu, thu hồi mọi phiên của chủ tài khoản và tắt `mustChangePassword`.
+      Chỗ sửa nằm trong story khác, mà Boundaries của ticket, mục Never của plan và AGENTS.md ("Không sửa phạm vi của story khác") loại ra. Đã ghi vào `deferred-work.md` để PO/PM quyết định.
+    location: >-
+      apps/api/src/modules/admin-auth/admin-auth.service.ts (changePassword); apps/api/src/modules/staff/staff.service.ts (resetPassword, update); apps/api/src/cli/reset-admin-password.ts
+    severity: medium
 ---
 
 <intent-contract>
@@ -193,6 +202,7 @@ deferred:
 - Admin: thêm `components/auth-card.tsx` (Card 400px giữa màn hình) cho `/login`, `/forgot-password`, `/reset-password`; trang đổi mật khẩu giữ nguyên. Link "Quên mật khẩu?" nằm trong component con của trang đăng nhập, nên người đã đăng nhập bị chuyển khỏi `/login` không gọi API cờ. Thông báo "Đã đặt lại mật khẩu…" ẩn sau lần bấm Đăng nhập đầu tiên. `/forgot-password` có thêm nút link "Về trang đăng nhập" dưới form. `/reset-password` coi token rỗng hoặc dài hơn 128 ký tự là link hỏng và không gọi API. `useResetPassword` gọi `signOutSession` ở `onSuccess`, như `useLogout`.
 - Test cũ phải sửa: hai test của `login-page.test.tsx` đếm mọi request ("sends nothing"). Trang giờ gọi thêm `GET /auth/forgot-password/status`, nên hai test chỉ đếm request đăng nhập. `http.test.ts` thêm 3 đường dẫn công khai mới vào ca "401 trả nguyên trạng".
 - Kiểm tra tay (risk high, bằng script e2e tạm, đã xóa): gọi `forgot-password` 45 lần cho mỗi loại username với SMTP giả. Cả ba loại đều 204 không body. Trung vị thời gian phản hồi: có email 3,16 ms, không email 1,82 ms, không tồn tại 1,89 ms. Lệch khoảng 1,3 ms do ghi token, đúng rủi ro đã chấp nhận; SMTP chạy nền nên không làm lệch thêm. DB chỉ có `tokenHash` (e2e so `JSON.stringify` các dòng với token thô).
+- Review lần 2 (2026-12-09): `reset()` nhận thêm `ip` (controller truyền `clientIp(req)`), đọc `username` trong transaction, và sau commit gọi `LoginAttemptsService.clear(username, ip)`. Người vừa bị khóa tạm vì nhập sai 5 lần đặt lại xong thì đăng nhập ngay được bằng mật khẩu mới từ cùng máy. Khóa của IP khác giữ nguyên, đúng thiết kế khóa theo cặp username + IP.
 - Kết quả: `pnpm lint`, `pnpm typecheck`, `pnpm test` xanh (shared 183 test, api 29 suite, admin 258 test). `pnpm --filter api test:e2e` xanh (21 suite, 298 test, gồm `admin-auth-password-reset` 25 test và `settings-smtp-test` 11 test). `pnpm build` xanh (cảnh báo chunk > 500 kB của admin có từ trước).
 
 ## Plan Change Log
@@ -209,6 +219,14 @@ deferred:
   - `[medium]` `[patch]` `reset()` gọi `lockUserTokens` sau bước giành token và bước đọc user. Hai link khác nhau của cùng user gửi đồng thời thì deadlock: tx A giữ dòng A và khóa advisory, `updateMany` "token khác" của A chờ dòng B, còn tx B chờ khóa advisory. Kết quả là 500. Ngoài ra, user bị tắt trong lúc chờ khóa vẫn nhận 204 (ma trận yêu cầu 400). Thứ tự này lấy từ danh sách Always trong intent-contract; sửa vì ma trận I/O (user bị tắt → 400, đồng thời → không 500) cũng nằm trong intent-contract. — Sửa: `lockUserTokens(tx, adminUserId)` thành câu lệnh đầu tiên của transaction, như `changePassword` và `StaffService`; cập nhật thứ tự bước trong `password-reset.service.spec.ts`.
   - `[maybe-false]` `[defer]` ADMIN có email cũng nhận link đặt lại, có thể trái câu "Admin quên mật khẩu thì dùng lệnh CLI trên server" của PRD FR-04. Có hai cách đọc FR-04. Cách đọc "câu CLI là đường dự phòng khi chưa có SMTP" được architect-review mục 1.9 ủng hộ: mục này thêm `SEED_ADMIN_EMAIL` vì quên mật khẩu cần email. Ticket cũng không giới hạn vai trò. Muốn chốt cần Decision của PO/PM. Nếu đúng là cấm thì mức medium (chưa xác minh). Đã ghi vào `deferred` ở frontmatter.
   - `[low]` `[reject]` Email thử lỗi còn sinh thêm một dòng log mức error "Unhandled exception": `AllExceptionsFilter` log mọi status ≥ 500, ngoài dòng warn của `sendTest`. Dòng này không chứa bí mật (chỉ có `AppException` với `reason`), chỉ là nhiễu log khi Admin thử một cấu hình sai. Muốn sửa phải đổi status code của API hoặc thêm nhánh vào filter dùng chung, không phải sửa trực tiếp, nên bỏ qua.
+
+### 2026-12-09 — Review pass
+- verdicts: 4 findings — high 0, medium 2, low 1, false 0, maybe-false 1
+- findings:
+  - `[maybe-false]` `[defer]` ADMIN có email cũng nhận link đặt lại (`password-reset.service.ts` `request`, `findFirst` không lọc `role`), có thể trái PRD FR-04 và dòng Boundaries của ticket "Admin quên mật khẩu dùng CLI (Story 1.2)". — carried: cùng vị trí, cùng nhận định với dòng `[maybe-false]` `[defer]` của lần review trước, code vẫn như dòng đó mô tả. Reviewer dẫn thêm dòng Boundaries của ticket. Dòng này vẫn đọc được theo hai cách: "đường CLI là phạm vi của Story 1.2" hoặc "Admin không dùng email". Mục `deferred` đã có, không ghi thêm. Vẫn cần Decision của PO/PM.
+  - `[medium]` `[patch]` Đặt lại mật khẩu xong, khóa tạm đăng nhập (username + IP, 15 phút) vẫn còn. Người vừa nhập sai 5 lần rồi đặt lại thì đăng nhập bằng mật khẩu mới từ cùng máy vẫn nhận 423, dù `/login` báo "Đã đặt lại mật khẩu. Đăng nhập bằng mật khẩu mới". Trái TCCN 2 ("đăng nhập bằng mật khẩu mới được"). Đã xác minh: `AdminAuthService.login` kiểm tra `attempts.isLocked` trước mật khẩu, bộ đếm chỉ xóa khi đăng nhập đúng, còn `reset()` không chạm `LoginAttemptsService`. — Sửa: `reset(input, ip)`; controller truyền `clientIp(req)`; transaction trả `username`; sau commit gọi `attempts.clear(username, ip)`. Unit spec kiểm tra thứ tự `invalidate` rồi `clear-lock`, các ca lỗi không xóa khóa. E2e mới "lifts the temporary login lock…": 5 lần sai, 423, đặt lại từ cùng IP, đăng nhập mật khẩu mới 200.
+  - `[medium]` `[defer]` Link đặt lại còn hạn vẫn dùng được sau khi mật khẩu hoặc email bị đổi bằng đường khác. Đã xác minh: ngoài `src/generated`, chỉ `password-reset.service.ts` (và spec) chạm `passwordResetToken`; `changePassword`, `StaffService.resetPassword` / `update`, CLI không vô hiệu token. Chỗ sửa nằm ở Story 1.6, 1.10 và 1.2, mà Boundaries của ticket, mục Never của plan và AGENTS.md ("Không sửa phạm vi của story khác. Phát hiện thiếu sót thì ghi lại để PO hoặc PM xử lý") loại ra. — Đã ghi vào `deferred` ở frontmatter và `deferred-work.md`.
+  - `[low]` `[reject]` `useResetPassword` gọi `signOutSession` (chỉ xóa phía trình duyệt), nên nếu tab đang đăng nhập bằng tài khoản A mà mở link của tài khoản B thì phiên A bị ẩn đi nhưng refresh cookie của A vẫn sống. Có thật, nhưng hiếm (mở link của người khác trong tab đang đăng nhập) và không lộ gì thêm: cookie vẫn thuộc trình duyệt đó như trước. Với ca thường gặp (tab của chính B), server đã thu hồi mọi phiên nên `signOutSession` là đúng. Muốn sửa phải thêm nhánh so user hoặc gọi API đăng xuất, không phải sửa trực tiếp, nên bỏ qua.
 
 ## Design Notes
 
@@ -278,7 +296,7 @@ Status: built
   - `POST /auth/forgot-password` luôn trả 204, email gửi chạy nền.
   - `POST /auth/reset-password` trả 204 hoặc 400 `RESET_TOKEN_INVALID`.
 - Token: 32 byte ngẫu nhiên, chỉ lưu `tokenHash` sha256, sống 30 phút, dùng một lần.
-- Khi đặt lại thành công: mọi phiên bị thu hồi, các link khác bị vô hiệu, ghi audit `PASSWORD_RESET`.
+- Khi đặt lại thành công: mọi phiên bị thu hồi, các link khác bị vô hiệu, ghi audit `PASSWORD_RESET`, khóa tạm đăng nhập của username từ IP vừa đặt lại được gỡ.
 - `POST /settings/smtp/test` (ADMIN) trả 204, 400 `SMTP_NOT_CONFIGURED` hoặc 502 `SMTP_SEND_FAILED`, dùng `nodemailer` 10.6.5.
 - Admin có trang `/forgot-password` và `/reset-password`. Trang đăng nhập hiện link hoặc dòng "Liên hệ Admin…" tùy cờ SMTP. Card SMTP có form gửi thử.
 
@@ -290,7 +308,7 @@ Status: built
   - `audit-actions.ts`: `PASSWORD_RESET`.
   - Spec tương ứng.
 - `apps/api` (module):
-  - `admin-auth/password-reset.service.ts` (+spec): `status`, `request`, `reset`.
+  - `admin-auth/password-reset.service.ts` (+spec): `status`, `request`, `reset` (sau commit gỡ khóa tạm đăng nhập của username + IP).
   - `settings/smtp-mail.service.ts` (+spec): gửi mail và gửi thử qua nodemailer.
   - `admin-auth.controller.ts` và `admin-auth.module.ts`: 3 route công khai, import `SettingsModule`.
   - `settings.controller.ts`, `settings.module.ts`, `dto/settings.dto.ts`: route gửi thử, export `SmtpMailService`.
@@ -299,7 +317,7 @@ Status: built
   - `common/logging/logging.module.ts`: che thêm header `referer`.
   - `package.json`, `pnpm-lock.yaml`: `nodemailer` 10.6.5.
 - `apps/api/test`:
-  - `admin-auth-password-reset.e2e-spec.ts` (25 test), `settings-smtp-test.e2e-spec.ts` (11 test).
+  - `admin-auth-password-reset.e2e-spec.ts` (26 test), `settings-smtp-test.e2e-spec.ts` (11 test).
   - `support/fake-smtp.ts`: máy chủ SMTP giả.
   - `support/admin-users.ts`, `support/admin-auth.ts`: thêm tùy chọn email và URL.
   - `logging.e2e-spec.ts`: kiểm tra `Referer` bị che.
@@ -314,7 +332,7 @@ Status: built
   - `router.tsx`: 2 route công khai.
 - Tài liệu:
   - `docs/planning/architecture.md`: §3 thêm `nodemailer`, §7.1 thêm endpoint status.
-  - `_bmad-output/initiative-license-system/deferred-work.md`: 2 mục hoãn.
+  - `_bmad-output/initiative-license-system/deferred-work.md`: 3 mục hoãn (mục thứ 3 thêm ở review lần 2).
 
 **Kết quả review (Quick, lần đầu):**
 - 4 finding: 2 medium đã sửa, 1 maybe-false hoãn, 1 low bỏ qua. Không có high.
@@ -324,19 +342,27 @@ Status: built
 - Hoãn (1): ADMIN có email cũng nhận link đặt lại, có thể trái PRD FR-04. Cần PO/PM quyết định. Đã ghi vào `deferred` ở frontmatter.
 - Bỏ qua (1 low): khi gửi thử lỗi 502, `AllExceptionsFilter` ghi thêm một dòng log error. Dòng này không chứa bí mật. Muốn bỏ phải đổi status code hoặc filter dùng chung, không phải sửa trực tiếp.
 
-**Đề xuất review tiếp: true.** Lần đầu đã sửa 2 finding medium. Hai bản sửa chưa được reviewer độc lập review lại, và còn rủi ro chưa xác minh:
-- Chưa có e2e nào gửi đồng thời hai link khác nhau của cùng một user, nên bản sửa deadlock mới chỉ được kiểm bằng thứ tự bước trong unit spec.
-- Chưa có test cho ca user bị tắt hoặc xóa trong lúc đang đặt lại.
+Lần đầu đề xuất review tiếp (true) vì đã sửa 2 finding medium.
 
-**Kiểm chứng (cây đã sửa theo review):**
+**Kết quả review (Quick, lần 2, follow-up):**
+- 4 finding: 1 medium đã sửa, 1 medium hoãn, 1 maybe-false giữ nguyên (carried), 1 low bỏ qua. Không có high.
+- Đã sửa (1 medium): đặt lại mật khẩu không gỡ khóa tạm đăng nhập, nên người vừa nhập sai 5 lần vẫn nhận 423 với mật khẩu mới. `reset()` nay gọi `LoginAttemptsService.clear(username, ip)` sau commit, có unit spec và e2e.
+- Hoãn (1 medium): link đặt lại còn hạn vẫn dùng được sau khi mật khẩu hoặc email bị đổi bằng đường khác (Story 1.6, 1.10, 1.2). Đã ghi vào `deferred` ở frontmatter và `deferred-work.md`.
+- Giữ nguyên (carried, maybe-false, hoãn từ lần đầu): ADMIN có email cũng nhận link. Reviewer dẫn thêm dòng Boundaries "Admin quên mật khẩu dùng CLI (Story 1.2)". Vẫn cần Decision của PO/PM.
+- Bỏ qua (1 low): `signOutSession` khi tab đang đăng nhập bằng tài khoản khác. Hiếm, không lộ gì thêm, muốn sửa phải thêm nhánh.
+
+**Đề xuất review tiếp: false.** Đây là lần follow-up và chỉ sửa một finding medium (0 high, 1 medium, 0 low được sửa), nên coi như đã hội tụ.
+
+**Kiểm chứng (cây đã sửa theo review lần 2):**
 
 | Lệnh | Kết quả |
 | --- | --- |
+| `pnpm install` | xanh, lockfile không đổi |
 | `pnpm lint` | xanh (eslint, prettier) |
 | `pnpm typecheck` | xanh |
-| `pnpm test` | xanh: shared 183, api 29 suite / 363 test, admin 21 file / 258 test |
-| `pnpm --filter api test:e2e` | xanh: 21 suite / 298 test, chạy trên `postgres-test` |
-| `pnpm build` | xanh |
+| `pnpm test` | xanh: shared 8 file, api 29 suite / 363 test, admin 21 file |
+| `pnpm --filter api test:e2e` | xanh: 21 suite / 299 test, chạy trên `postgres-test` |
+| `pnpm build` | xanh (cảnh báo chunk > 500 kB của admin có từ trước) |
 
 Kiểm tra tay: cả 3 loại username đều nhận 204 không body. Thời gian phản hồi chênh khoảng 1,3 ms, đúng rủi ro plan đã chấp nhận. DB chỉ lưu `tokenHash`.
 
@@ -346,3 +372,6 @@ Kiểm tra tay: cả 3 loại username đều nhận 204 không body. Thời gia
 - Job dọn token hết hạn chưa có người nhận, đã ghi vào `deferred-work.md`.
 - Thời gian phản hồi `forgot-password` chênh khoảng 1 ms giữa các loại username.
 - Gửi thử lỗi 502 sinh thêm một dòng log error.
+- Link đặt lại còn hạn không bị vô hiệu khi mật khẩu hoặc email đổi bằng đường khác, đã ghi vào `deferred-work.md`.
+- Khóa tạm đăng nhập chỉ được gỡ cho IP đã đặt lại. Đăng nhập từ máy khác đang bị khóa thì vẫn phải chờ hết 15 phút.
+- Chưa có e2e gửi đồng thời hai link khác nhau của cùng một user, và chưa có test cho ca user bị tắt hoặc xóa đúng lúc đang đặt lại. Hai ca này chỉ được kiểm bằng thứ tự bước trong unit spec.

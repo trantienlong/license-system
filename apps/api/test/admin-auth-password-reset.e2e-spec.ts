@@ -397,6 +397,24 @@ describe('Forgot and reset password of the web admin (e2e)', () => {
       }
     });
 
+    it('lifts the temporary login lock of the username on the IP that reset the password', async () => {
+      await configureSmtp();
+      const testUser = await newUser();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await login(testUser, 'sai-mat-khau').expect(401);
+      }
+      await login(testUser, TEST_PASSWORD).expect(423);
+      const token = await requestLink(testUser);
+
+      await request(server())
+        .post(RESET_PASSWORD_URL)
+        .set('X-Forwarded-For', testUser.ip)
+        .send({ token, newPassword: NEW_PASSWORD })
+        .expect(204);
+
+      await login(testUser, NEW_PASSWORD).expect(200);
+    });
+
     it('rejects a token that was already used, keeping the password it set', async () => {
       await configureSmtp();
       const testUser = await newUser();

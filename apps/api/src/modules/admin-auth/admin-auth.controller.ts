@@ -149,11 +149,12 @@ export class AdminAuthController {
 
   /**
    * Công khai: đặt mật khẩu mới bằng token của link (dùng một lần, sống 30 phút), thu hồi mọi phiên.
-   * Token không dùng được: 400 `RESET_TOKEN_INVALID`.
+   * Token không dùng được: 400 `RESET_TOKEN_INVALID`. Thành công thì xóa khóa tạm đăng nhập của
+   * username từ IP của request.
    */
   @Post('reset-password')
   @HttpCode(HttpStatus.NO_CONTENT)
-  resetPassword(@Body() body: AdminResetPasswordDto): Promise<void> {
-    return this.passwordReset.reset(body);
+  resetPassword(@Body() body: AdminResetPasswordDto, @Req() req: Request): Promise<void> {
+    return this.passwordReset.reset(body, clientIp(req));
   }
 }
