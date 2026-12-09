@@ -9,6 +9,8 @@ export interface CreateAdminUserInput {
   password?: string;
   role?: AdminRole;
   fullName?: string;
+  /** Email nhận link đặt lại mật khẩu (Story 1.7). Mặc định không có. */
+  email?: string | null;
   isActive?: boolean;
   deletedAt?: Date | null;
   mustChangePassword?: boolean;
@@ -22,6 +24,7 @@ export async function createAdminUser(
     password = TEST_PASSWORD,
     role = AdminRole.STAFF,
     fullName = `Người dùng ${username}`,
+    email = null,
     isActive = true,
     deletedAt = null,
     mustChangePassword = false,
@@ -32,6 +35,7 @@ export async function createAdminUser(
       username,
       passwordHash: await hashPassword(password),
       fullName,
+      email,
       role,
       isActive,
       deletedAt,

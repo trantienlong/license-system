@@ -87,6 +87,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | helmet · cookie-parser (Story 1.3) | 8.3.0 · 1.4.7 | – |
 | @nestjs/jwt (Story 1.4) | 11.0.2 | 12.x chỉ chạy ESM, api là CommonJS |
 | react-router · @tanstack/react-query · axios · dayjs · zustand (Story 1.5) | 8.5.3 · 5.108.6 · 1.22.0 · 1.11.23 · 5.1.0 | dayjs ghim trùng bản antd đang dùng để chỉ có một bản |
+| nodemailer (Story 1.7) | 10.6.5 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -665,7 +666,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 
 | Nhóm | Endpoint | Quyền |
 |---|---|---|
-| Auth | `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/change-password` · `POST /auth/forgot-password` · `POST /auth/reset-password` | Công khai / đã đăng nhập |
+| Auth | `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/change-password` · `GET /auth/forgot-password/status` · `POST /auth/forgot-password` · `POST /auth/reset-password` | Công khai / đã đăng nhập. `GET /auth/forgot-password/status` công khai, trả đúng `{ enabled }` (`true` khi SMTP đã lưu máy chủ và email người gửi), để trang đăng nhập hiện link "Quên mật khẩu?" (Story 1.7) |
 | Nhân viên | `GET/POST /staff` · `GET/PATCH/DELETE /staff/:id` · `POST /staff/:id/reset-password` (chỉ tài khoản STAFF; Admin tạo bằng CLI) | ADMIN |
 | Khách | `GET/POST /customers` · `GET/PATCH/DELETE /customers/:id` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/lock` · `/unlock` · `/reset-password` | ADMIN, STAFF (phạm vi) |

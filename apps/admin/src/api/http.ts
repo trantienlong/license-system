@@ -22,6 +22,9 @@ const PUBLIC_AUTH_PATHS: ReadonlySet<string> = new Set([
   LOGIN_PATH,
   '/auth/refresh',
   '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/forgot-password/status',
+  '/auth/reset-password',
 ]);
 
 /** Axios instance duy nhất gọi API web admin. Component không gọi trực tiếp, đi qua `src/api/`. */

@@ -56,6 +56,18 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.INVALID_CURRENT_PASSWORD).toBe('Mật khẩu hiện tại không đúng.');
   });
 
+  it('has the forgot-password and SMTP test messages', () => {
+    expect(ERROR_MESSAGES.RESET_TOKEN_INVALID).toBe(
+      'Link đặt lại mật khẩu đã hết hạn hoặc đã được dùng.',
+    );
+    expect(ERROR_MESSAGES.SMTP_NOT_CONFIGURED).toBe(
+      'Chưa cấu hình SMTP. Lưu máy chủ và email người gửi trước.',
+    );
+    expect(ERROR_MESSAGES.SMTP_SEND_FAILED).toBe(
+      'Không gửi được email. Kiểm tra lại cấu hình SMTP.',
+    );
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

@@ -10,6 +10,11 @@ export const AuditAction = {
   ADMIN_PASSWORD_RESET: 'ADMIN_PASSWORD_RESET',
   /** Người dùng web admin tự đổi mật khẩu (Story 1.6). */
   PASSWORD_CHANGE: 'PASSWORD_CHANGE',
+  /**
+   * Người dùng web admin đặt lại mật khẩu bằng link email (Story 1.7). Chưa đăng nhập nên actor là
+   * null; `before` / `after` chỉ có `mustChangePassword`.
+   */
+  PASSWORD_RESET: 'PASSWORD_RESET',
   /** Admin sửa một nhóm cấu hình hoặc tải logo công ty (Story 1.9). `entityId` là tên nhóm. */
   SETTINGS_UPDATE: 'SETTINGS_UPDATE',
   /** Admin tạo nhân viên (Story 1.10). Các hành động `STAFF_*` có `entityType` `AdminUser`. */
@@ -30,6 +35,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ADMIN_SEED: 'Tạo Admin đầu tiên',
   ADMIN_PASSWORD_RESET: 'Đặt lại mật khẩu Admin',
   PASSWORD_CHANGE: 'Tự đổi mật khẩu',
+  PASSWORD_RESET: 'Đặt lại mật khẩu qua email',
   SETTINGS_UPDATE: 'Sửa cấu hình',
   STAFF_CREATE: 'Tạo nhân viên',
   STAFF_UPDATE: 'Sửa nhân viên',

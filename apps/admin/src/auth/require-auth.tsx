@@ -6,9 +6,12 @@ import { useAuthStore } from './auth-store';
 /** Trang đổi mật khẩu: người dùng bị buộc đổi mật khẩu chỉ mở được trang này. */
 export const CHANGE_PASSWORD_PATH = '/change-password';
 
-/** State của `/login`: trang bị chặn, để đăng nhập xong quay lại. */
+/** State của `/login`. */
 export interface LoginLocationState {
+  /** Trang bị chặn, để đăng nhập xong quay lại. */
   from?: string;
+  /** Vừa đặt lại mật khẩu qua link email: `/login` báo thành công. */
+  passwordReset?: boolean;
 }
 
 /**

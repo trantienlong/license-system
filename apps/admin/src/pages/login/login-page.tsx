@@ -4,14 +4,15 @@ import {
   ERROR_MESSAGES,
   adminLoginSchema,
 } from '@license-system/shared';
-import { Alert, Button, Card, Form, Input, Typography, theme } from 'antd';
-import { Navigate, useLocation, useNavigate } from 'react-router';
-import { useLogin } from '../../api/admin-auth';
+import { Alert, Button, Form, Input, Typography } from 'antd';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { useForgotPasswordStatus, useLogin } from '../../api/admin-auth';
 import { useAuthStore } from '../../auth/auth-store';
 import type { LoginLocationState } from '../../auth/require-auth';
+import { AuthCard } from '../../components/auth-card';
 import { apiErrorMessage } from '../../utils/api-error';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 interface LoginFormValues {
   username: string;
@@ -32,6 +33,29 @@ function redirectTarget(state: unknown): string {
     : '/';
 }
 
+/**
+ * Dưới nút Đăng nhập: link "Quên mật khẩu?" khi SMTP đã cấu hình; chưa cấu hình hoặc không tải được
+ * cờ thì hướng dẫn liên hệ Admin; đang tải thì chưa hiện gì.
+ */
+function ForgotPasswordHint() {
+  const forgotStatus = useForgotPasswordStatus();
+  if (forgotStatus.data?.enabled === true) {
+    return (
+      <div style={{ marginTop: 16, textAlign: 'center' }}>
+        <Link to="/forgot-password">Quên mật khẩu?</Link>
+      </div>
+    );
+  }
+  if (forgotStatus.isError || forgotStatus.data?.enabled === false) {
+    return (
+      <div style={{ marginTop: 16, textAlign: 'center' }}>
+        <Text type="secondary">Liên hệ Admin để đặt lại mật khẩu</Text>
+      </div>
+    );
+  }
+  return null;
+}
+
 export function LoginPage() {
   const status = useAuthStore((state) => state.status);
   const endReason = useAuthStore((state) => state.endReason);
@@ -40,7 +64,6 @@ export function LoginPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const login = useLogin();
-  const { token } = theme.useToken();
 
   const target = redirectTarget(location.state);
   if (status === 'authenticated') {
@@ -52,6 +75,11 @@ export function LoginPage() {
     : endReason
       ? ERROR_MESSAGES[endReason]
       : null;
+  // Vừa đặt lại mật khẩu (`/reset-password`): báo cho tới lần bấm Đăng nhập đầu tiên.
+  const passwordReset =
+    (location.state as LoginLocationState | null)?.passwordReset === true &&
+    login.isIdle &&
+    !errorMessage;
 
   const onFinish = (values: LoginFormValues) => {
     clearEndReason();
@@ -64,51 +92,45 @@ export function LoginPage() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-        background: token.colorBgLayout,
-      }}
-    >
-      <Card style={{ width: '100%', maxWidth: 400 }}>
-        <Title level={3} style={{ marginBottom: 0 }}>
-          Đăng nhập
-        </Title>
-        <Text type="secondary">License Admin</Text>
-        {errorMessage && (
-          <Alert type="error" showIcon title={errorMessage} style={{ marginTop: 16 }} />
-        )}
-        <Form<LoginFormValues>
-          layout="vertical"
-          requiredMark={false}
-          onFinish={onFinish}
+    <AuthCard title="Đăng nhập">
+      {passwordReset && (
+        <Alert
+          type="success"
+          showIcon
+          title="Đã đặt lại mật khẩu. Đăng nhập bằng mật khẩu mới"
           style={{ marginTop: 16 }}
+        />
+      )}
+      {errorMessage && (
+        <Alert type="error" showIcon title={errorMessage} style={{ marginTop: 16 }} />
+      )}
+      <Form<LoginFormValues>
+        layout="vertical"
+        requiredMark={false}
+        onFinish={onFinish}
+        style={{ marginTop: 16 }}
+      >
+        <Form.Item
+          label="Tên đăng nhập"
+          name="username"
+          rules={[{ required: true, whitespace: true, message: 'Nhập tên đăng nhập' }]}
         >
-          <Form.Item
-            label="Tên đăng nhập"
-            name="username"
-            rules={[{ required: true, whitespace: true, message: 'Nhập tên đăng nhập' }]}
-          >
-            <Input autoFocus autoComplete="username" maxLength={ADMIN_USERNAME_MAX_LENGTH} />
-          </Form.Item>
-          <Form.Item
-            label="Mật khẩu"
-            name="password"
-            rules={[{ required: true, message: 'Nhập mật khẩu' }]}
-          >
-            <Input.Password autoComplete="current-password" maxLength={ADMIN_PASSWORD_MAX_LENGTH} />
-          </Form.Item>
-          <Form.Item style={{ marginBottom: 0 }}>
-            <Button type="primary" htmlType="submit" block loading={login.isPending}>
-              Đăng nhập
-            </Button>
-          </Form.Item>
-        </Form>
-      </Card>
-    </div>
+          <Input autoFocus autoComplete="username" maxLength={ADMIN_USERNAME_MAX_LENGTH} />
+        </Form.Item>
+        <Form.Item
+          label="Mật khẩu"
+          name="password"
+          rules={[{ required: true, message: 'Nhập mật khẩu' }]}
+        >
+          <Input.Password autoComplete="current-password" maxLength={ADMIN_PASSWORD_MAX_LENGTH} />
+        </Form.Item>
+        <Form.Item style={{ marginBottom: 0 }}>
+          <Button type="primary" htmlType="submit" block loading={login.isPending}>
+            Đăng nhập
+          </Button>
+        </Form.Item>
+      </Form>
+      <ForgotPasswordHint />
+    </AuthCard>
   );
 }

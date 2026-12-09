@@ -36,8 +36,10 @@ import {
   CompanySettingsDto,
   LicenseSettingsDto,
   SmtpSettingsDto,
+  SmtpTestDto,
 } from './dto/settings.dto';
 import { SettingsService } from './settings.service';
+import { SmtpMailService } from './smtp-mail.service';
 
 /** Phần của file multer (bộ nhớ) mà route logo dùng. Khai báo tại chỗ, không cần `@types/multer`. */
 interface UploadedLogoFile {
@@ -53,7 +55,10 @@ interface UploadedLogoFile {
 @UseGuards(JwtAdminGuard, RolesGuard)
 @Roles(AdminRole.ADMIN)
 export class SettingsController {
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly mail: SmtpMailService,
+  ) {}
 
   @Get('public')
   @Roles(AdminRole.ADMIN, AdminRole.STAFF)
@@ -129,5 +134,15 @@ export class SettingsController {
   @Put('smtp')
   updateSmtp(@Body() body: SmtpSettingsDto, @CurrentUser() me: AdminMe): Promise<SmtpSettings> {
     return this.settings.updateSmtp(body, me.id);
+  }
+
+  /**
+   * Gửi email thử tới `to` bằng cấu hình SMTP đã lưu. Không đổi dữ liệu nên không ghi nhật ký.
+   * Chưa cấu hình: 400 `SMTP_NOT_CONFIGURED`; gửi lỗi: 502 `SMTP_SEND_FAILED`.
+   */
+  @Post('smtp/test')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  sendSmtpTest(@Body() body: SmtpTestDto): Promise<void> {
+    return this.mail.sendTest(body.to);
   }
 }

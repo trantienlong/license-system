@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_PASSWORD_MAX_LENGTH,
   ADMIN_PASSWORD_MIN_LENGTH,
+  PASSWORD_RESET_TTL_MINUTES,
+  RESET_TOKEN_MAX_LENGTH,
   adminChangePasswordSchema,
+  adminForgotPasswordSchema,
   adminLoginSchema,
+  adminNewPasswordSchema,
+  adminResetPasswordSchema,
 } from '../index';
 
 describe('adminLoginSchema', () => {
@@ -122,5 +127,80 @@ describe('adminChangePasswordSchema', () => {
       adminChangePasswordSchema.safeParse({ currentPassword: 'p', newPassword: 'n'.repeat(8) })
         .success,
     ).toBe(true);
+  });
+});
+
+describe('adminNewPasswordSchema', () => {
+  it('is the newPassword rule of the change-password schema', () => {
+    expect(adminChangePasswordSchema.shape.newPassword).toBe(adminNewPasswordSchema);
+    expect(adminResetPasswordSchema.shape.newPassword).toBe(adminNewPasswordSchema);
+  });
+
+  it('accepts 8 to 256 characters as is', () => {
+    expect(adminNewPasswordSchema.parse(' 1234567')).toBe(' 1234567');
+    expect(adminNewPasswordSchema.safeParse('p'.repeat(ADMIN_PASSWORD_MAX_LENGTH)).success).toBe(
+      true,
+    );
+  });
+
+  it('rejects 7 characters with the Vietnamese message, and more than 256 characters', () => {
+    expect(adminNewPasswordSchema.safeParse('1234567').error?.issues[0]?.message).toBe(
+      'Mật khẩu mới phải có ít nhất 8 ký tự.',
+    );
+    expect(adminNewPasswordSchema.safeParse('p'.repeat(257)).success).toBe(false);
+  });
+});
+
+describe('adminForgotPasswordSchema', () => {
+  it('trims and lowercases the username like the login form, stripping unknown keys', () => {
+    expect(adminForgotPasswordSchema.parse({ username: '  AdMin ', email: 'x' })).toEqual({
+      username: 'admin',
+    });
+  });
+
+  it.each([
+    ['a missing username', {}],
+    ['an empty username', { username: '' }],
+    ['a blank username', { username: '   ' }],
+    ['a username over 100 characters', { username: 'a'.repeat(101) }],
+    ['a numeric username', { username: 123 }],
+  ])('rejects %s on the username field', (_name, input) => {
+    const result = adminForgotPasswordSchema.safeParse(input);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['username']);
+  });
+});
+
+describe('adminResetPasswordSchema', () => {
+  const TOKEN = 'Abc_-123'.repeat(5);
+
+  it('keeps the token and the new password as is (no trim)', () => {
+    expect(
+      adminResetPasswordSchema.parse({ token: ` ${TOKEN}`, newPassword: ' mật khẩu ', x: 1 }),
+    ).toEqual({ token: ` ${TOKEN}`, newPassword: ' mật khẩu ' });
+  });
+
+  it('expires reset links after 30 minutes and accepts tokens up to 128 characters', () => {
+    expect(PASSWORD_RESET_TTL_MINUTES).toBe(30);
+    expect(RESET_TOKEN_MAX_LENGTH).toBe(128);
+    expect(
+      adminResetPasswordSchema.safeParse({ token: 't'.repeat(128), newPassword: '12345678' })
+        .success,
+    ).toBe(true);
+    expect(
+      adminResetPasswordSchema.safeParse({ token: 't', newPassword: '12345678' }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['a missing token', { newPassword: '12345678' }, 'token'],
+    ['an empty token', { token: '', newPassword: '12345678' }, 'token'],
+    ['a token over 128 characters', { token: 't'.repeat(129), newPassword: '12345678' }, 'token'],
+    ['a 7-character new password', { token: TOKEN, newPassword: '1234567' }, 'newPassword'],
+    ['a missing new password', { token: TOKEN }, 'newPassword'],
+  ])('rejects %s', (_name, input, field) => {
+    const result = adminResetPasswordSchema.safeParse(input);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual([field]);
   });
 });

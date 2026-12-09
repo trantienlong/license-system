@@ -7,9 +7,11 @@ import { AdminLayout } from './layouts/admin-layout';
 import { PAGES, type AppPage } from './navigation';
 import { AuditPage } from './pages/audit/audit-page';
 import { ChangePasswordPage } from './pages/change-password/change-password-page';
+import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
+import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
 import { SettingsPage } from './pages/settings/settings-page';
 import { StaffPage } from './pages/staff/staff-page';
 
@@ -35,12 +37,15 @@ function pageRoute(page: AppPage) {
 
 /**
  * Mọi route của web admin. Trang lấy từ `PAGES`; trang `adminOnly` nằm trong `RequireRole`.
+ * `/login`, `/forgot-password`, `/reset-password` công khai (ngoài `RequireAuth`).
  * `/change-password` cần đăng nhập nhưng nằm ngoài khung (không có sidebar), như trang đăng nhập.
  */
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
         <Route element={<AdminLayout />}>

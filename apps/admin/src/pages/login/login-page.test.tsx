@@ -14,6 +14,8 @@ import {
 } from '../../test-utils';
 
 const TOKEN = 'login-token';
+const FORGOT_STATUS_URL = '/auth/forgot-password/status';
+const CONTACT_ADMIN = 'Liên hệ Admin để đặt lại mật khẩu';
 
 function fillAndSubmit(username: string, password: string) {
   fireEvent.change(screen.getByLabelText('Tên đăng nhập'), { target: { value: username } });
@@ -30,6 +32,8 @@ function loginApi(loginReply: FakeReply, me = ADMIN_ME) {
         return { status: 200, data: me };
       case '/auth/refresh':
         return apiError(401, ErrorCode.UNAUTHORIZED);
+      case FORGOT_STATUS_URL:
+        return { status: 200, data: { enabled: false } };
       default:
         return { status: 404, data: {} };
     }
@@ -108,7 +112,8 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Nhập tên đăng nhập')).toBeInTheDocument();
     expect(screen.getByText('Nhập mật khẩu')).toBeInTheDocument();
-    expect(api.calls).toHaveLength(0);
+    // Chỉ có lời gọi đọc cờ quên mật khẩu, không có đăng nhập.
+    expect(api.calls.map((call) => call.url)).toEqual([FORGOT_STATUS_URL]);
   });
 
   it('treats a blank username as empty', async () => {
@@ -118,7 +123,7 @@ describe('LoginPage', () => {
     fillAndSubmit('   ', 'x');
 
     expect(await screen.findByText('Nhập tên đăng nhập')).toBeInTheDocument();
-    expect(api.calls).toHaveLength(0);
+    expect(api.callsTo('/auth/login')).toHaveLength(0);
   });
 
   it('returns to the page that required login', async () => {
@@ -183,5 +188,54 @@ describe('LoginPage', () => {
       resolveLogin(apiError(401, ErrorCode.INVALID_CREDENTIALS));
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('Sai tên đăng nhập hoặc mật khẩu.');
+  });
+
+  describe('forgot password hint', () => {
+    it('shows the "Quên mật khẩu?" link when SMTP is configured and opens /forgot-password', async () => {
+      const api = mockApi((config) =>
+        config.url === FORGOT_STATUS_URL
+          ? { status: 200, data: { enabled: true } }
+          : { status: 404, data: {} },
+      );
+      renderApp('/login');
+
+      const link = await screen.findByRole('link', { name: 'Quên mật khẩu?' });
+      expect(screen.queryByText(CONTACT_ADMIN)).not.toBeInTheDocument();
+      expect(api.callsTo(FORGOT_STATUS_URL)).toHaveLength(1);
+      expect(authHeader(api.callsTo(FORGOT_STATUS_URL)[0]!)).toBeUndefined();
+
+      fireEvent.click(link);
+      expect(await screen.findByRole('heading', { name: 'Quên mật khẩu' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['SMTP is not configured', { status: 200, data: { enabled: false } }],
+      ['the status fails to load', apiError(500, ErrorCode.INTERNAL_ERROR)],
+      ['the network is down', 'network'],
+    ] as const)('asks to contact the Admin when %s', async (_name, reply) => {
+      mockApi((config) => (config.url === FORGOT_STATUS_URL ? reply : { status: 404, data: {} }));
+      renderApp('/login');
+
+      expect(await screen.findByText(CONTACT_ADMIN)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Quên mật khẩu?' })).not.toBeInTheDocument();
+    });
+
+    it('shows neither the link nor the contact text while the status loads', async () => {
+      const api = mockApi(() => new Promise<FakeReply>(() => undefined));
+      renderApp('/login');
+
+      await waitFor(() => expect(api.callsTo(FORGOT_STATUS_URL)).toHaveLength(1));
+      expect(screen.queryByRole('link', { name: 'Quên mật khẩu?' })).not.toBeInTheDocument();
+      expect(screen.queryByText(CONTACT_ADMIN)).not.toBeInTheDocument();
+    });
+
+    it('does not load the status when an authenticated user is sent away from /login', async () => {
+      const api = mockApi(() => ({ status: 404, data: {} }));
+      renderApp('/login', { me: ADMIN_ME });
+
+      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(api.callsTo(FORGOT_STATUS_URL)).toHaveLength(0);
+    });
   });
 });

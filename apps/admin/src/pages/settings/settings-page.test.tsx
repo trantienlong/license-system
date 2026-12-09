@@ -284,6 +284,59 @@ describe('SettingsPage', () => {
         expect(screen.getByLabelText('Mật khẩu SMTP')).toHaveValue(SMTP_PASSWORD_MASK),
       );
     });
+
+    it('sends a test email to the trimmed recipient with POST /settings/smtp/test', async () => {
+      const api = await renderLoaded(
+        settingsApi({ 'post /settings/smtp/test': () => ({ status: 204 }) }),
+      );
+
+      expect(within(card('SMTP')).getByText('Gửi bằng cấu hình đã lưu.')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Email nhận thử'), {
+        target: { value: ' nhan@example.com ' },
+      });
+      fireEvent.click(within(card('SMTP')).getByRole('button', { name: 'Gửi email thử' }));
+
+      await waitFor(() => expect(callsOf(api, 'post', '/settings/smtp/test')).toHaveLength(1));
+      expect(body(callsOf(api, 'post', '/settings/smtp/test')[0]!)).toStrictEqual({
+        to: 'nhan@example.com',
+      });
+      expect(await screen.findByText('Đã gửi email thử.')).toBeInTheDocument();
+      // Gửi thử không lưu cấu hình.
+      expect(callsOf(api, 'put', '/settings/smtp')).toHaveLength(0);
+    });
+
+    it.each([
+      [
+        '502 SMTP_SEND_FAILED',
+        apiError(502, ErrorCode.SMTP_SEND_FAILED),
+        ERROR_MESSAGES.SMTP_SEND_FAILED,
+      ],
+      [
+        '400 SMTP_NOT_CONFIGURED',
+        apiError(400, ErrorCode.SMTP_NOT_CONFIGURED),
+        ERROR_MESSAGES.SMTP_NOT_CONFIGURED,
+      ],
+    ] as const)('shows the Vietnamese message of %s', async (_name, reply, text) => {
+      await renderLoaded(settingsApi({ 'post /settings/smtp/test': () => reply }));
+
+      fireEvent.change(screen.getByLabelText('Email nhận thử'), {
+        target: { value: 'nhan@example.com' },
+      });
+      fireEvent.click(within(card('SMTP')).getByRole('button', { name: 'Gửi email thử' }));
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText('Đã gửi email thử.')).not.toBeInTheDocument();
+    });
+
+    it('rejects an invalid recipient with the shared schema message and sends nothing', async () => {
+      const api = await renderLoaded();
+
+      fireEvent.change(screen.getByLabelText('Email nhận thử'), { target: { value: 'abc' } });
+      fireEvent.click(within(card('SMTP')).getByRole('button', { name: 'Gửi email thử' }));
+
+      expect(await within(card('SMTP')).findByText('Email nhận không hợp lệ.')).toBeInTheDocument();
+      expect(callsOf(api, 'post', '/settings/smtp/test')).toHaveLength(0);
+    });
   });
 
   describe('Bank card', () => {

@@ -23,6 +23,10 @@ export const ErrorCode = {
   // Quản lý nhân viên (Story 1.10)
   USERNAME_TAKEN: 'USERNAME_TAKEN',
   STAFF_HAS_CUSTOMERS: 'STAFF_HAS_CUSTOMERS',
+  // Quên mật khẩu web admin, email thử SMTP (Story 1.7)
+  RESET_TOKEN_INVALID: 'RESET_TOKEN_INVALID',
+  SMTP_NOT_CONFIGURED: 'SMTP_NOT_CONFIGURED',
+  SMTP_SEND_FAILED: 'SMTP_SEND_FAILED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

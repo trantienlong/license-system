@@ -34,6 +34,7 @@ describe('JSON request logging (e2e)', () => {
       .post('/api/test-probe/echo')
       .set('Authorization', 'Bearer auth-SECRET-3')
       .set('Cookie', 'r=cookie-SECRET-4')
+      .set('Referer', 'http://localhost:5173/reset-password?token=referer-SECRET-6')
       .send({ password: 'pw-SECRET-1', token: 'tok-SECRET-2' })
       .expect(200)
       .expect({ ok: true });
@@ -51,6 +52,7 @@ describe('JSON request logging (e2e)', () => {
     const headers = (line.req as { headers: Record<string, string> }).headers;
     expect(headers.authorization).toBe('[REDACTED]');
     expect(headers.cookie).toBe('[REDACTED]');
+    expect(headers.referer).toBe('[REDACTED]');
 
     // Mọi dòng là JSON hợp lệ (lines() dùng JSON.parse), kể cả log khởi động của Nest.
     const lines = stream.lines();

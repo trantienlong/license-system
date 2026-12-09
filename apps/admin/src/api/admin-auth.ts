@@ -1,8 +1,11 @@
 import type {
   AdminChangePasswordInput,
+  AdminForgotPasswordInput,
   AdminLoginInput,
   AdminMe,
+  AdminResetPasswordInput,
   AdminTokenResponse,
+  ForgotPasswordStatus,
 } from '@license-system/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../auth/auth-store';
@@ -27,6 +30,22 @@ export async function fetchMe(): Promise<AdminMe> {
 export async function changePassword(input: AdminChangePasswordInput): Promise<AdminMe> {
   const { data } = await http.post<AdminMe>('/auth/change-password', input);
   return data;
+}
+
+/** `GET /auth/forgot-password/status` (công khai): SMTP đã cấu hình chưa. */
+export async function fetchForgotPasswordStatus(): Promise<ForgotPasswordStatus> {
+  const { data } = await http.get<ForgotPasswordStatus>('/auth/forgot-password/status');
+  return data;
+}
+
+/** `POST /auth/forgot-password` (công khai). Server luôn trả 204, có gửi email hay không. */
+export async function requestPasswordReset(input: AdminForgotPasswordInput): Promise<void> {
+  await http.post('/auth/forgot-password', input);
+}
+
+/** `POST /auth/reset-password` (công khai): đặt mật khẩu mới bằng token của link trong email. */
+export async function resetPassword(input: AdminResetPasswordInput): Promise<void> {
+  await http.post('/auth/reset-password', input);
 }
 
 /**
@@ -96,5 +115,29 @@ export function useRestoreSession() {
     queryFn: restoreSession,
     enabled: status === 'unknown',
     gcTime: 0,
+  });
+}
+
+/** Cờ "Quên mật khẩu?" của trang đăng nhập: `enabled` khi SMTP đã cấu hình. */
+export function useForgotPasswordStatus() {
+  return useQuery({
+    queryKey: ['admin-auth', 'forgot-password-status'],
+    queryFn: fetchForgotPasswordStatus,
+  });
+}
+
+/** Gửi link đặt lại mật khẩu tới email của tài khoản (nếu có). */
+export function useRequestPasswordReset() {
+  return useMutation({ mutationFn: requestPasswordReset });
+}
+
+/**
+ * Đặt lại mật khẩu. Thành công thì server đã thu hồi mọi phiên của người dùng, nên kết thúc cả phiên
+ * phía trình duyệt (nếu có) như khi đăng xuất.
+ */
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: resetPassword,
+    onSuccess: signOutSession,
   });
 }

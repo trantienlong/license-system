@@ -19,4 +19,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   USERNAME_TAKEN: 'Tên đăng nhập đã được dùng.',
   STAFF_HAS_CUSTOMERS:
     'Nhân viên còn khách phụ trách. Chuyển khách sang nhân viên khác trước khi xóa.',
+  RESET_TOKEN_INVALID: 'Link đặt lại mật khẩu đã hết hạn hoặc đã được dùng.',
+  SMTP_NOT_CONFIGURED: 'Chưa cấu hình SMTP. Lưu máy chủ và email người gửi trước.',
+  SMTP_SEND_FAILED: 'Không gửi được email. Kiểm tra lại cấu hình SMTP.',
 });

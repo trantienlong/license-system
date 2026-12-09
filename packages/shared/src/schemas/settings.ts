@@ -105,6 +105,20 @@ export const smtpSettingsSchema = z.object({
 });
 export type SmtpSettingsInput = z.input<typeof smtpSettingsSchema>;
 
+export const SMTP_TEST_TO_MESSAGE = 'Email nhận không hợp lệ.';
+
+/**
+ * Body của `POST /settings/smtp/test` (FR-133): địa chỉ nhận email thử, được trim. Email gửi bằng
+ * cấu hình SMTP đã lưu, không bằng giá trị đang sửa trên form.
+ */
+export const smtpTestSchema = z.object({
+  to: z
+    .string({ error: SMTP_TEST_TO_MESSAGE })
+    .trim()
+    .refine((value) => emailSchema.safeParse(value).success, { error: SMTP_TEST_TO_MESSAGE }),
+});
+export type SmtpTestInput = z.input<typeof smtpTestSchema>;
+
 /** Schema body PUT theo nhóm. */
 export const EDITABLE_SETTINGS_SCHEMAS = Object.freeze({
   company: companySettingsSchema,

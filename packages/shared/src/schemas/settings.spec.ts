@@ -10,6 +10,7 @@ import {
   companySettingsSchema,
   licenseSettingsSchema,
   smtpSettingsSchema,
+  smtpTestSchema,
 } from '../index';
 
 const COMPANY = { name: 'Công ty ABC', address: '1 Lê Lợi', phone: '0901 234 567', zalo: '0901' };
@@ -275,5 +276,26 @@ describe('smtpSettingsSchema', () => {
     expect(messages(smtpSettingsSchema, { ...SMTP, from: 'x' })).toEqual([
       'Email người gửi không hợp lệ.',
     ]);
+  });
+});
+
+describe('smtpTestSchema', () => {
+  it('trims the recipient and strips unknown keys', () => {
+    expect(smtpTestSchema.parse({ to: ' nhan@example.com ', host: 'x' })).toEqual({
+      to: 'nhan@example.com',
+    });
+  });
+
+  it.each([
+    ['an address without @', { to: 'abc' }],
+    ['an empty address', { to: '' }],
+    ['a blank address', { to: '   ' }],
+    ['two addresses', { to: 'a@example.com, b@example.com' }],
+    ['an address with a line break', { to: 'a@example.com\r\nBcc: b@example.com' }],
+    ['a missing address', {}],
+    ['a numeric address', { to: 1 }],
+  ])('rejects %s on the to field with one Vietnamese message', (_name, input) => {
+    expect(invalidFields(smtpTestSchema, input)).toEqual(['to']);
+    expect(messages(smtpTestSchema, input)).toEqual(['Email nhận không hợp lệ.']);
   });
 });

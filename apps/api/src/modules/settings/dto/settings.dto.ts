@@ -3,10 +3,17 @@ import {
   companySettingsSchema,
   licenseSettingsSchema,
   smtpSettingsSchema,
+  smtpTestSchema,
 } from '@license-system/shared';
 import { createZodDto } from 'nestjs-zod';
 
-export { bankSettingsSchema, companySettingsSchema, licenseSettingsSchema, smtpSettingsSchema };
+export {
+  bankSettingsSchema,
+  companySettingsSchema,
+  licenseSettingsSchema,
+  smtpSettingsSchema,
+  smtpTestSchema,
+};
 
 /** Body của `PUT /settings/company`. */
 export class CompanySettingsDto extends createZodDto(companySettingsSchema) {}
@@ -19,3 +26,6 @@ export class LicenseSettingsDto extends createZodDto(licenseSettingsSchema) {}
 
 /** Body của `PUT /settings/smtp`. */
 export class SmtpSettingsDto extends createZodDto(smtpSettingsSchema) {}
+
+/** Body của `POST /settings/smtp/test`. */
+export class SmtpTestDto extends createZodDto(smtpTestSchema) {}

@@ -1,6 +1,12 @@
-import { smtpSettingsSchema, type SmtpSettings } from '@license-system/shared';
-import { Card, Col, Form, Input, InputNumber, Row } from 'antd';
-import { useSettings } from '../../api/settings';
+import {
+  smtpSettingsSchema,
+  smtpTestSchema,
+  type SmtpSettings,
+  type SmtpTestInput,
+} from '@license-system/shared';
+import { App, Button, Card, Col, Divider, Form, Input, InputNumber, Row } from 'antd';
+import { useSendSmtpTest, useSettings } from '../../api/settings';
+import { apiErrorMessage } from '../../utils/api-error';
 import { zodRule } from '../../utils/zod-rule';
 import { SaveButton } from './save-button';
 import { SettingsQueryBody } from './settings-query-body';
@@ -62,12 +68,63 @@ function SmtpForm({ smtp }: { smtp: SmtpSettings }) {
   );
 }
 
+/**
+ * Gửi email thử (FR-133) bằng cấu hình đã lưu, không bằng giá trị đang sửa trên form phía trên:
+ * Admin lưu trước rồi mới thử.
+ */
+function SmtpTestForm() {
+  const sendTest = useSendSmtpTest();
+  const { message } = App.useApp();
+
+  const onFinish = (values: SmtpTestInput) => {
+    sendTest.mutate(values, {
+      onSuccess: () => {
+        void message.success('Đã gửi email thử.');
+      },
+      onError: (err) => {
+        void message.error(apiErrorMessage(err));
+      },
+    });
+  };
+
+  return (
+    <Form<SmtpTestInput>
+      name="smtp-test"
+      layout="vertical"
+      requiredMark={false}
+      onFinish={onFinish}
+    >
+      <Form.Item
+        label="Email nhận thử"
+        name="to"
+        extra="Gửi bằng cấu hình đã lưu."
+        rules={[zodRule(smtpTestSchema.shape.to)]}
+      >
+        <Input placeholder="ban@example.com" autoComplete="email" />
+      </Form.Item>
+      <Form.Item style={{ marginBottom: 0 }}>
+        <Button htmlType="submit" loading={sendTest.isPending}>
+          Gửi email thử
+        </Button>
+      </Form.Item>
+    </Form>
+  );
+}
+
 /** Card "SMTP" (FR-133, không bắt buộc): máy chủ gửi mail cho quên mật khẩu web admin. */
 export function SmtpCard() {
   const smtp = useSettings('smtp');
   return (
     <Card title="SMTP">
-      <SettingsQueryBody query={smtp}>{(data) => <SmtpForm smtp={data} />}</SettingsQueryBody>
+      <SettingsQueryBody query={smtp}>
+        {(data) => (
+          <>
+            <SmtpForm smtp={data} />
+            <Divider />
+            <SmtpTestForm />
+          </>
+        )}
+      </SettingsQueryBody>
     </Card>
   );
 }

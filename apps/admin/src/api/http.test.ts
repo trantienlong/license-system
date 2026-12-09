@@ -240,20 +240,25 @@ describe('http', () => {
     },
   );
 
-  it.each(['/auth/login', '/auth/refresh', '/auth/logout', '/auth/logout?from=menu'])(
-    'returns a 401 from %s as is, without refreshing',
-    async (url) => {
-      startSession();
-      const api = mockApi(() => apiError(401, ErrorCode.INVALID_CREDENTIALS));
+  it.each([
+    '/auth/login',
+    '/auth/refresh',
+    '/auth/logout',
+    '/auth/logout?from=menu',
+    '/auth/forgot-password',
+    '/auth/forgot-password/status',
+    '/auth/reset-password',
+  ])('returns a 401 from %s as is, without refreshing', async (url) => {
+    startSession();
+    const api = mockApi(() => apiError(401, ErrorCode.INVALID_CREDENTIALS));
 
-      await expect(http.post(url)).rejects.toMatchObject({
-        response: { status: 401, data: { error: { code: ErrorCode.INVALID_CREDENTIALS } } },
-      });
+    await expect(http.post(url)).rejects.toMatchObject({
+      response: { status: 401, data: { error: { code: ErrorCode.INVALID_CREDENTIALS } } },
+    });
 
-      expect(api.calls).toHaveLength(1);
-      expect(useAuthStore.getState().status).toBe('authenticated');
-    },
-  );
+    expect(api.calls).toHaveLength(1);
+    expect(useAuthStore.getState().status).toBe('authenticated');
+  });
 
   it('does not refresh a 401 when there is no session', async () => {
     useAuthStore.getState().clear();

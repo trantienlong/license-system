@@ -10,7 +10,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { AdminMe, AdminTokenResponse } from '@license-system/shared';
+import type { AdminMe, AdminTokenResponse, ForgotPasswordStatus } from '@license-system/shared';
 import type { Request, Response } from 'express';
 import { toAdminMe } from '../../common/auth/admin-request';
 import { AllowMustChangePassword } from '../../common/auth/allow-must-change-password.decorator';
@@ -23,7 +23,10 @@ import { ENV } from '../../config/config.module';
 import type { Env } from '../../config/env';
 import { type AdminSession, AdminAuthService } from './admin-auth.service';
 import { AdminChangePasswordDto } from './dto/admin-change-password.dto';
+import { AdminForgotPasswordDto } from './dto/admin-forgot-password.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
+import { AdminResetPasswordDto } from './dto/admin-reset-password.dto';
+import { PasswordResetService } from './password-reset.service';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie';
 import type { RequestMeta } from './refresh-tokens.service';
 
@@ -53,6 +56,7 @@ function rejectsRefreshToken(err: unknown): boolean {
 export class AdminAuthController {
   constructor(
     private readonly auth: AdminAuthService,
+    private readonly passwordReset: PasswordResetService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -122,5 +126,34 @@ export class AdminAuthController {
     @Req() req: Request,
   ): Promise<AdminMe> {
     return this.auth.changePassword(user.id, body, readRefreshCookie(req));
+  }
+
+  /**
+   * Công khai: trang đăng nhập hỏi có hiện link "Quên mật khẩu?" không. Trả đúng
+   * `{ enabled }` (SMTP đã cấu hình), không có dữ liệu SMTP nào khác.
+   */
+  @Get('forgot-password/status')
+  forgotPasswordStatus(): Promise<ForgotPasswordStatus> {
+    return this.passwordReset.status();
+  }
+
+  /**
+   * Công khai: gửi link đặt lại mật khẩu qua email (FR-04). Luôn 204 không body với mọi username
+   * hợp lệ (có email, không email, không tồn tại, bị tắt, SMTP chưa cấu hình), không chờ SMTP.
+   */
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  forgotPassword(@Body() body: AdminForgotPasswordDto): Promise<void> {
+    return this.passwordReset.request(body);
+  }
+
+  /**
+   * Công khai: đặt mật khẩu mới bằng token của link (dùng một lần, sống 30 phút), thu hồi mọi phiên.
+   * Token không dùng được: 400 `RESET_TOKEN_INVALID`.
+   */
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  resetPassword(@Body() body: AdminResetPasswordDto): Promise<void> {
+    return this.passwordReset.reset(body);
   }
 }

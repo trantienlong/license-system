@@ -6,6 +6,8 @@ import {
   type EditableSettings,
   type EditableSettingsInput,
   type PublicSettings,
+  type SmtpTestInput,
+  smtpTestSchema,
 } from '@license-system/shared';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { http } from './http';
@@ -62,6 +64,14 @@ export async function uploadCompanyLogo(file: File): Promise<CompanySettings> {
   form.append('file', file);
   const { data } = await http.post<CompanySettings>(LOGO_URL, form);
   return data;
+}
+
+/**
+ * `POST /settings/smtp/test` (ADMIN): gửi email thử tới `to` bằng cấu hình SMTP đã lưu. Body đi qua
+ * schema dùng chung với API (trim) trước khi gửi.
+ */
+export async function sendSmtpTest(input: SmtpTestInput): Promise<void> {
+  await http.post('/settings/smtp/test', smtpTestSchema.parse(input));
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -140,4 +150,8 @@ export function useCompanyLogo(logoKey: string | null) {
     enabled: logoKey !== null,
     staleTime: Infinity,
   });
+}
+
+export function useSendSmtpTest() {
+  return useMutation({ mutationFn: sendSmtpTest });
 }

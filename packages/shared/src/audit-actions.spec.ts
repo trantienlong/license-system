@@ -26,6 +26,11 @@ describe('AuditAction', () => {
     expect(AUDIT_ACTION_LABELS.PASSWORD_CHANGE).toBe('Tự đổi mật khẩu');
   });
 
+  it('has the email password reset of Story 1.7', () => {
+    expect(AuditAction.PASSWORD_RESET).toBe('PASSWORD_RESET');
+    expect(AUDIT_ACTION_LABELS.PASSWORD_RESET).toBe('Đặt lại mật khẩu qua email');
+  });
+
   it('has the settings update of Story 1.9', () => {
     expect(AuditAction.SETTINGS_UPDATE).toBe('SETTINGS_UPDATE');
     expect(AUDIT_ACTION_LABELS.SETTINGS_UPDATE).toBe('Sửa cấu hình');

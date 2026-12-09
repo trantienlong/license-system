@@ -14,7 +14,10 @@ export const LOG_DESTINATION = Symbol('LOG_DESTINATION');
 
 export const REQUEST_ID_HEADER = 'X-Request-Id';
 
-/** Tùy chọn pino-http: log JSON, mỗi request một `requestId`, che header nhạy cảm, không log body. */
+/**
+ * Tùy chọn pino-http: log JSON, mỗi request một `requestId`, che header nhạy cảm, không log body.
+ * `referer` bị che vì có thể chứa token của trang web admin (`/reset-password?token=…`).
+ */
 export function pinoHttpOptions(env: Env): Options<IncomingMessage, ServerResponse> {
   return {
     level: env.LOG_LEVEL,
@@ -26,7 +29,12 @@ export function pinoHttpOptions(env: Env): Options<IncomingMessage, ServerRespon
     },
     customProps: (req) => ({ requestId: req.id }),
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers.referer',
+        'res.headers["set-cookie"]',
+      ],
       censor: '[REDACTED]',
     },
   };
