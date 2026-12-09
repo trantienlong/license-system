@@ -16,4 +16,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   ACCOUNT_DISABLED: 'Tài khoản đã bị khóa. Liên hệ Admin.',
   MUST_CHANGE_PASSWORD: 'Bạn cần đổi mật khẩu trước khi tiếp tục.',
   INVALID_CURRENT_PASSWORD: 'Mật khẩu hiện tại không đúng.',
+  USERNAME_TAKEN: 'Tên đăng nhập đã được dùng.',
+  STAFF_HAS_CUSTOMERS:
+    'Nhân viên còn khách phụ trách. Chuyển khách sang nhân viên khác trước khi xóa.',
 });

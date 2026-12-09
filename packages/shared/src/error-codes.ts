@@ -20,6 +20,9 @@ export const ErrorCode = {
   // Đổi mật khẩu web admin (Story 1.6)
   MUST_CHANGE_PASSWORD: 'MUST_CHANGE_PASSWORD',
   INVALID_CURRENT_PASSWORD: 'INVALID_CURRENT_PASSWORD',
+  // Quản lý nhân viên (Story 1.10)
+  USERNAME_TAKEN: 'USERNAME_TAKEN',
+  STAFF_HAS_CUSTOMERS: 'STAFF_HAS_CUSTOMERS',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

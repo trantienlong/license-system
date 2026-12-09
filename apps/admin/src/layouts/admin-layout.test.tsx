@@ -119,6 +119,7 @@ describe('AdminLayout', () => {
   });
 
   it('lets ADMIN open /staff', () => {
+    mockApi(() => ({ status: 200, data: { items: [], total: 0, page: 1, pageSize: 20 } }));
     renderApp('/staff', { me: ADMIN_ME });
 
     expect(screen.getByRole('heading', { name: 'Nhân viên' })).toBeInTheDocument();

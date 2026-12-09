@@ -381,7 +381,7 @@ model Order {
   @@index([customerId, createdAt])
   @@index([status, paidAt])
   @@index([createdById, paidAt])
-  @@index([creditedToId, paidAt])   // cột và index thêm bằng migration ở Story 1.10 (schema Story 1.2 chưa có)
+  @@index([creditedToId, paidAt])   // cột và index thêm bằng migration ở Story 1.10
 }
 
 model DiscountCode {
@@ -666,7 +666,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Nhóm | Endpoint | Quyền |
 |---|---|---|
 | Auth | `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/change-password` · `POST /auth/forgot-password` · `POST /auth/reset-password` | Công khai / đã đăng nhập |
-| Nhân viên | `GET/POST /staff` · `GET/PATCH/DELETE /staff/:id` · `POST /staff/:id/reset-password` | ADMIN |
+| Nhân viên | `GET/POST /staff` · `GET/PATCH/DELETE /staff/:id` · `POST /staff/:id/reset-password` (chỉ tài khoản STAFF; Admin tạo bằng CLI) | ADMIN |
 | Khách | `GET/POST /customers` · `GET/PATCH/DELETE /customers/:id` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/lock` · `/unlock` · `/reset-password` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/set-expiry` {expiryDate (`YYYY-MM-DD`), reason} | ADMIN |

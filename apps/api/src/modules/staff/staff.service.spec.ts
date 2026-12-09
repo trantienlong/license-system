@@ -1,0 +1,309 @@
+import { AuditAction, AuditEntityType, ErrorCode } from '@license-system/shared';
+import type { AuditService } from '../../common/audit/audit.service';
+import type { AdminUserCache } from '../../common/auth/admin-user.cache';
+import { AppException } from '../../common/errors/app.exception';
+import { Prisma } from '../../generated/prisma/client';
+import type { PrismaService } from '../../prisma/prisma.service';
+import type { RefreshTokensService } from '../admin-auth/refresh-tokens.service';
+import { StaffService } from './staff.service';
+
+const STAFF_ID = '6f1c0000-0000-4000-8000-000000000002';
+const ACTOR_ID = '6f1c0000-0000-4000-8000-000000000001';
+const NOW = new Date('2026-12-15T05:00:00Z');
+
+function staffRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: STAFF_ID,
+    username: 'an.nguyen',
+    fullName: 'Nguyễn Văn An',
+    phone: null,
+    zalo: null,
+    email: null,
+    commissionRate: new Prisma.Decimal('10.50'),
+    isActive: true,
+    mustChangePassword: false,
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+    ...overrides,
+  };
+}
+
+/** Service với Prisma, nhật ký, token, cache giả. `steps` ghi thứ tự các bước. */
+function setup({ existing = staffRow() as unknown, createError = null as unknown } = {}) {
+  const steps: string[] = [];
+  const tx = {
+    $executeRaw: jest.fn(() => {
+      steps.push('lock');
+      return Promise.resolve(0);
+    }),
+    adminUser: {
+      create: jest.fn(() => {
+        steps.push('create');
+        return createError ? Promise.reject(createError) : Promise.resolve(staffRow());
+      }),
+      updateMany: jest.fn(() => {
+        steps.push('update');
+        return Promise.resolve({ count: 1 });
+      }),
+      findFirst: jest.fn(() => Promise.resolve(existing)),
+      findUniqueOrThrow: jest.fn(() => Promise.resolve(existing)),
+    },
+    customer: { count: jest.fn(() => Promise.resolve(0)) },
+  };
+  const prisma = {
+    adminUser: { findFirst: jest.fn(() => Promise.resolve(existing)) },
+    order: { groupBy: jest.fn(() => Promise.resolve([])) },
+    customer: { groupBy: jest.fn(() => Promise.resolve([])) },
+    $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => {
+      steps.push('begin');
+      return fn(tx).then((result) => {
+        steps.push('commit');
+        return result;
+      });
+    }),
+  };
+  const audit = {
+    log: jest.fn(() => {
+      steps.push('audit');
+      return Promise.resolve();
+    }),
+  };
+  const refreshTokens = {
+    revokeUserTokensIn: jest.fn(() => {
+      steps.push('revoke');
+      return Promise.resolve(1);
+    }),
+  };
+  const users = { invalidate: jest.fn(() => steps.push('invalidate')) };
+  const service = new StaffService(
+    prisma as unknown as PrismaService,
+    audit as unknown as AuditService,
+    refreshTokens as unknown as RefreshTokensService,
+    users as unknown as AdminUserCache,
+    { now: () => NOW },
+  );
+  return { service, prisma, tx, audit, refreshTokens, users, steps };
+}
+
+async function errorOf(promise: Promise<unknown>): Promise<AppException> {
+  const err = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(AppException);
+  return err as AppException;
+}
+
+const CREATE = {
+  fullName: 'Nguyễn Văn An',
+  username: 'an.nguyen',
+  password: 'Temp-Pass-1',
+  phone: null,
+  zalo: null,
+  email: null,
+  commissionRate: 10.5,
+  isActive: true,
+};
+
+describe('StaffService.create', () => {
+  it('answers USERNAME_TAKEN without hashing or writing when a live account has the username', async () => {
+    const { service, prisma } = setup();
+    const err = await errorOf(service.create(CREATE, ACTOR_ID));
+    expect(err.code).toBe(ErrorCode.USERNAME_TAKEN);
+    expect(err.getStatus()).toBe(409);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('maps a concurrent unique violation (P2002) to USERNAME_TAKEN', async () => {
+    const { service } = setup({ existing: null, createError: { code: 'P2002' } });
+    const err = await errorOf(service.create(CREATE, ACTOR_ID));
+    expect(err.code).toBe(ErrorCode.USERNAME_TAKEN);
+  });
+
+  it('rethrows other errors', async () => {
+    const boom = new Error('boom');
+    const { service } = setup({ existing: null, createError: boom });
+    await expect(service.create(CREATE, ACTOR_ID)).rejects.toBe(boom);
+  });
+
+  it('creates a STAFF that must change password and audits it without the password', async () => {
+    const { service, tx, audit } = setup({ existing: null });
+    const item = await service.create(CREATE, ACTOR_ID);
+    expect(item).toMatchObject({ username: 'an.nguyen', commissionRate: 10.5, monthRevenue: 0 });
+    expect(tx.adminUser.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          role: 'STAFF',
+          mustChangePassword: true,
+          createdById: ACTOR_ID,
+        }),
+      }),
+    );
+    const [entry] = audit.log.mock.calls[0] as unknown as [{ after: Record<string, unknown> }];
+    expect(entry).toMatchObject({ action: AuditAction.STAFF_CREATE, entityId: STAFF_ID });
+    expect(entry.after).toMatchObject({ mustChangePassword: true, username: 'an.nguyen' });
+    expect(JSON.stringify(entry)).not.toContain('Temp-Pass-1');
+    expect(entry.after).not.toHaveProperty('customerCount');
+  });
+});
+
+describe('StaffService.update', () => {
+  it('does not write or audit when nothing changes (decimal compared as a number)', async () => {
+    const { service, prisma, audit, users } = setup();
+    const item = await service.update(STAFF_ID, {
+      fullName: 'Nguyễn Văn An',
+      commissionRate: 10.5,
+      email: null,
+      isActive: true,
+    });
+    expect(item.commissionRate).toBe(10.5);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+    expect(users.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('audits only the changed fields as STAFF_UPDATE and invalidates the cache after commit', async () => {
+    const { service, audit, steps, refreshTokens } = setup();
+    await service.update(STAFF_ID, { fullName: 'An', phone: '0901', commissionRate: 10.5 });
+    expect(audit.log).toHaveBeenCalledWith(
+      {
+        action: AuditAction.STAFF_UPDATE,
+        entityType: AuditEntityType.ADMIN_USER,
+        entityId: STAFF_ID,
+        before: { fullName: 'Nguyễn Văn An', phone: null },
+        after: { fullName: 'An', phone: '0901' },
+      },
+      expect.anything(),
+    );
+    expect(refreshTokens.revokeUserTokensIn).not.toHaveBeenCalled();
+    expect(steps).toEqual(['begin', 'update', 'audit', 'commit', 'invalidate']);
+  });
+
+  it('deactivates with STAFF_DEACTIVATE, revoking tokens inside the locked transaction', async () => {
+    const { service, audit, steps } = setup();
+    await service.update(STAFF_ID, { isActive: false });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: AuditAction.STAFF_DEACTIVATE,
+        before: { isActive: true },
+        after: { isActive: false },
+      }),
+      expect.anything(),
+    );
+    expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
+  });
+
+  it('activates with STAFF_ACTIVATE', async () => {
+    const { service, audit, refreshTokens } = setup({ existing: staffRow({ isActive: false }) });
+    await service.update(STAFF_ID, { isActive: true });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: AuditAction.STAFF_ACTIVATE }),
+      expect.anything(),
+    );
+    expect(refreshTokens.revokeUserTokensIn).not.toHaveBeenCalled();
+  });
+
+  it('uses STAFF_UPDATE when isActive changes along with other fields', async () => {
+    const { service, audit, refreshTokens } = setup();
+    await service.update(STAFF_ID, { isActive: false, zalo: 'an' });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: AuditAction.STAFF_UPDATE }),
+      expect.anything(),
+    );
+    expect(refreshTokens.revokeUserTokensIn).toHaveBeenCalled();
+  });
+});
+
+describe('StaffService not found', () => {
+  it.each(['not-a-uuid', '123', `${STAFF_ID}x`])(
+    'answers 404 for id %s without touching the DB',
+    async (id) => {
+      const { service, prisma } = setup();
+      for (const call of [
+        service.get(id),
+        service.update(id, { fullName: 'x' }),
+        service.resetPassword(id),
+        service.remove(id),
+      ]) {
+        expect((await errorOf(call)).code).toBe(ErrorCode.NOT_FOUND);
+      }
+      expect(prisma.adminUser.findFirst).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('StaffService id case', () => {
+  it('uses the lowercase id for the token lock, the guard cache and the audit row', async () => {
+    const { service, tx, users, audit } = setup();
+    await service.update(STAFF_ID.toUpperCase(), { isActive: false });
+    expect(tx.$executeRaw).toHaveBeenCalledWith(expect.anything(), expect.anything(), STAFF_ID);
+    expect(users.invalidate).toHaveBeenCalledWith(STAFF_ID);
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ entityId: STAFF_ID }),
+      expect.anything(),
+    );
+  });
+
+  it('removes and resets with the lowercase id', async () => {
+    const { service, users, refreshTokens } = setup();
+    await service.resetPassword(STAFF_ID.toUpperCase());
+    await service.remove(STAFF_ID.toUpperCase());
+    expect(users.invalidate.mock.calls).toEqual([[STAFF_ID], [STAFF_ID]]);
+    expect(
+      refreshTokens.revokeUserTokensIn.mock.calls.map((call) => (call as unknown[])[1]),
+    ).toEqual([STAFF_ID, STAFF_ID]);
+  });
+});
+
+describe('StaffService.resetPassword', () => {
+  it('returns a 12-character password, revokes tokens and audits only mustChangePassword', async () => {
+    const { service, audit, steps, tx } = setup();
+    const { tempPassword } = await service.resetPassword(STAFF_ID);
+    expect(tempPassword).toHaveLength(12);
+    expect(tx.adminUser.updateMany).toHaveBeenCalledWith({
+      where: { id: STAFF_ID, role: 'STAFF', deletedAt: null },
+      data: { passwordHash: expect.any(String) as string, mustChangePassword: true },
+    });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: AuditAction.STAFF_PASSWORD_RESET,
+        before: { mustChangePassword: false },
+        after: { mustChangePassword: true },
+      }),
+      expect.anything(),
+    );
+    expect(JSON.stringify(audit.log.mock.calls)).not.toContain(tempPassword);
+    expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
+  });
+});
+
+describe('StaffService.remove', () => {
+  it('answers STAFF_HAS_CUSTOMERS with the count and changes nothing', async () => {
+    const { service, tx, users } = setup();
+    tx.customer.count.mockResolvedValueOnce(2);
+    const err = await errorOf(service.remove(STAFF_ID));
+    expect(err.code).toBe(ErrorCode.STAFF_HAS_CUSTOMERS);
+    expect(err.getStatus()).toBe(409);
+    expect(err.details).toEqual({ customerCount: 2 });
+    expect(tx.adminUser.updateMany).not.toHaveBeenCalled();
+    expect(users.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('soft-deletes at the clock time, revokes tokens and audits', async () => {
+    const { service, tx, audit, steps } = setup();
+    await service.remove(STAFF_ID);
+    expect(tx.adminUser.updateMany).toHaveBeenCalledWith({
+      where: { id: STAFF_ID, role: 'STAFF', deletedAt: null },
+      data: { deletedAt: NOW },
+    });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: AuditAction.STAFF_DELETE,
+        before: { deletedAt: null },
+        after: { deletedAt: NOW },
+      }),
+      expect.anything(),
+    );
+    expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
+  });
+});

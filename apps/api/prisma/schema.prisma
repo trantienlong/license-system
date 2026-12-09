@@ -193,6 +193,7 @@ model Order {
   note             String?
   createdById      String         @db.Uuid            // người tạo đơn
   confirmedById    String?        @db.Uuid
+  creditedToId     String?        @db.Uuid            // người được tính doanh số, hoa hồng, chốt lúc xác nhận (architecture 6.4 bước 8, mục 10)
   cancelledById    String?        @db.Uuid
   cancelledAt      DateTime? @db.Timestamptz(3)
   voidedById       String?        @db.Uuid
@@ -208,6 +209,7 @@ model Order {
   @@index([customerId, createdAt])
   @@index([status, paidAt])
   @@index([createdById, paidAt])
+  @@index([creditedToId, paidAt])   // số đơn, doanh thu tháng của nhân viên (Story 1.10)
 }
 
 model DiscountCode {

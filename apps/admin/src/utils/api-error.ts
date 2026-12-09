@@ -71,3 +71,11 @@ export function apiFieldErrors(err: unknown): ValidationFieldError[] {
   const fields: unknown = (details as { fields?: unknown }).fields;
   return Array.isArray(fields) ? fields.filter(isFieldError) : [];
 }
+
+/** `details` của lỗi API (object). Rỗng khi lỗi không có body chuẩn hoặc `details` sai dạng. */
+export function apiErrorDetails(err: unknown): Record<string, unknown> {
+  const details: unknown = errorBody(err)?.details;
+  return typeof details === 'object' && details !== null && !Array.isArray(details)
+    ? (details as Record<string, unknown>)
+    : {};
+}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SessionPolicy } from '../enums';
+import { PHONE_PATTERN, PHONE_PATTERN_MESSAGE, trimmedText } from './fields';
 
 /**
  * Cấu hình hệ thống (Story 1.9, FR-130 đến FR-133). Mỗi nhóm có một schema cho body của
@@ -29,21 +30,12 @@ export const LOGO_TYPE_MESSAGE = 'Logo phải là ảnh PNG hoặc JPEG.';
 export const LOGO_TOO_LARGE_MESSAGE = 'Logo tối đa 1 MB.';
 export const UNKNOWN_BANK_MESSAGE = 'Ngân hàng không có trong danh sách.';
 
-/** Chuỗi được trim, dài tối đa `max` ký tự (`min` mặc định 0: được để trống). */
-function trimmedText(label: string, max: number, min = 0) {
-  const schema = z.string({ error: `${label} phải là chuỗi ký tự.` }).trim();
-  return (min > 0 ? schema.min(min, { error: `Nhập ${label.toLowerCase()}.` }) : schema).max(max, {
-    error: `${label} tối đa ${max} ký tự.`,
-  });
-}
-
 /** Số nguyên trong `[min, max]`. Một thông điệp cho mọi lỗi (thiếu, không phải số, lẻ, ngoài khoảng). */
 function intInRange(label: string, min: number, max: number) {
   const error = `${label} phải là số nguyên từ ${min} đến ${max}.`;
   return z.number({ error }).int({ error }).min(min, { error }).max(max, { error });
 }
 
-const PHONE_PATTERN = /^[0-9+().\s-]*$/;
 const BIN_PATTERN = /^\d{6}$/;
 const ACCOUNT_NO_PATTERN = /^[0-9A-Za-z]{1,19}$/;
 const TRANSFER_CODE_PREFIX_PATTERN = /^[A-Z0-9]{2,10}$/;
@@ -54,9 +46,7 @@ const emailSchema = z.email();
 export const companySettingsSchema = z.object({
   name: trimmedText('Tên công ty', 200, 1),
   address: trimmedText('Địa chỉ', 500),
-  phone: trimmedText('Số điện thoại', 30).regex(PHONE_PATTERN, {
-    error: 'Số điện thoại chỉ gồm chữ số, khoảng trắng và các ký tự + ( ) . -',
-  }),
+  phone: trimmedText('Số điện thoại', 30).regex(PHONE_PATTERN, { error: PHONE_PATTERN_MESSAGE }),
   zalo: trimmedText('Zalo', 100),
 });
 export type CompanySettingsInput = z.input<typeof companySettingsSchema>;

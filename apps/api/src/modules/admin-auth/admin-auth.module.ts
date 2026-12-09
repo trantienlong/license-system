@@ -8,5 +8,7 @@ import { RefreshTokensService } from './refresh-tokens.service';
 @Module({
   controllers: [AdminAuthController],
   providers: [AdminAuthService, LoginAttemptsService, RefreshTokensService],
+  // Story 1.10 (StaffModule) thu hồi refresh token khi tắt, xóa, reset mật khẩu nhân viên.
+  exports: [RefreshTokensService],
 })
 export class AdminAuthModule {}

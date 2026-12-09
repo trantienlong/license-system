@@ -55,4 +55,11 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.MUST_CHANGE_PASSWORD).toBe('Bạn cần đổi mật khẩu trước khi tiếp tục.');
     expect(ERROR_MESSAGES.INVALID_CURRENT_PASSWORD).toBe('Mật khẩu hiện tại không đúng.');
   });
+
+  it('has the staff management messages', () => {
+    expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
+    expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(
+      'Nhân viên còn khách phụ trách. Chuyển khách sang nhân viên khác trước khi xóa.',
+    );
+  });
 });

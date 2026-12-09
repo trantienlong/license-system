@@ -30,6 +30,17 @@ describe('AuditAction', () => {
     expect(AuditAction.SETTINGS_UPDATE).toBe('SETTINGS_UPDATE');
     expect(AUDIT_ACTION_LABELS.SETTINGS_UPDATE).toBe('Sửa cấu hình');
   });
+
+  it('has the staff actions of Story 1.10', () => {
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      STAFF_CREATE: 'Tạo nhân viên',
+      STAFF_UPDATE: 'Sửa nhân viên',
+      STAFF_ACTIVATE: 'Kích hoạt nhân viên',
+      STAFF_DEACTIVATE: 'Tắt nhân viên',
+      STAFF_PASSWORD_RESET: 'Reset mật khẩu nhân viên',
+      STAFF_DELETE: 'Xóa nhân viên',
+    });
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {

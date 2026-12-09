@@ -1,7 +1,13 @@
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { describe, expect, it } from 'vitest';
-import { NETWORK_ERROR_MESSAGE, apiErrorCode, apiErrorMessage, apiFieldErrors } from './api-error';
+import {
+  NETWORK_ERROR_MESSAGE,
+  apiErrorCode,
+  apiErrorDetails,
+  apiErrorMessage,
+  apiFieldErrors,
+} from './api-error';
 
 const config = { headers: {} } as InternalAxiosRequestConfig;
 
@@ -92,5 +98,26 @@ describe('apiFieldErrors', () => {
     ['undefined', undefined],
   ])('is empty for %s', (_name, err) => {
     expect(apiFieldErrors(err)).toEqual([]);
+  });
+});
+
+describe('apiErrorDetails', () => {
+  it('returns the details object of a standard error body', () => {
+    const err = httpError(409, {
+      error: { code: 'STAFF_HAS_CUSTOMERS', message: 'x', details: { customerCount: 2 } },
+    });
+    expect(apiErrorDetails(err)).toEqual({ customerCount: 2 });
+  });
+
+  it.each([
+    ['no response', new AxiosError('Network Error', AxiosError.ERR_NETWORK, config, {})],
+    [
+      'details that is not an object',
+      httpError(409, { error: { code: 'CONFLICT', details: 'x' } }),
+    ],
+    ['details that is an array', httpError(409, { error: { code: 'CONFLICT', details: [1] } })],
+    ['a non-axios error', new Error('boom')],
+  ])('returns an empty object for %s', (_name, err) => {
+    expect(apiErrorDetails(err)).toEqual({});
   });
 });

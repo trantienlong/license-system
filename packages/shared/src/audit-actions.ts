@@ -12,6 +12,16 @@ export const AuditAction = {
   PASSWORD_CHANGE: 'PASSWORD_CHANGE',
   /** Admin sửa một nhóm cấu hình hoặc tải logo công ty (Story 1.9). `entityId` là tên nhóm. */
   SETTINGS_UPDATE: 'SETTINGS_UPDATE',
+  /** Admin tạo nhân viên (Story 1.10). Các hành động `STAFF_*` có `entityType` `AdminUser`. */
+  STAFF_CREATE: 'STAFF_CREATE',
+  /** Admin sửa thông tin nhân viên; `before` / `after` chỉ gồm các trường đổi. */
+  STAFF_UPDATE: 'STAFF_UPDATE',
+  STAFF_ACTIVATE: 'STAFF_ACTIVATE',
+  STAFF_DEACTIVATE: 'STAFF_DEACTIVATE',
+  /** Admin reset mật khẩu nhân viên (mật khẩu tạm không bao giờ vào nhật ký). */
+  STAFF_PASSWORD_RESET: 'STAFF_PASSWORD_RESET',
+  /** Admin xóa mềm nhân viên. */
+  STAFF_DELETE: 'STAFF_DELETE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -21,6 +31,12 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ADMIN_PASSWORD_RESET: 'Đặt lại mật khẩu Admin',
   PASSWORD_CHANGE: 'Tự đổi mật khẩu',
   SETTINGS_UPDATE: 'Sửa cấu hình',
+  STAFF_CREATE: 'Tạo nhân viên',
+  STAFF_UPDATE: 'Sửa nhân viên',
+  STAFF_ACTIVATE: 'Kích hoạt nhân viên',
+  STAFF_DEACTIVATE: 'Tắt nhân viên',
+  STAFF_PASSWORD_RESET: 'Reset mật khẩu nhân viên',
+  STAFF_DELETE: 'Xóa nhân viên',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */

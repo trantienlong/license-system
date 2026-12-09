@@ -11,6 +11,7 @@ import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
 import { SettingsPage } from './pages/settings/settings-page';
+import { StaffPage } from './pages/staff/staff-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
@@ -18,6 +19,7 @@ const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/audit': AuditPage,
   '/settings': SettingsPage,
+  '/staff': StaffPage,
 };
 
 function pageRoute(page: AppPage) {

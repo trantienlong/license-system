@@ -50,6 +50,7 @@ const INDEXES = [
   'Order_customerId_createdAt_idx',
   'Order_status_paidAt_idx',
   'Order_createdById_paidAt_idx',
+  'Order_creditedToId_paidAt_idx',
   'Device_customerId_fingerprintHash_key',
   'ClientSession_tokenHash_key',
   'ClientSession_customerId_endedAt_idx',
