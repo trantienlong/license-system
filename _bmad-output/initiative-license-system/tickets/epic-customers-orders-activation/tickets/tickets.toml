@@ -1,0 +1,172 @@
+# Epic 2 (epics.md › Epic 2): 13 story lấy nguyên tên, ranh giới và TCCN. id = số story trong epics.md (ref 2.9 = Story 2.9).
+# Thứ tự bảng = thứ tự build: 2.13 lên trước 2.12; after thêm theo làn code chung (xem Decision 2026-12-09 ở Notes của epic).
+# Không đặt plan_checkpoint / done_checkpoint (người dùng yêu cầu build không người giám sát).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Thư viện thời gian và trạng thái khách"
+description = "Backend có một bộ hàm thời gian giờ VN và hàm trạng thái khách cho kết quả như nhau ở mọi múi giờ máy chủ. Story 2.4, 2.7, 2.9, 2.10, 2.11 dùng các hàm này, không tự cộng ngày."
+verify = "pnpm --filter api test chạy bộ test vector của vnTime và customerStatus (cuối tháng, năm nhuận, ranh giới 23:59:59, khách thử sắp hết hạn) xanh với TZ=UTC và TZ=Asia/Ho_Chi_Minh."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 6.1, 6.2, 13", "prd — docs/planning/PRD.md mục 5.3 (FR-23), 5.5 (FR-46)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Phạm vi dữ liệu theo vai trò"
+description = "Mọi truy vấn khách và đơn đi qua CustomerScopeService, nhân viên ngoài phạm vi nhận 404, và e2e có ma trận phạm vi để mọi endpoint về sau thêm dòng. Story nhận việc hoãn của Story 1.10: hai truy vấn khách của module nhân viên và các route /staff*."
+verify = "E2E: nhân viên B không tìm được khách hay đơn của A (404 giống id không tồn tại); ma trận chạy mọi route /api/admin/staff* với asStaff(a), asStaff(b), asAdmin(); trang Nhân viên vẫn đúng số khách."
+covers = ["R2"]
+after = [1, "1.10"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 6.3, 13", "prd — docs/planning/PRD.md mục 3"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Gói dịch vụ và bảng giá"
+description = "Admin quản lý gói (thời hạn, giá, số máy, thứ tự, đang bán, gói mặc định khi gia hạn) trên trang Gói & giá; nhân viên chỉ đọc gói đang bán. Story 2.4, 2.6, 2.7 chọn gói từ GET /plans."
+verify = "STAFF gọi GET /plans chỉ thấy gói đang bán, gọi POST /plans nhận 403; đặt gói B làm mặc định thì gói A tự bỏ; kéo thả trên trang đổi thứ tự và tải lại vẫn giữ."
+covers = ["R3"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.12 (Gói & giá)", "architecture — docs/planning/architecture.md mục 5 (Plan), 7.1 (Gói)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Tạo khách và danh sách khách"
+description = "Nhân viên và Admin tạo khách chưa kích hoạt và xem danh sách khách trong phạm vi, có tìm, lọc, số đếm từng thẻ, trạng thái (Story 2.1) và phạm vi (Story 2.2) do server tính. Phần kích hoạt của Drawer được 2.7, 2.9, 2.10 nối vào."
+verify = "Tạo hai khách được KH000001, KH000002; username trùng nhận 409 USERNAME_TAKEN; nhân viên B không thấy khách của A trong danh sách, số đếm hay tìm kiếm; trang /customers đúng cột UX 3.3."
+covers = ["R4"]
+after = [1, 2, 3]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 1, 3.3, 3.4, 5", "architecture — docs/planning/architecture.md mục 5 (Customer), 6.2, 6.3, 7, 7.1 (Khách)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Chi tiết khách, sửa, khóa, reset mật khẩu, xóa"
+description = "Người dùng mở trang chi tiết khách, sửa thông tin, khóa / mở khóa có lý do, reset mật khẩu (kết thúc mọi phiên) và xóa mềm, mỗi thao tác có nhật ký xem được ở tab Nhật ký. Trang mở từ danh sách của Story 2.4; các tab còn lại chỉ có khung, story sau bổ sung."
+verify = "Khóa khách có phiên đang mở thì phiên vẫn còn; reset mật khẩu hiện mật khẩu tạm một lần và kết thúc phiên với PASSWORD_RESET; tab Nhật ký chỉ hiện thao tác của khách đó; B gọi mọi route với khách của A nhận 404."
+covers = ["R5"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.3, 3.5, 5", "architecture — docs/planning/architecture.md mục 5 (Customer, ClientSession, AuditLog), 6.3, 7.1 (Khách)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Mã giảm giá"
+description = "Admin quản lý mã giảm giá trên trang Mã giảm giá; người tạo đơn kiểm tra mã ngay và thấy số tiền giảm hoặc lý do từ chối. Story 2.7 chốt mã vào đơn, Story 2.9 trừ lượt."
+verify = "Tạo mã giam50 lưu GIAM50, tạo lại nhận 409 DISCOUNT_CODE_TAKEN; validate trả đúng sáu lý do; mã giới hạn gói với đơn tự nhập thời hạn nhận PLAN_NOT_APPLICABLE; calcDiscount làm tròn xuống, không âm."
+covers = ["R6"]
+after = [2, 3]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.12 (Mã giảm giá)", "architecture — docs/planning/architecture.md mục 5 (DiscountCode), 6.4, 7.1 (Giảm giá)"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Tạo đơn, báo giá, mã chuyển khoản, hủy đơn"
+description = "Người dùng xem báo giá (giá, giảm, phải trả, hạn trước → sau) rồi tạo đơn chờ thanh toán có mã chuyển khoản duy nhất, kể cả khi tạo khách \"Chờ thanh toán\", và hủy được đơn chờ. Báo giá dùng computeNewExpiry (Story 2.1) và mã giảm giá (Story 2.6); Story 2.8 vẽ QR, Story 2.9 xác nhận đơn này."
+verify = "Báo giá khách còn hạn tới 10/01 gia hạn 1 tháng vào 08/01 trả hạn mới 10/02 23:59:59 giờ VN và không ghi DB; đơn mới PENDING có mã LIC + 6 ký tự không chứa 0, O, 1, I, L; tắt mã giảm giá sau khi tạo đơn thì đơn giữ số tiền đã giảm."
+covers = ["R7"]
+after = [1, 3, 4, 5, 6]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 3.4", "architecture — docs/planning/architecture.md mục 5 (Order), 6.1, 6.4, 7.1 (Đơn)"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "VietQR"
+description = "Mỗi đơn chờ của Story 2.7 có ảnh VietQR đúng chuẩn NAPAS (người nhận, số tiền, nội dung là mã chuyển khoản) và Modal QR để sao chép, tải ảnh; trang Cấu hình bật xem trước QR mẫu. Quét thử bằng app ngân hàng thật là việc người dùng làm sau, ghi ở Notes."
+verify = "Unit test CRC-16/CCITT-FALSE với vector đã biết; GET /orders/:id/qr.png giải mã ra đúng chuỗi EMVCo của đơn; chưa cấu hình ngân hàng nhận 409 BANK_NOT_CONFIGURED; Modal QR có ba nút sao chép và nút tải ảnh."
+covers = ["R8"]
+after = [7, "1.9"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 3.4, 3.7, 3.12 (Cấu hình)", "architecture — docs/planning/architecture.md mục 2 (ADR-11), 6.5, 7.1 (Đơn), 13"]
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "Xác nhận đã thu & kích hoạt / gia hạn"
+description = "Nhân viên bấm một nút sau khi thấy tiền về để khách dùng được ngay: đơn hoàn tất, hạn mới đúng FR-46, an toàn khi bấm song song, ảnh biên lai, người được tính doanh số, thông báo cho Admin. Kích hoạt ngay khi tạo khách và Gia hạn nhanh dùng chung luồng này."
+verify = "E2E: hai request xác nhận song song cùng đơn chỉ một thành công, request kia 409 ORDER_NOT_PENDING; hai đơn gia hạn song song cộng đủ hai lần; transaction lỗi không để lại file ảnh; Admin xác nhận thì creditedToId là người tạo đơn."
+covers = ["R9"]
+after = [5, 7, 8, "1.9", "1.10"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 1, 3.4, 3.5, 3.6, 3.7", "architecture — docs/planning/architecture.md mục 5 (Order, Counter, Notification), 6.1, 6.4, 7.1 (Đơn), 9, 13"]
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "Dùng thử"
+description = "Người dùng tạo khách dùng thử N ngày (không tạo đơn), khách thử có Tag riêng ở danh sách và chi tiết, và đơn đầu tiên chuyển khách sang trả phí cộng nối tiếp hạn thử. Dùng luồng xác nhận của Story 2.9."
+verify = "Tạo khách dùng thử 3 ngày vào 08/01 thì hạn 11/01 23:59:59 giờ VN và không có đơn; xác nhận đơn 1 tháng vào 09/01 thì hạn 11/02 và isTrial false; khách thử còn ≤ warnDays ngày hiện hai Tag và đếm ở cả hai thẻ."
+covers = ["R10"]
+after = [4, 9]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 1, 3.3, 3.4, 3.5", "architecture — docs/planning/architecture.md mục 6.1, 6.2"]
+refine = true
+
+[[entry]]
+id = 11
+type = "story"
+title = "Công cụ Admin: đặt hạn tùy chỉnh, hủy giao dịch, chuyển người phụ trách"
+description = "Admin đặt hạn tùy chỉnh theo ngày kèm lý do, hủy (void) đơn hoàn tất mới nhất để khôi phục khách nguyên trạng, và chuyển một hay nhiều khách sang nhân viên khác; nhân viên không làm được các việc này. Void dùng prevState do Story 2.9 chụp lúc xác nhận."
+verify = "set-expiry ngày hôm qua làm khách EXPIRED ngay; void đơn không phải mới nhất nhận 409 VOID_NOT_LATEST, void đơn mới nhất trả khách về prevState và giảm usedCount; chuyển khách sang nhân viên đã tắt bị từ chối; STAFF gọi ba endpoint nhận 403."
+covers = ["R11"]
+after = [4, 5, 9, 10]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 3.3, 3.5", "architecture — docs/planning/architecture.md mục 6.1, 6.4, 7.1 (Khách, Đơn)"]
+refine = true
+
+[[entry]]
+id = 13
+type = "story"
+title = "Phiếu thu PDF"
+description = "Đơn hoàn tất in được phiếu thu PDF A5 tiếng Việt có dấu, số tiền bằng chữ; đơn đã void vẫn in được kèm dấu \"ĐÃ HỦY\". Story 2.12 đặt nút Phiếu thu PDF vào tab Giao dịch."
+verify = "GET /orders/:id/receipt.pdf của đơn COMPLETED trả PDF A5 có số phiếu PT-YYYYMM-NNNN và chữ tiếng Việt trích ra đúng; toVietnameseWords đúng các vector của TCCN 2; đơn VOIDED có chữ ĐÃ HỦY."
+covers = ["R13"]
+after = [9, 11, "1.9"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/planning/architecture.md mục 3, 6.4, 6.6, 7.1 (Đơn), 13", "prd — docs/planning/PRD.md mục 5.5 (FR-52)"]
+refine = true
+
+[[entry]]
+id = 12
+type = "story"
+title = "Lịch sử giao dịch và danh sách đơn"
+description = "Người dùng xem lịch sử giao dịch của từng khách ở tab Giao dịch và mọi đơn trong phạm vi ở trang Đơn hàng, với bộ lọc và nút theo trạng thái. Nút gọi QR (2.8), xác nhận (2.9), void (2.11), phiếu thu (2.13)."
+verify = "Tab Giao dịch hiện đủ cột FR-51 và nút đúng trạng thái; GET /orders lọc theo trạng thái, khoảng ngày theo createdAt hoặc paidAt, gói, người tạo; nhân viên B gọi receipt-image của đơn khách A nhận 404."
+covers = ["R12"]
+after = [5, 7, 8, 9, 11, 13]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.5, 3.7, 3.8, 5", "architecture — docs/planning/architecture.md mục 6.3, 7, 7.1 (Khách, Đơn)"]
+refine = true

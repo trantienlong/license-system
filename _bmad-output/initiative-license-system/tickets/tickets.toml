@@ -16,7 +16,7 @@ slug = "epic-customers-orders-activation"
 title = "Khách hàng, gói, đơn hàng & kích hoạt"
 description = "Tạo khách, bán gói, VietQR, xác nhận thu tiền, gia hạn, phiếu thu."
 covers = ["R2"]
-after = [{ epic = 1, needs = "monorepo, schema DB, chuẩn lỗi, đăng nhập admin, AuditService, cấu hình, FileStorage và vietqr/banks.json (Story 1.1–1.4, 1.8, 1.9)" }]
+after = [{ epic = 1, needs = "monorepo, schema DB, chuẩn lỗi, đăng nhập admin, AuditService, cấu hình, FileStorage và vietqr/banks.json, StaffService và cột Order.creditedToId (Story 1.1–1.4, 1.8, 1.9, 1.10)" }]
 
 [[epic]]
 id = 3
