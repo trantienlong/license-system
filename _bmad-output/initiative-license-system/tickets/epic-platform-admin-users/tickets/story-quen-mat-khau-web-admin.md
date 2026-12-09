@@ -54,6 +54,12 @@ Người dùng web admin tự đặt lại mật khẩu qua link email khi Admin
    **Then** email thử tới địa chỉ đó
    **And** SMTP sai thì nhận lỗi theo định dạng chuẩn, thông điệp tiếng Việt; STAFF gọi thì nhận 403
 
+7. **Trang đăng nhập biết đã có SMTP chưa** (R7; TCCN 3; Decision 2026-12-09 ở Notes)
+   **Given** chưa đăng nhập, lần lượt SMTP chưa cấu hình và đã cấu hình
+   **When** `GET /api/admin/auth/forgot-password/status` không kèm token
+   **Then** nhận 200 với đúng `{ enabled: false }` rồi `{ enabled: true }`, không có trường nào khác về SMTP
+   **And** trang `/login` dùng cờ này để hiện link "Quên mật khẩu?" (TCCN 4) hoặc "Liên hệ Admin để đặt lại mật khẩu" (TCCN 5)
+
 ## Boundaries
 
 - Admin quên mật khẩu dùng CLI (Story 1.2); Admin reset mật khẩu nhân viên (Story 1.10).
@@ -69,7 +75,8 @@ Người dùng web admin tự đặt lại mật khẩu qua link email khi Admin
 
 ## Notes
 
-- Open question: trang `/login` (chưa đăng nhập) cần biết SMTP đã cấu hình chưa, nhưng architecture mục 7.1 chỉ có `GET /settings/public` cho người đã đăng nhập. Cần chốt (architecture mục 7.1) cách trang đăng nhập đọc cờ này mà không lộ cấu hình SMTP, trước khi làm TCCN 5.
+- Open question (đã giải quyết bằng Decision ngay dưới): trang `/login` (chưa đăng nhập) cần biết SMTP đã cấu hình chưa, nhưng architecture mục 7.1 chỉ có `GET /settings/public` cho người đã đăng nhập. Cần chốt (architecture mục 7.1) cách trang đăng nhập đọc cờ này mà không lộ cấu hình SMTP, trước khi làm TCCN 5.
+- Decision (2026-12-09): trang `/login` (chưa đăng nhập) đọc cờ SMTP qua endpoint công khai mới `GET /api/admin/auth/forgot-password/status`. Endpoint không cần đăng nhập, chỉ trả `{ enabled: boolean }` (`true` khi SMTP đã cấu hình) và không lộ dữ liệu SMTP nào khác. Story này thêm endpoint và thêm dòng của nó vào architecture mục 7.1 (hàng Auth). Prerequisite Story 1.9 (lưu và giải mã cấu hình SMTP) đã build (commit 443fe6e), nên hết block ngày 2026-12-08; plan đưa về `draft` để build lập kế hoạch lại. Requirements mục 7.
 - Decision (2026-12-03): gửi email được thêm một thư viện ngoài architecture mục 3 (ví dụ `nodemailer`); ghi lý do vào Dev Notes theo AGENTS.md › Công nghệ.
 - Kiểm tra thêm (risk high): thử tay forgot-password với username có và không tồn tại, mã, thân và thời gian phản hồi xấp xỉ nhau; DB chỉ lưu `tokenHash`, không lưu token rõ.
 - Story 1.6: đặt lại mật khẩu dùng ADMIN_PASSWORD_MIN_LENGTH (shared, 8) cho mật khẩu mới; trong một transaction gọi lockUserTokens(tx, id) rồi RefreshTokensService.revokeUserTokensIn(tx, id) (keepFamilyId null = thu hồi hết), sau commit gọi AdminUserCache.invalidate(id). Route công khai /reset-password không qua JwtAdminGuard nên không bị chặn MUST_CHANGE_PASSWORD.

@@ -1,9 +1,7 @@
 ---
 title: "Quên mật khẩu web admin"
 ticket: 7
-status: blocked
-blocked_at: "2026-12-08"
-blocked_reason: "Prerequisite chưa xong: Story 1.9 (Cấu hình hệ thống) chưa làm, nên chưa có lưu và giải mã cấu hình SMTP (SETTINGS_ENC_KEY, PUT /settings/smtp) mà TCCN 1, 5, 6 cần. Câu hỏi mở trong Notes của ticket chưa chốt: trang /login (chưa đăng nhập) đọc cờ đã cấu hình SMTP qua endpoint nào, vì architecture 7.1 chỉ có GET /settings/public cho người đã đăng nhập."
+status: draft
 ---
 
 ## Auto Run Result

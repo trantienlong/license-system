@@ -14,7 +14,7 @@ risk: high
 
 ## Description
 
-Epic 4 của `docs/planning/epics.md` (Story 4.1–4.6), lấy nguyên. Story 4.1 (thư viện client tham chiếu TypeScript) làm được ngay sau Epic 3. Story 4.2–4.6 bị chặn cho tới khi chốt nền tảng phần mềm khách hàng (PRD mục 8 câu 1).
+Epic 4 của `docs/planning/epics.md` (Story 4.1–4.6), lấy nguyên. Story 4.1 (thư viện client tham chiếu TypeScript) làm được ngay sau Epic 3. Story 4.2–4.6 tích hợp vào app desktop Tauri "AI Video Factory" trên macOS (nền tảng đã chốt 2026-12-09, xem Notes); ngôn ngữ SDK chốt khi chia epic.
 
 ## Outcome
 
@@ -28,8 +28,7 @@ Màn hình đăng nhập, license gate, thông tin tài khoản, hết hạn, c�
 
 ## Boundaries
 
-- Story 4.2–4.6 chờ PRD mục 8 câu 1; khi chốt, John (`bmad-agent-pm`) cập nhật PRD mục 8, architecture 8.4 và Epic 4 trước khi chia story.
-- Must not change: định dạng envelope (AGENTS.md quy tắc 8); `client-sdk/PROTOCOL.md` là bản sao architecture mục 8, kèm bảng mã 8.5.
+- Trước khi chia Story 4.2–4.6: John (`bmad-agent-pm`) ghi nền tảng đã chốt vào PRD mục 8 câu 1 và thay "phần mềm" trong epics.md › Epic 4 (khối ⚠) bằng công nghệ cụ thể; Winston (`bmad-agent-architect`) chốt ngôn ngữ SDK và cập nhật architecture 8.4, 14 theo nền tảng đó.- Must not change: định dạng envelope (AGENTS.md quy tắc 8); `client-sdk/PROTOCOL.md` là bản sao architecture mục 8, kèm bảng mã 8.5.
 - Nghiệm thu toàn trình thuộc epic-trash-security-deploy: Story 7.4 dùng client tham chiếu của Story 4.1; Story 7.5 nghiệm thu màn hình của Story 4.2–4.6.
 
 ## References
@@ -40,7 +39,10 @@ Màn hình đăng nhập, license gate, thông tin tài khoản, hết hạn, c�
 - architecture — docs/planning/architecture.md mục 8, 14
 - design — docs/planning/ux-design.md mục 4
 - rules — AGENTS.md
+- client — ../src_code (repo git riêng của app "AI Video Factory"): `README.md`, `apps/desktop/package.json`, `apps/desktop/src-tauri/`, `apps/ai-engine/`
 
 ## Notes
 
-- Open question: nền tảng và ngôn ngữ của phần mềm khách hàng (PRD mục 8 câu 1). Chặn Story 4.2–4.6.
+- Open question (đã giải quyết bằng Decision ngay dưới): nền tảng và ngôn ngữ của phần mềm khách hàng (PRD mục 8 câu 1). Chặn Story 4.2–4.6.
+- Decision (2026-12-09): phần mềm khách hàng là app desktop "AI Video Factory" ở `../src_code` (repo git riêng). Ứng dụng Tauri 2: giao diện React 19 + TypeScript + Vite (`apps/desktop`), lõi Rust (`apps/desktop/src-tauri`), kèm `ai-engine` Python (FastAPI, `apps/ai-engine`); chỉ build cho macOS trên Apple Silicon. Đã đối chiếu `README.md` và các `package.json` của repo đó. Hết chặn Story 4.2–4.6; thứ tự epic trong `tickets.toml` giữ nguyên. Ghi cùng ngày ở Notes của initiative.
+- Open question: SDK license viết bằng TypeScript chạy trong webview hay Rust trong lõi Tauri. Câu trả lời quyết định chỗ xác minh Ed25519, lấy dấu vân tay và lưu token (architecture 8.4, 14). Chốt khi chia và làm kiến trúc Epic 4 (Winston, `bmad-agent-architect`), không tự quyết (người dùng, 2026-12-09).

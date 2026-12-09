@@ -62,7 +62,7 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**: p
 ## Boundaries
 
 - Ngoài phạm vi: kết nối ngân hàng / webhook nhận tiền, 2FA, email nhắc hạn cho khách, Telegram / Zalo (product-brief mục 5; PRD mục 7 "Đã loại").
-- Touch point: phần mềm khách hàng (nền tảng chưa chốt), chỉ tích hợp qua License API; owner: epic-client-integration.
+- Touch point: phần mềm khách hàng (app desktop Tauri "AI Video Factory" trên macOS, `../src_code`; Decision 2026-12-09), chỉ tích hợp qua License API; owner: epic-client-integration.
 - Tracer path: Admin tạo nhân viên (Epic 1) → nhân viên tạo khách, đơn, VietQR, xác nhận đã thu (Epic 2) → phần mềm đăng nhập, check, heartbeat (Epic 3, Epic 4) → cảnh báo trên web (Epic 5) → thống kê (Epic 6) → nghiệm thu toàn trình với client tham chiếu (Epic 7, Story 7.4) → nghiệm thu trên phần mềm thật (Story 7.5, sau Epic 4).
 
 ## References
@@ -79,7 +79,8 @@ Biến phần mềm hiện có thành sản phẩm **bán theo thời hạn**: p
 - Decision (2026-12-03): Nạp nguyên 7 epic và ranh giới story từ `docs/planning/epics.md`, không viết lại; tiêu chí chấp nhận gốc ở epics.md là chuẩn.
 - Decision (2026-12-03): Thứ tự làm epic 1 → 2 → 3 → 5 → 6 → 7; Epic 4 làm khi đã chốt nền tảng phần mềm (Story 4.1 không bị chặn).
 - Decision (2026-12-03): id trong `tickets.toml` trùng số trong epics.md (epic id = số epic, entry id = số story trong epic), nên ref `2.9` là Story 2.9.
-- Open question: PRD mục 8 câu 1, nền tảng và ngôn ngữ của phần mềm khách hàng. Chặn Story 4.2–4.6 (epic-client-integration).
+- Open question (đã giải quyết bằng Decision ngay dưới): PRD mục 8 câu 1, nền tảng và ngôn ngữ của phần mềm khách hàng. Chặn Story 4.2–4.6 (epic-client-integration).
+- Decision (2026-12-09): phần mềm khách hàng là app desktop "AI Video Factory" ở `../src_code` (repo git riêng, cạnh repo này). Ứng dụng Tauri 2: giao diện React 19 + TypeScript + Vite (`apps/desktop`), lõi Rust (`apps/desktop/src-tauri`), kèm `ai-engine` Python (FastAPI, `apps/ai-engine`); chỉ build cho macOS trên Apple Silicon (theo `README.md` và các `package.json` của repo đó). Hết chặn Story 4.2–4.6. Ngôn ngữ SDK (TypeScript trong webview hay Rust trong lõi Tauri) vẫn mở, chốt khi chia và làm kiến trúc Epic 4 (Notes của epic-client-integration). AGENTS.md đã bỏ câu hỏi mở này. PRD mục 8 câu 1, epics.md › Epic 4 (khối ⚠) và architecture 8.4, 14 chưa cập nhật.
 - Open question: PRD mục 8 câu 2, ảnh biên lai có bắt buộc cho mọi đơn không (mặc định: không, cấu hình được). Liên quan Story 2.9.
 - Open question: PRD mục 8 câu 3, hoa hồng tính cho người tạo đơn hay người xác nhận (mặc định: người tạo đơn; AGENTS.md: không tự quyết). Liên quan Story 6.8.
 - Decision (2026-12-05): người xác nhận thu tiền; Admin xác nhận thay thì tính cho người tạo đơn. Người được tính chốt vào `Order.creditedToId` lúc xác nhận, áp dụng cho cả doanh thu theo nhân viên. PRD mục 8 câu 3, mục 5.10, FR-106; AGENTS.md đã bỏ câu hỏi mở này. (architect-review mục 2.9)

@@ -48,4 +48,4 @@ Khi có mâu thuẫn: **PRD quyết định "làm gì", architecture quyết đ�
 5. Không sửa phạm vi của story khác. Phát hiện thiếu sót thì ghi lại để PO hoặc PM xử lý.
 
 ## Câu hỏi còn mở (đừng tự quyết)
-- Nền tảng và ngôn ngữ của phần mềm khách hàng (chặn Epic 4 từ Story 4.2 trở đi).
+- Nền tảng phần mềm khách hàng đã chốt ngày 2026-12-09: app desktop Tauri "AI Video Factory" (`../src_code`, React 19 + TypeScript + Vite, lõi Rust, `ai-engine` Python) cho macOS Apple Silicon; ngôn ngữ SDK (TypeScript trong webview hay Rust trong lõi Tauri) vẫn mở, chốt khi chia Epic 4.
