@@ -36,8 +36,8 @@ title = "Thông báo trên web"
 description = "Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập."
 covers = ["R5"]
 after = [
-  { epic = 2, needs = "khách có hạn dùng và luồng xác nhận đơn (Story 2.1, 2.4, 2.9)" },
-  { epic = 1, needs = "tắt / xóa nhân viên (Story 1.10) để ngắt socket (Story 5.2 TCCN 5)" },
+  { epic = 2, needs = "khách có hạn dùng, phạm vi dữ liệu, danh sách và chi tiết khách, luồng xác nhận đơn, chuyển người phụ trách (Story 2.1, 2.2, 2.4, 2.5, 2.9, 2.11)" },
+  { epic = 1, needs = "access token và cache của guard (Story 1.4), khung web và làm mới token (Story 1.5), warnDays (Story 1.9), tắt / xóa nhân viên (Story 1.10) để ngắt socket (Story 5.2 TCCN 5)" },
 ]
 
 [[epic]]
