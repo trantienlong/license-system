@@ -7,6 +7,7 @@ import { AuditModule } from './common/audit/audit.module';
 import { AuthModule } from './common/auth/auth.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggingModule } from './common/logging/logging.module';
+import { CustomerScopeModule } from './common/scope/customer-scope.module';
 import { IpThrottlerGuard } from './common/throttle/ip-throttler.guard';
 import { ClockModule } from './common/time/clock';
 import { ConfigModule } from './config/config.module';
@@ -29,6 +30,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PrismaModule,
     AuthModule,
     AuditModule,
+    CustomerScopeModule,
     HealthModule,
     SettingsModule,
     AdminAuthModule,

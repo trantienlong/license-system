@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  type AdminMe,
   AuditAction,
   AuditEntityType,
   ErrorCode,
@@ -15,8 +16,10 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AdminUserCache } from '../../common/auth/admin-user.cache';
 import { generateTempPassword, hashPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
+import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import { CLOCK, type Clock } from '../../common/time/clock';
 import { vnMonthRange } from '../../common/time/vnTime';
+import { parseUuid } from '../../common/validation/uuid';
 import { AdminRole, OrderStatus, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RefreshTokensService, lockUserTokens } from '../admin-auth/refresh-tokens.service';
@@ -56,18 +59,17 @@ interface StaffStats {
 
 const NO_STATS: StaffStats = { customerCount: 0, monthOrderCount: 0, monthRevenue: 0 };
 
-/** UUID dạng chữ (mọi phiên bản). id khác dạng này trả 404 trước khi chạm DB. */
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * id của URL ở dạng chữ thường như id trong DB và trong token: khóa `lockUserTokens`, khóa cache
- * của `JwtAdminGuard` và `entityId` của nhật ký phải khớp với id đó. Không phải UUID thì 404.
+ * của `JwtAdminGuard` và `entityId` của nhật ký phải khớp với id đó. Không phải UUID thì 404
+ * trước khi chạm DB.
  */
 function parseStaffId(rawId: string): string {
-  if (!UUID_PATTERN.test(rawId)) {
+  const id = parseUuid(rawId);
+  if (id === null) {
     throw notFound();
   }
-  return rawId.toLowerCase();
+  return id;
 }
 
 /** Đối tượng của `/staff`: tài khoản STAFF chưa xóa mềm. */
@@ -128,11 +130,14 @@ function pick(source: EditableFields, keys: readonly EditableKey[]): Partial<Edi
  * Quản lý nhân viên (FR-10 đến FR-12, FR-14). Chỉ thao tác trên tài khoản STAFF chưa xóa; còn lại
  * 404. Tắt, xóa, reset mật khẩu thu hồi mọi refresh token trong cùng transaction (đã giữ
  * `lockUserTokens`), rồi xóa cache của `JwtAdminGuard` sau commit để access token cũ bị chặn ngay.
+ * Đếm khách theo điều kiện của `CustomerScopeService` với người gọi (`user`, luôn là ADMIN vì
+ * controller chỉ cho ADMIN).
  */
 @Injectable()
 export class StaffService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly scope: CustomerScopeService,
     private readonly audit: AuditService,
     private readonly refreshTokens: RefreshTokensService,
     private readonly users: AdminUserCache,
@@ -140,7 +145,7 @@ export class StaffService {
   ) {}
 
   /** Trang nhân viên, mới tạo trước, kèm số liệu (chỉ tính cho các nhân viên của trang). */
-  async list(query: StaffListQuery): Promise<Paginated<StaffItem>> {
+  async list(query: StaffListQuery, user: AdminMe): Promise<Paginated<StaffItem>> {
     const where: Prisma.AdminUserWhereInput = { role: AdminRole.STAFF, deletedAt: null };
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.adminUser.count({ where }),
@@ -152,7 +157,8 @@ export class StaffService {
         select: STAFF_SELECT,
       }),
     ]);
-    const stats = await this.stats(rows.map((row) => row.id));
+    const ids = rows.map((row) => row.id);
+    const stats = await this.stats(ids, user);
     return {
       items: rows.map((row) => toItem(row, stats.get(row.id) ?? NO_STATS)),
       total,
@@ -161,8 +167,8 @@ export class StaffService {
     };
   }
 
-  async get(rawId: string): Promise<StaffItem> {
-    return this.withStats(await this.findStaff(parseStaffId(rawId)));
+  async get(rawId: string, user: AdminMe): Promise<StaffItem> {
+    return this.withStats(await this.findStaff(parseStaffId(rawId)), user);
   }
 
   /** Tạo nhân viên với mật khẩu tạm do Admin nhập: lần đăng nhập đầu phải đổi mật khẩu. */
@@ -225,14 +231,14 @@ export class StaffService {
    * Sửa các trường gửi lên. Không có gì đổi thì không ghi DB, không ghi nhật ký. Chỉ đổi
    * `isActive` thì ghi `STAFF_ACTIVATE` / `STAFF_DEACTIVATE`; tắt thì thu hồi mọi refresh token.
    */
-  async update(rawId: string, input: StaffUpdate): Promise<StaffItem> {
+  async update(rawId: string, input: StaffUpdate, user: AdminMe): Promise<StaffItem> {
     const id = parseStaffId(rawId);
     const current = await this.findStaff(id);
     const before = editableFields(current);
     const changes = changedFields(before, input);
     const keys = Object.keys(changes) as EditableKey[];
     if (keys.length === 0) {
-      return this.withStats(current);
+      return this.withStats(current, user);
     }
 
     const deactivating = changes.isActive === false;
@@ -266,7 +272,7 @@ export class StaffService {
     });
 
     this.users.invalidate(id);
-    return this.withStats(row);
+    return this.withStats(row, user);
   }
 
   /**
@@ -309,7 +315,7 @@ export class StaffService {
    * Xóa mềm. Còn khách chưa xóa phụ trách thì 409 `STAFF_HAS_CUSTOMERS` kèm số khách (chuyển khách
    * ở Story 2.11). Khách mới gán cho nhân viên đúng lúc xóa không bị khóa này chặn (chấp nhận).
    */
-  async remove(rawId: string): Promise<void> {
+  async remove(rawId: string, user: AdminMe): Promise<void> {
     const id = parseStaffId(rawId);
     await this.prisma.$transaction(async (tx) => {
       await lockUserTokens(tx, id);
@@ -317,7 +323,9 @@ export class StaffService {
       if (!staff) {
         throw notFound();
       }
-      const customerCount = await tx.customer.count({ where: { ownerId: id, deletedAt: null } });
+      const customerCount = await tx.customer.count({
+        where: this.scope.customerWhere(user, { ownerId: id }),
+      });
       if (customerCount > 0) {
         const details: StaffHasCustomersDetails = { customerCount };
         throw new AppException(HttpStatus.CONFLICT, ErrorCode.STAFF_HAS_CUSTOMERS, { ...details });
@@ -358,17 +366,18 @@ export class StaffService {
     return row;
   }
 
-  private async withStats(row: StaffRow): Promise<StaffItem> {
-    const stats = await this.stats([row.id]);
+  private async withStats(row: StaffRow, user: AdminMe): Promise<StaffItem> {
+    const stats = await this.stats([row.id], user);
     return toItem(row, stats.get(row.id) ?? NO_STATS);
   }
 
   /**
-   * Số khách đang phụ trách (khách chưa xóa, theo `ownerId`), số đơn hoàn tất và doanh thu trong
-   * tháng hiện tại theo giờ VN, tính cho người được tính doanh số (`creditedToId`, PRD mục 5.10).
-   * Chỉ trả số tổng hợp (ngoại lệ AGENTS.md quy tắc 1).
+   * Số khách đang phụ trách (khách trong phạm vi của `user`, tức chưa xóa, theo `ownerId`), số đơn
+   * hoàn tất và doanh thu trong tháng hiện tại theo giờ VN, tính cho người được tính doanh số
+   * (`creditedToId`, PRD mục 5.10). Đếm đơn chỉ trả số tổng hợp nên lọc theo `creditedToId`, không
+   * qua điều kiện khách (ngoại lệ AGENTS.md quy tắc 1).
    */
-  private async stats(ids: string[]): Promise<Map<string, StaffStats>> {
+  private async stats(ids: string[], user: AdminMe): Promise<Map<string, StaffStats>> {
     const result = new Map<string, StaffStats>();
     if (ids.length === 0) {
       return result;
@@ -383,7 +392,7 @@ export class StaffService {
       }),
       this.prisma.customer.groupBy({
         by: ['ownerId'],
-        where: { ownerId: { in: ids }, deletedAt: null },
+        where: this.scope.customerWhere(user, { ownerId: { in: ids } }),
         _count: { _all: true },
       }),
     ]);

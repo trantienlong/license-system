@@ -1,0 +1,158 @@
+import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createAdminUser } from './support/admin-users';
+import { createTestApp } from './support/create-test-app';
+import { createCustomer } from './support/sales-data';
+import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
+
+/*
+ * Ma trận phạm vi (AGENTS.md quy tắc 1, architecture 6.3 và 13). Mỗi dòng của ROWS là một test
+ * riêng, tên `${METHOD} ${path} as ${vai trò} → ${status}`.
+ *
+ * Thêm endpoint mới: chỉ thêm `...rows(method, path, { staffA, staffB, admin }, body?)` vào ROWS.
+ * Đăng nhập, ký token và IP riêng mỗi request đã có trong `createScopeActors`.
+ * - `:name` trong path được thay bằng id của fixture cùng tên lúc chạy (xem `Fixtures`). `body` có
+ *   thể là hàm nhận fixture, ví dụ `(fx) => ({ customerId: fx.customerB })`. Cần đích mới thì thêm
+ *   khóa vào `Fixtures` và tạo nó trong `beforeAll`.
+ * - Endpoint dữ liệu khách, đơn và mọi thứ treo dưới khách: STAFF ngoài phạm vi nhận 404
+ *   `NOT_FOUND` (giống id không tồn tại, không phải 403). Ví dụ khách của A:
+ *   `...rows('GET', '/api/admin/customers/:customerA', { staffA: 200, staffB: 404, admin: 200 })`.
+ * - Endpoint chỉ ADMIN: STAFF nhận 403 `FORBIDDEN` (RolesGuard).
+ * - Với 403 và 404, thân lỗi cũng được kiểm (`FORBIDDEN`, `NOT_FOUND`, `details` rỗng).
+ * - Test chạy theo thứ tự khai báo trên cùng fixture: route ghi cần đích riêng (như
+ *   `staffToDelete`) hoặc lặp lại được. Không nhắm route ghi vào các actor (admin, staffA, staffB).
+ * - Route ghi mà nhiều vai trò cùng thành công (ví dụ `POST /customers` 201 cho cả ba vai trò cần
+ *   username khác nhau, `DELETE /customers/:id` 204 cho staffA và admin cần đích khác nhau): không
+ *   dùng `rows()` (gửi cùng path và body cho mọi vai trò, request thứ hai nhận 409 hoặc 404), mà
+ *   khai báo trong ROWS một `ScopeRow` cho mỗi vai trò `{ method, path, role, status, body }`, mỗi
+ *   dòng có fixture đích và / hoặc body riêng.
+ * - Chỉ phần path trước `?` được thay `:name`; query string giữ nguyên.
+ */
+
+type Role = 'staffA' | 'staffB' | 'admin';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/** id của các đích dùng trong path (`:name`) và trong `body`. */
+interface Fixtures {
+  /** Nhân viên đích của GET / PATCH / reset mật khẩu. */
+  staff: string;
+  /** Nhân viên đích của DELETE (không có khách). */
+  staffToDelete: string;
+  /** Khách của nhân viên A. */
+  customerA: string;
+  /** Khách của nhân viên B. */
+  customerB: string;
+}
+
+type Body = object | ((fx: Fixtures) => object);
+
+interface ScopeRow {
+  method: Method;
+  path: string;
+  role: Role;
+  status: number;
+  body?: Body;
+}
+
+const ROLES: readonly Role[] = ['staffA', 'staffB', 'admin'];
+const ROLE_LABELS: Record<Role, string> = { staffA: 'staff A', staffB: 'staff B', admin: 'admin' };
+
+/** Mã lỗi mong đợi theo HTTP status. */
+const ERROR_CODES: Partial<Record<number, ErrorCode>> = {
+  403: ErrorCode.FORBIDDEN,
+  404: ErrorCode.NOT_FOUND,
+};
+
+/** Một dòng khai báo cho mỗi vai trò: cùng method, path, body; status theo vai trò. */
+function rows(method: Method, path: string, expected: Record<Role, number>, body?: Body) {
+  return ROLES.map((role): ScopeRow => ({ method, path, role, status: expected[role], body }));
+}
+
+const ROWS: ScopeRow[] = [
+  // Nhân viên (Story 1.10): chỉ ADMIN.
+  ...rows('GET', '/api/admin/staff', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'POST',
+    '/api/admin/staff',
+    { staffA: 403, staffB: 403, admin: 201 },
+    { fullName: 'Nhân viên mới', username: 'scope.new', password: 'Mat-khau-tam-1' },
+  ),
+  ...rows('GET', '/api/admin/staff/:staff', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'PATCH',
+    '/api/admin/staff/:staff',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { fullName: 'Tên mới' },
+  ),
+  ...rows('DELETE', '/api/admin/staff/:staffToDelete', { staffA: 403, staffB: 403, admin: 204 }),
+  ...rows('POST', '/api/admin/staff/:staff/reset-password', {
+    staffA: 403,
+    staffB: 403,
+    admin: 200,
+  }),
+];
+
+/** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
+function resolvePath(path: string, fx: Fixtures): string {
+  const queryStart = path.indexOf('?');
+  const pathname = queryStart === -1 ? path : path.slice(0, queryStart);
+  const query = queryStart === -1 ? '' : path.slice(queryStart);
+  const resolved = pathname.replace(/:(\w+)/g, (_match, name: string) => {
+    const id = (fx as unknown as Record<string, string | undefined>)[name];
+    if (id === undefined) {
+      throw new Error(`Không có fixture "${name}" cho ${path}`);
+    }
+    return id;
+  });
+  return resolved + query;
+}
+
+describe('Scope matrix (e2e)', () => {
+  let app: NestExpressApplication;
+  let actors: ScopeActors;
+  let fx: Fixtures;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    const prisma = app.get(PrismaService);
+    actors = await createScopeActors(app);
+    const [staff, staffToDelete, customerA, customerB] = await Promise.all([
+      createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
+      createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
+      createCustomer(prisma, { ownerId: actors.staffA.id }),
+      createCustomer(prisma, { ownerId: actors.staffB.id }),
+    ]);
+    fx = {
+      staff: staff.id,
+      staffToDelete: staffToDelete.id,
+      customerA: customerA.id,
+      customerB: customerB.id,
+    };
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const clientOf = (role: Role): ScopeClient =>
+    role === 'admin' ? actors.asAdmin() : actors.asStaff(actors[role]);
+
+  for (const row of ROWS) {
+    it(`${row.method} ${row.path} as ${ROLE_LABELS[row.role]} → ${row.status}`, async () => {
+      const method = row.method.toLowerCase() as keyof ScopeClient;
+      const req = clientOf(row.role)[method](resolvePath(row.path, fx));
+      const body = typeof row.body === 'function' ? row.body(fx) : row.body;
+      const res = await (body === undefined ? req : req.send(body));
+
+      const code = ERROR_CODES[row.status];
+      // So cả thân phản hồi để lỗi sai mã in ra lý do.
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: row.status,
+        body: code
+          ? { error: { code, message: ERROR_MESSAGES[code], details: {} } }
+          : expect.anything(),
+      });
+    });
+  }
+});

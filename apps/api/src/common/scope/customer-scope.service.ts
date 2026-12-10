@@ -1,0 +1,98 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { type AdminMe, AdminRole, ErrorCode } from '@license-system/shared';
+import type { Customer, Order, Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AppException } from '../errors/app.exception';
+import { parseUuid } from '../validation/uuid';
+
+/** Người gọi: chỉ cần id và vai trò để dựng phạm vi. */
+export type ScopeUser = Pick<AdminMe, 'id' | 'role'>;
+
+export interface CustomerScopeOptions {
+  /** Gồm cả khách đã xóa mềm. Chỉ dùng cho thùng rác (Story 7.1). */
+  includeDeleted?: boolean;
+}
+
+/** Một lỗi duy nhất cho ngoài phạm vi, đã xóa, không tồn tại, sai dạng: không lộ bản ghi có tồn tại. */
+function notFound(): AppException {
+  return new AppException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND);
+}
+
+/**
+ * Phạm vi dữ liệu theo vai trò (architecture 6.3, AGENTS.md quy tắc 1). Mọi truy vấn và thao tác
+ * dính tới khách, đơn và dữ liệu treo dưới khách lấy điều kiện ở đây.
+ * - Chỉ ADMIN thấy mọi khách; vai trò khác chỉ thấy khách có `ownerId = user.id` (fail closed).
+ * - Mặc định loại khách đã xóa mềm. Đơn chỉ thấy khi khách của đơn trong phạm vi.
+ * - Ngoài phạm vi trả 404 `NOT_FOUND`, giống hệt id không tồn tại (không trả 403).
+ * Điều kiện là object Prisma thường, dùng được với cả `tx` của transaction.
+ */
+@Injectable()
+export class CustomerScopeService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Điều kiện khách trong phạm vi của `user`, ghép với `extra` bằng `AND`: `extra` chỉ thu hẹp,
+   * không bao giờ đè được `ownerId` hay `deletedAt` của phạm vi.
+   */
+  customerWhere(
+    user: ScopeUser,
+    extra: Prisma.CustomerWhereInput = {},
+    opts: CustomerScopeOptions = {},
+  ): Prisma.CustomerWhereInput {
+    const scope: Prisma.CustomerWhereInput = {
+      ...(opts.includeDeleted ? {} : { deletedAt: null }),
+      ...(user.role === AdminRole.ADMIN ? {} : { ownerId: user.id }),
+    };
+    return { AND: [scope, extra] };
+  }
+
+  /** Điều kiện đơn trong phạm vi: khách của đơn trong phạm vi (chưa xóa mềm). */
+  orderWhere(user: ScopeUser, extra: Prisma.OrderWhereInput = {}): Prisma.OrderWhereInput {
+    return { AND: [{ customer: this.customerWhere(user) }, extra] };
+  }
+
+  /** Khách trong phạm vi theo id của URL. Sai dạng UUID thì 404 trước khi chạm DB. */
+  async findCustomerOrThrow(user: ScopeUser, rawId: string): Promise<Customer> {
+    const id = parseUuid(rawId);
+    if (id === null) {
+      throw notFound();
+    }
+    const customer = await this.prisma.customer.findFirst({
+      where: this.customerWhere(user, { id }),
+    });
+    if (!customer) {
+      throw notFound();
+    }
+    return customer;
+  }
+
+  /** Đơn trong phạm vi theo id của URL. Sai dạng UUID thì 404 trước khi chạm DB. */
+  async findOrderOrThrow(user: ScopeUser, rawId: string): Promise<Order> {
+    const id = parseUuid(rawId);
+    if (id === null) {
+      throw notFound();
+    }
+    const order = await this.prisma.order.findFirst({ where: this.orderWhere(user, { id }) });
+    if (!order) {
+      throw notFound();
+    }
+    return order;
+  }
+
+  /**
+   * Cho khách đã tải bằng đường khác (ví dụ `SELECT … FOR UPDATE`): không có, đã xóa mềm, hoặc
+   * người gọi không phải ADMIN và không phụ trách khách thì 404 như `findCustomerOrThrow`.
+   * Gọi qua biến có chú thích kiểu tường minh (TS2775), ví dụ field inject qua constructor.
+   */
+  assertCanManage<T extends { ownerId: string; deletedAt: Date | null }>(
+    user: ScopeUser,
+    customer: T | null | undefined,
+  ): asserts customer is T {
+    if (!customer || customer.deletedAt !== null) {
+      throw notFound();
+    }
+    if (user.role !== AdminRole.ADMIN && customer.ownerId !== user.id) {
+      throw notFound();
+    }
+  }
+}

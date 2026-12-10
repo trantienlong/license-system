@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ENV } from '../../config/config.module';
 import type { Env } from '../../config/env';
 import { CLOCK, type Clock } from '../time/clock';
+import { UUID_PATTERN } from '../validation/uuid';
 
 /** Payload của access token web admin. Vai trò và trạng thái luôn đọc từ DB (qua cache), không nằm trong token. */
 export interface AccessTokenPayload {
@@ -10,8 +11,6 @@ export interface AccessTokenPayload {
   iat: number;
   exp: number;
 }
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Access token JWT HS256 của web admin (ADR-6). `iat`, `exp` và phép kiểm tra hết hạn đều theo

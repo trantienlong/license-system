@@ -36,8 +36,11 @@ export class StaffController {
   constructor(private readonly staff: StaffService) {}
 
   @Get()
-  list(@Query() query: StaffListQueryDto): Promise<Paginated<StaffItem>> {
-    return this.staff.list(query);
+  list(
+    @Query() query: StaffListQueryDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<Paginated<StaffItem>> {
+    return this.staff.list(query, me);
   }
 
   @Post()
@@ -46,19 +49,23 @@ export class StaffController {
   }
 
   @Get(':id')
-  get(@Param('id') id: string): Promise<StaffItem> {
-    return this.staff.get(id);
+  get(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<StaffItem> {
+    return this.staff.get(id, me);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: StaffUpdateDto): Promise<StaffItem> {
-    return this.staff.update(id, body);
+  update(
+    @Param('id') id: string,
+    @Body() body: StaffUpdateDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<StaffItem> {
+    return this.staff.update(id, body, me);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id') id: string): Promise<void> {
-    return this.staff.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<void> {
+    return this.staff.remove(id, me);
   }
 
   /** Trả mật khẩu tạm đúng một lần; nhân viên phải đổi mật khẩu khi đăng nhập. */
