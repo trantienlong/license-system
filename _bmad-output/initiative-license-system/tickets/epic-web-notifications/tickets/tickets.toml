@@ -1,0 +1,42 @@
+# Epic 5 (epics.md › Epic 5): 3 story lấy nguyên tên, ranh giới và TCCN. id = số story trong epics.md (ref 5.2 = Story 5.2).
+# Thứ tự bảng = thứ tự build: 5.2 lên trước 5.1 vì 5.1 phát realtime qua gateway của 5.2 (xem Decision 2026-12-10 ở Notes của epic).
+# Không đặt plan_checkpoint / done_checkpoint (người dùng yêu cầu build không người giám sát).
+
+[[entry]]
+id = 2
+type = "story"
+title = "Chuông thông báo realtime và toast"
+description = "Người dùng web admin thấy số thông báo chưa đọc trên chuông, nhận toast ngay khi có thông báo mới qua WebSocket /ws đã xác thực, và đánh dấu đã đọc; Admin tắt hoặc xóa nhân viên thì socket của người đó bị ngắt ngay. Story 5.1 đẩy thông báo qua gateway này, Story 5.3 dùng API danh sách này."
+verify = "E2E: socket không token hoặc token của nhân viên đã tắt bị từ chối; A không nhận sự kiện phát cho B; tắt nhân viên đang kết nối thì socket bị ngắt và kết nối lại bị từ chối; B gọi POST /notifications/:id/read với thông báo của A nhận 404. Vitest: chuông hiện badge, toast hiện khi có notification:new."
+covers = ["R2"]
+after = ["1.4", "1.5", "1.10", "2.2", "2.5", "2.11"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 2, 3.11, 5", "architecture — docs/planning/architecture.md mục 2 (ADR-10), 3, 5 (Notification), 7.1 (Thông báo web, WebSocket), 11"]
+refine = true
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tạo thông báo định kỳ"
+description = "Mỗi giờ và khi server khởi động, hệ thống tạo thông báo sắp hết hạn, hết hạn và đơn chờ quá 3 ngày cho người phụ trách hiện tại và mọi Admin, không trùng, rồi đẩy realtime qua gateway của Story 5.2, kể cả thông báo nhân viên xác nhận thu tiền do Story 2.9 ghi. Story nhận thêm cron dọn token hết hạn (deferred-work mục 3); Story 5.3 dùng lại điều kiện hết hạn của cron."
+verify = "Chạy cron hai lần liên tiếp và song song: số thông báo không đổi; gia hạn rồi lại sắp hết hạn thì có thông báo mới; nhân viên B không có thông báo nào về khách của A; sau khi chuyển người phụ trách, người tạo đơn cũ không nhận ORDER_PENDING_LONG; socket Admin nhận notification:new khi nhân viên xác nhận đơn."
+covers = ["R1"]
+after = [2, "1.9", "2.1", "2.4", "2.9", "2.11"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 5 (Notification, RefreshToken, PasswordResetToken), 6.2, 6.4 bước 9, 9, 13", "prd — docs/planning/PRD.md mục 5.9 (FR-90, FR-91, FR-94)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Hộp thoại tóm tắt khi đăng nhập và trang Tất cả thông báo"
+description = "Ngay sau khi đăng nhập, người dùng có khách sắp hết hạn hoặc vừa hết hạn trong phạm vi thấy hộp thoại tóm tắt một lần, bấm [Xem danh sách] mở Danh sách khách đã lọc; trang /notifications liệt kê mọi thông báo có lọc và phân trang. Số vừa hết hạn dùng điều kiện cron của Story 5.1, trang dùng API danh sách của Story 5.2; Story 6.4 đổi đích sang Lịch hết hạn."
+verify = "GET /notifications/login-summary trả {expiringSoon, expired} khớp thẻ Sắp hết hạn và điều kiện cron EXPIRED, nhân viên B không đếm khách của A; đăng nhập có số > 0 thì Modal hiện đúng một lần; /notifications lọc loại, đã đọc / chưa đọc, phân trang."
+covers = ["R3"]
+after = [1, 2, "1.9", "2.2", "2.4", "2.11"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 1, 3.1, 3.3, 3.11, 5", "architecture — docs/planning/architecture.md mục 6.2, 6.3, 7, 7.1 (Thông báo web), 9"]
+refine = true

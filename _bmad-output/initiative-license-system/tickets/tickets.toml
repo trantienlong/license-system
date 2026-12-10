@@ -36,8 +36,8 @@ title = "Thông báo trên web"
 description = "Cảnh báo trước 2 ngày, chuông realtime, hộp thoại khi đăng nhập."
 covers = ["R5"]
 after = [
-  { epic = 2, needs = "khách có hạn dùng và luồng xác nhận đơn (Story 2.1, 2.4, 2.9)" },
-  { epic = 1, needs = "tắt / xóa nhân viên (Story 1.10) để ngắt socket (Story 5.2 TCCN 5)" },
+  { epic = 2, needs = "khách có hạn dùng, phạm vi dữ liệu, danh sách và chi tiết khách, luồng xác nhận đơn, chuyển người phụ trách (Story 2.1, 2.2, 2.4, 2.5, 2.9, 2.11)" },
+  { epic = 1, needs = "access token và cache của guard (Story 1.4), khung web và làm mới token (Story 1.5), warnDays (Story 1.9), tắt / xóa nhân viên (Story 1.10) để ngắt socket (Story 5.2 TCCN 5)" },
 ]
 
 [[epic]]
@@ -47,9 +47,10 @@ title = "Thống kê & báo cáo"
 description = "Dashboard, doanh thu, sử dụng, đăng nhập, theo tài khoản, lịch hết hạn, hoa hồng, Excel."
 covers = ["R6"]
 after = [
-  { epic = 2, needs = "đơn hoàn tất, khách và phạm vi dữ liệu (Epic 2)" },
-  { epic = 3, needs = "UsageDaily, LoginEvent, ClientSession từ License API (Story 3.2, 3.3)" },
+  { epic = 2, needs = "đơn hoàn tất, khách, phạm vi dữ liệu, danh sách khách và đơn, RenewModal, void, chi tiết khách (Story 2.2–2.5, 2.9–2.12)" },
+  { epic = 3, needs = "UsageDaily, LoginEvent, ClientSession từ License API (Story 3.2, 3.3); tab Thiết bị / Phiên trong chi tiết khách (Story 3.7)" },
   { epic = 5, needs = "hộp thoại tóm tắt khi đăng nhập (Story 5.3) để đổi đích nút [Xem danh sách] (Story 6.4 TCCN 4)" },
+  { epic = 1, needs = "trang Nhật ký cho xuất Excel (Story 1.8), warnDays (Story 1.9), nhân viên, tỉ lệ hoa hồng và creditedToId (Story 1.10)" },
 ]
 
 [[epic]]

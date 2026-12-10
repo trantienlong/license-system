@@ -1,0 +1,107 @@
+# Epic 6 (epics.md › Epic 6): 8 story lấy nguyên tên, ranh giới và TCCN. id = số story trong epics.md (ref 6.3 = Story 6.3).
+# Thứ tự bảng = thứ tự build: 6.1 → 6.3 → 6.8 → 6.4 → 6.2 → 6.5 → 6.6 → 6.7 (xem Decision 2026-12-10 ở Notes của epic).
+# Không đặt plan_checkpoint / done_checkpoint (người dùng yêu cầu build không người giám sát).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Hạ tầng xuất Excel"
+description = "Người dùng tải danh sách Khách, Đơn và Nhật ký (Nhật ký chỉ Admin) ra Excel đúng bộ lọc và phạm vi đang xem bằng nút Xuất Excel, tối đa 50.000 dòng; mọi endpoint danh sách phân trang đang có cũng nhận format=xlsx. ExportService ghi theo stream mà Story 6.2–6.8 dùng lại cho format=xlsx của endpoint thống kê của mình."
+verify = "E2E: nhân viên B gọi GET /customers?format=xlsx chỉ nhận khách của B; bộ lọc khớp 50.001 dòng nhận 413 EXPORT_TOO_LARGE; file đọc lại bằng exceljs có tên khach-hang_YYYY-MM-DD.xlsx theo ngày giờ VN, cột tiền #,##0, ngày giờ VN. Vitest: nút Xuất Excel gửi đúng bộ lọc hiện tại kèm format=xlsx."
+covers = ["R1"]
+after = ["1.8", "2.2", "2.4", "2.11", "2.12"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 3.3, 3.8, 5", "architecture — docs/planning/architecture.md mục 3, 6.3, 7", "prd — docs/planning/PRD.md mục 5.3 (FR-28), 5.5 (FR-53), 5.13 (FR-121)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Doanh thu và số lượng bán"
+description = "Người dùng xem số đơn, khách mới, lượt gia hạn, tiền gốc, giảm giá, thực thu theo ngày / tháng / năm giờ VN, lọc theo gói và (Admin) theo người được tính doanh số, trên trang Doanh thu có biểu đồ, bảng và Xuất Excel. Story tạo module thống kê, DateRangeFilter và bộ chọn nhân viên mà Story 6.2, 6.4–6.8 dùng lại."
+verify = "E2E với TZ=UTC: đơn trả lúc 23:30 và 00:30 giờ VN hôm sau rơi vào hai ngày; đơn VOIDED không tính; nhân viên A thấy doanh thu của đơn mình được tính kể cả khi khách đã chuyển cho B, gửi staffId=B vẫn chỉ thấy số của A. Vitest: DateRangeFilter cho đúng from/to của sáu mốc FR-107."
+covers = ["R3"]
+after = [1, "1.10", "2.3", "2.9", "2.11"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 3.10", "architecture — docs/planning/architecture.md mục 3, 6.3, 7.1 (Thống kê), 10", "prd — docs/planning/PRD.md mục 5.10 (FR-104, FR-107)"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Doanh số và hoa hồng nhân viên"
+description = "Admin xem mỗi người được tính doanh số một dòng (số đơn, thực thu, tỉ lệ, tiền hoa hồng) trong khoảng thời gian, kể cả dòng của Admin, và lọc được theo một nhân viên; nhân viên chỉ thấy dòng của mình. Tỉ lệ lấy từ đơn đã chốt lúc xác nhận (Story 2.9), tiền hoa hồng tính bằng Decimal và làm tròn xuống; trang dùng module thống kê, DateRangeFilter của Story 6.3 và ExportService của Story 6.1."
+verify = "E2E: đổi tỉ lệ của nhân viên không đổi hoa hồng các đơn cũ; dòng A gồm 4 đơn ở 10% và 15% cho 123.334 ₫ (làm tròn một lần, không làm tròn từng đơn); nhân viên A gọi kèm staffId=B chỉ nhận dòng của A, Admin gọi kèm staffId=B nhận dòng của B; Admin thấy dòng Admin tỉ lệ 0; đơn VOIDED không tính; file Excel có dòng tổng."
+covers = ["R8"]
+after = [3, "1.10", "2.9"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 2, 3.10", "architecture — docs/planning/architecture.md mục 5 (Order), 6.3, 10", "prd — docs/planning/PRD.md mục 5.10 (FR-106)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Lịch hết hạn"
+description = "Người dùng xem khách hết hạn theo lịch tháng và theo các tab Hôm nay, Trong warnDays ngày, 7 ngày, 30 ngày, Đã hết hạn chưa gia hạn trong phạm vi của mình, gia hạn ngay từ từng dòng và xuất Excel danh sách. Story đổi đích [Xem danh sách] của hộp thoại tóm tắt (Story 5.3) sang trang này, dùng module thống kê của Story 6.3 và ExportService của Story 6.1; Dashboard (Story 6.2) mở các tab của trang này."
+verify = "E2E: tab warn bằng counts.EXPIRING_SOON và tab expired bằng counts.EXPIRED của GET /customers; lịch tháng 12 đếm khách hết hạn 31/12 23:59:59 giờ VN vào ngày 31/12 với TZ=UTC; nhân viên B không thấy khách của A. Vitest: bấm [Xem danh sách] của hộp thoại mở /expiry đúng tab."
+covers = ["R4"]
+after = [1, 3, "1.9", "2.4", "2.9", "5.3"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 1, 3.1, 3.6, 3.9", "architecture — docs/planning/architecture.md mục 6.2, 6.3, 7.1 (Thống kê), 10", "prd — docs/planning/PRD.md mục 5.9 (FR-93), 5.10 (FR-105)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Dashboard"
+description = "Admin và nhân viên mở Dashboard thấy thẻ số, biểu đồ và hai danh sách nhanh của FR-100 trong phạm vi của mình, Admin lọc theo nhân viên; thẻ Sắp hết hạn và Đã hết hạn mở Lịch hết hạn (Story 6.4), số doanh thu dùng truy vấn của Story 6.3. Cache 60 giây theo người gọi, không bao giờ lộ số của nhân viên khác."
+verify = "E2E: B gọi ngay sau A (cache còn hiệu lực) chỉ thấy số của mình; thẻ khách bằng counts của GET /customers; doanh thu và số đơn theo creditedToId kể cả khi Admin lọc nhân viên; STAFF không nhận top 5. Vitest: bấm thẻ Sắp hết hạn mở /expiry tab warn; STAFF không có ô chọn nhân viên."
+covers = ["R2"]
+after = [3, 4, "1.10", "2.4", "2.9", "2.10", "3.2", "3.3"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 1, 3.2, 3.6, 5", "architecture — docs/planning/architecture.md mục 2 (ADR-10), 6.2, 6.3, 7.1 (Thống kê), 10", "prd — docs/planning/PRD.md mục 5.10 (FR-100)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Thống kê sử dụng"
+description = "Người dùng xem số khách hoạt động theo ngày, tổng giờ dùng theo ngày / tháng, thời lượng trung bình mỗi phiên, top 20 khách và phân bố phiên bản, hệ điều hành trong phạm vi trên trang Sử dụng, và biểu đồ phút / ngày ở tab Sử dụng của chi tiết khách. Số liệu từ UsageDaily và ClientSession do Story 3.2, 3.3 ghi; trang dùng module thống kê, DateRangeFilter của Story 6.3 và ExportService của Story 6.1; Story 6.6 đặt tab cạnh tab này, Story 6.7 mở tab này."
+verify = "E2E: GET /stats/usage cho DAU và tổng phút theo ngày khớp dữ liệu UsageDaily mẫu; nhân viên B không thấy phút của khách A; GET /customers/:id/usage?days=30 trả 30 điểm, B gọi với khách của A nhận 404, days=7 nhận 400."
+covers = ["R5"]
+after = [3, "2.5", "3.2", "3.3", "3.7"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.5 (tab Sử dụng), 3.10", "architecture — docs/planning/architecture.md mục 5 (UsageDaily, ClientSession, Device), 6.3, 7.1, 7.3, 7.4", "prd — docs/planning/PRD.md mục 5.3 (FR-24), 5.10 (FR-101)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Thống kê đăng nhập"
+description = "Người dùng xem số lượt đăng nhập phần mềm thành công / thất bại theo ngày và bảng chi tiết có lọc, phân trang, xuất Excel trên trang Đăng nhập, và tab Lịch sử đăng nhập trong chi tiết khách; lượt thất bại không xác định được khách chỉ Admin thấy, Admin lọc được theo nhân viên phụ trách. Dữ liệu LoginEvent do Story 3.2 ghi; trang dùng module thống kê, DateRangeFilter của Story 6.3, ExportService của Story 6.1 và đặt tab cạnh tab Sử dụng của Story 6.5."
+verify = "E2E: chuỗi theo ngày giờ VN với TZ=UTC; nhân viên A không thấy lượt sai username hay lượt của khách B, ADMIN thấy; GET /customers/:id/logins?result=FAILED chỉ trả lượt thất bại của khách đó, B gọi nhận 404; format=xlsx cùng bộ lọc và phạm vi."
+covers = ["R6"]
+after = [3, 5, "2.5", "3.2", "3.7"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.5 (tab Lịch sử đăng nhập), 3.10", "architecture — docs/planning/architecture.md mục 5 (LoginEvent), 6.3, 7.1, 7.3, 8.5", "prd — docs/planning/PRD.md mục 5.3 (FR-24), 5.10 (FR-102)"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Thống kê theo tài khoản"
+description = "Người dùng xem mỗi khách trong phạm vi một dòng (tổng đã trả, số lần gia hạn, kích hoạt đầu, hết hạn, tổng giờ dùng, số lần đăng nhập, lần cuối online), sắp xếp mọi cột, phân trang, xuất Excel và bấm dòng mở tab Sử dụng của Story 6.5. Truy vấn dùng tổng hợp có sẵn và chạy dưới 1 giây với 50.000 khách; trang dùng module thống kê của Story 6.3 và ExportService của Story 6.1."
+verify = "E2E: số của một khách mẫu đúng (đơn VOIDED và đơn chờ không tính); nhân viên B không thấy khách của A; sắp xếp từng cột đúng. Lệnh đo riêng: 50.000 khách, mọi cách sắp xếp dưới 1 giây, kết quả EXPLAIN ghi vào Dev Notes."
+covers = ["R7"]
+after = [5, "2.9", "3.2", "3.3"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.10", "architecture — docs/planning/architecture.md mục 5 (Customer, Order, UsageDaily), 6.3, 7, 7.3, 7.4", "prd — docs/planning/PRD.md mục 5.10 (FR-103), 6 (NFR-02)"]
+refine = true
