@@ -36,6 +36,15 @@ deferred:
     location: >-
       apps/api/src/modules/admin-auth/admin-auth.service.ts (changePassword); apps/api/src/modules/staff/staff.service.ts (resetPassword, update); apps/api/src/cli/reset-admin-password.ts
     severity: medium
+  - summary: >-
+      Một lần đăng nhập bằng mật khẩu cũ đang chạy đúng lúc đặt lại mật khẩu commit vẫn nhận refresh token sống, nên "thu hồi mọi phiên" (TCCN 2) không chắc chắn khi có đăng nhập song song.
+    evidence: |-
+      `AdminAuthService.login` (Story 1.4) đọc `passwordHash` bằng `findFirst`, chạy Argon2 `verifyPassword`, rồi gọi `RefreshTokensService.issue`, không lấy `lockUserTokens` và không kiểm tra lại hash ("Login tạo họ mới nên không cần khóa", `refresh-tokens.service.ts`).
+      `revokeUserTokensIn` trong transaction của `PasswordResetService.reset` chỉ thu hồi các dòng đã có lúc đó. Trình tự: login đọc hash cũ, reset commit, login xác minh đúng theo hash cũ, `issue` ghi token mới với `revokedAt = null`; `rotate` chỉ kiểm tra `revokedAt` và `userIsActive`, nên token xoay vòng được tới `REFRESH_TTL_DAYS`.
+      Có từ trước Story 1.7: `changePassword` (Story 1.6) và `StaffService.resetPassword` (Story 1.10) cũng thu hồi phiên theo cùng cách. Chỗ sửa nằm ở `login` của Story 1.4, ngoài phạm vi story này (AGENTS.md "Không sửa phạm vi của story khác"). Đã ghi vào `deferred-work.md` để PO/PM quyết định.
+    location: >-
+      apps/api/src/modules/admin-auth/admin-auth.service.ts (login); apps/api/src/modules/admin-auth/refresh-tokens.service.ts (issue)
+    severity: medium
 ---
 
 <intent-contract>
@@ -228,6 +237,12 @@ deferred:
   - `[medium]` `[defer]` Link đặt lại còn hạn vẫn dùng được sau khi mật khẩu hoặc email bị đổi bằng đường khác. Đã xác minh: ngoài `src/generated`, chỉ `password-reset.service.ts` (và spec) chạm `passwordResetToken`; `changePassword`, `StaffService.resetPassword` / `update`, CLI không vô hiệu token. Chỗ sửa nằm ở Story 1.6, 1.10 và 1.2, mà Boundaries của ticket, mục Never của plan và AGENTS.md ("Không sửa phạm vi của story khác. Phát hiện thiếu sót thì ghi lại để PO hoặc PM xử lý") loại ra. — Đã ghi vào `deferred` ở frontmatter và `deferred-work.md`.
   - `[low]` `[reject]` `useResetPassword` gọi `signOutSession` (chỉ xóa phía trình duyệt), nên nếu tab đang đăng nhập bằng tài khoản A mà mở link của tài khoản B thì phiên A bị ẩn đi nhưng refresh cookie của A vẫn sống. Có thật, nhưng hiếm (mở link của người khác trong tab đang đăng nhập) và không lộ gì thêm: cookie vẫn thuộc trình duyệt đó như trước. Với ca thường gặp (tab của chính B), server đã thu hồi mọi phiên nên `signOutSession` là đúng. Muốn sửa phải thêm nhánh so user hoặc gọi API đăng xuất, không phải sửa trực tiếp, nên bỏ qua.
 
+### 2026-12-10 — Review pass
+- verdicts: 2 findings — high 0, medium 1, low 0, false 0, maybe-false 1
+- findings:
+  - `[maybe-false]` `[defer]` ADMIN có email cũng nhận link đặt lại (`password-reset.service.ts` `request`, `findFirst` không lọc `role`; e2e "sends the link to an ADMIN with an email too" khóa hành vi này). Reviewer cho rằng hành vi này trái PRD FR-04 và dòng Boundaries "Admin quên mật khẩu dùng CLI (Story 1.2)". Reviewer nêu thêm: `reset()` đặt `mustChangePassword: false`, nên đi đường email thì bỏ qua được yêu cầu đổi mật khẩu sau khi Admin reset bằng CLI. — carried: cùng vị trí, cùng nhận định với dòng `[maybe-false]` `[defer]` của hai lần review trước, code vẫn như dòng đó mô tả. Ticket chưa có Decision mới trong Notes. Việc đặt `mustChangePassword: false` nằm trong mục Always của intent-contract. Mục `deferred` đã có, không ghi thêm. Vẫn cần Decision của PO/PM.
+  - `[medium]` `[defer]` Một lần đăng nhập bằng mật khẩu cũ đang chạy đúng lúc `reset()` commit vẫn nhận refresh token sống, nên "thu hồi mọi phiên" (TCCN 2) không chắc chắn khi có đăng nhập song song. Đã xác minh: `AdminAuthService.login` đọc `passwordHash`, chạy Argon2 rồi gọi `RefreshTokensService.issue` mà không lấy `lockUserTokens` và không kiểm tra lại hash. `revokeUserTokensIn` chỉ thu hồi dòng đã có lúc đó, và `rotate` chỉ kiểm tra `revokedAt` và `userIsActive`. Lỗi có từ trước, không do story này gây ra: gốc nằm ở `login` (Story 1.4), và `changePassword` (Story 1.6) cùng `StaffService.resetPassword` (Story 1.10) cũng thu hồi phiên theo cùng cách. Muốn sửa phải sửa story khác, mà AGENTS.md loại ra. — Đã ghi vào `deferred` ở frontmatter và `deferred-work.md`.
+
 ## Design Notes
 
 **`PasswordResetService`** (`modules/admin-auth/password-reset.service.ts`; inject Prisma, `CLOCK`, `ENV`, `SmtpMailService`, `RefreshTokensService`, `AuditService`, `AdminUserCache`, `PinoLogger`):
@@ -353,6 +368,15 @@ Lần đầu đề xuất review tiếp (true) vì đã sửa 2 finding medium.
 
 **Đề xuất review tiếp: false.** Đây là lần follow-up và chỉ sửa một finding medium (0 high, 1 medium, 0 low được sửa), nên coi như đã hội tụ.
 
+**Kết quả review (Quick, lần 3, follow-up, 2026-12-10):**
+- 2 finding: 1 maybe-false giữ nguyên (carried), 1 medium hoãn. Không có high, không có patch, code không đổi.
+- Giữ nguyên (carried, maybe-false, hoãn từ lần đầu): ADMIN có email cũng nhận link đặt lại. Reviewer nêu thêm rằng đường email bỏ qua được `mustChangePassword` sau khi Admin reset bằng CLI. Hành vi đặt cờ này nằm trong intent-contract. Vẫn cần Decision của PO/PM.
+- Hoãn (1 medium): một lần đăng nhập bằng mật khẩu cũ đang chạy đúng lúc đặt lại commit vẫn nhận refresh token sống. Gốc nằm ở `login` của Story 1.4, có từ trước story này, và cũng ảnh hưởng tới Story 1.6 và Story 1.10. Đã ghi vào `deferred` ở frontmatter và `deferred-work.md`.
+- Bỏ qua: không có.
+- Lượt này chạy trong worktree riêng trên nhánh `epic-1-platform-admin-users`. Thư mục làm việc chính (nhánh `epic-2-customers-orders-activation`) đang dở merge Story 2.6 nên không được đụng vào. Diff review là `afac139f314d9f98fc579b0fa12c6c079135d095..a6b0a43555db135b80ce8a8e7d656ae64fb975b7`, đúng hai commit của Story 1.7, không lẫn thay đổi của Epic 2.
+
+**Đề xuất review tiếp: false.** Đây là lần follow-up và không sửa finding nào (0 high, 0 medium, 0 low được sửa), nên đã hội tụ.
+
 **Kiểm chứng (cây đã sửa theo review lần 2):**
 
 | Lệnh | Kết quả |
@@ -366,6 +390,8 @@ Lần đầu đề xuất review tiếp (true) vì đã sửa 2 finding medium.
 
 Kiểm tra tay: cả 3 loại username đều nhận 204 không body. Thời gian phản hồi chênh khoảng 1,3 ms, đúng rủi ro plan đã chấp nhận. DB chỉ lưu `tokenHash`.
 
+Lần 3 (2026-12-10) không có patch nên không đổi code, và các lệnh ở `## Verification` không phải chạy lại. Bảng trên vẫn đúng cho cây đã review: HEAD `a6b0a43555db135b80ce8a8e7d656ae64fb975b7` chính là cây đã kiểm chứng ở lần 2.
+
 **Rủi ro còn lại:**
 - Quyền đặt lại mật khẩu qua email của ADMIN chưa được PO/PM chốt.
 - Đổi host SMTP có thể làm lộ mật khẩu SMTP đã lưu, đã ghi vào `deferred-work.md`.
@@ -373,5 +399,6 @@ Kiểm tra tay: cả 3 loại username đều nhận 204 không body. Thời gia
 - Thời gian phản hồi `forgot-password` chênh khoảng 1 ms giữa các loại username.
 - Gửi thử lỗi 502 sinh thêm một dòng log error.
 - Link đặt lại còn hạn không bị vô hiệu khi mật khẩu hoặc email đổi bằng đường khác, đã ghi vào `deferred-work.md`.
+- Đăng nhập bằng mật khẩu cũ chạy song song đúng lúc đặt lại commit vẫn giữ được một phiên. Gốc ở `login` của Story 1.4, đã ghi vào `deferred-work.md`.
 - Khóa tạm đăng nhập chỉ được gỡ cho IP đã đặt lại. Đăng nhập từ máy khác đang bị khóa thì vẫn phải chờ hết 15 phút.
 - Chưa có e2e gửi đồng thời hai link khác nhau của cùng một user, và chưa có test cho ca user bị tắt hoặc xóa đúng lúc đang đặt lại. Hai ca này chỉ được kiểm bằng thứ tự bước trong unit spec.
