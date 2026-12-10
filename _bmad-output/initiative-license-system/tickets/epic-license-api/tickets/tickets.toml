@@ -1,0 +1,94 @@
+# Epic 3 (epics.md › Epic 3): 7 story lấy nguyên tên, ranh giới và TCCN. id = số story trong epics.md (ref 3.2 = Story 3.2).
+# Thứ tự bảng = thứ tự build: 3.3 lên trước 3.2; after thêm theo làn code chung (xem Decision 2026-12-10 ở Notes của epic).
+# Không đặt plan_checkpoint / done_checkpoint (người dùng yêu cầu build không người giám sát).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Ký số license"
+description = "Server ký phản hồi license bằng Ed25519 với khóa sinh từ cli generate-keys (kể cả khóa dự phòng k2), và Admin thấy khóa công khai hiện hành ở trang Cấu hình. Story 3.3, 3.2 ký envelope bằng LicenseSigner của story này."
+verify = "Unit test: envelope ký bởi LicenseSigner xác minh được bằng crypto.verify, sửa 1 byte thì thất bại; cli generate-keys ghi PEM quyền 600 và in khóa công khai 44 ký tự base64; bỏ file khóa thì API không khởi động; card Khóa công khai hiện đúng khóa từ GET /settings/public-key."
+covers = ["R1"]
+after = ["1.9", "2.8"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 2 (ADR-7), 8.1, 8.2, 11, 12", "design — docs/planning/ux-design.md mục 3.12 (Cấu hình, Khóa công khai)", "prd — docs/planning/PRD.md mục 5.7 (FR-68), 5.15 (FR-134)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Kiểm tra license và heartbeat"
+description = "Phần mềm có token phiên gọi check và heartbeat để nhận envelope ký đúng trạng thái (kể cả LOCKED, DELETED, EXPIRED), thời gian dùng được cộng theo ngày giờ VN, và phiên đã kết thúc bị chặn theo lý do. Ký bằng LicenseSigner (3.1); Story 3.2 dùng lại ClientSessionGuard và bộ xây envelope của story này, Story 3.4 và 3.5 điền khối update và announcements."
+verify = "E2E: phiên tạo qua Prisma gọi check nhận envelope ACTIVE xác minh được, khách hết hạn 1 giây nhận EXPIRED, khóa khách thì nhận LOCKED kèm lý do mà phiên vẫn mở; phiên đã kết thúc nhận đúng 401 theo lý do; lần gọi thứ 31 trong một phút nhận 429; test tải 50 rps cho p95 < 300 ms."
+covers = ["R3"]
+after = [1, "1.9", "2.1", "2.5"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 5 (ClientSession, UsageDaily), 7.2, 7.4, 8.1, 8.5, 10, 11, 13", "prd — docs/planning/PRD.md mục 5.7 (FR-61, 62, 66, 67, 76), 6 (NFR-02)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Đăng nhập phần mềm, thiết bị, phiên, dùng thử theo máy"
+description = "Khách đăng nhập trong phần mềm và nhận token phiên kèm envelope ký, với giới hạn số máy, một phiên cùng lúc, mỗi máy chỉ dùng thử một lần, khóa tạm khi sai nhiều và cờ buộc đổi mật khẩu; mọi lần đăng nhập được ghi LoginEvent. Dùng LicenseSigner (3.1), ClientSessionGuard và bộ xây envelope (3.3)."
+verify = "E2E: login → check → heartbeat xanh; máy thứ maxDevices + 1 nhận 403 DEVICE_LIMIT kèm danh sách máy; KICK_OLD làm phiên máy 1 nhận 401 SESSION_REVOKED ở lần check kế tiếp; REJECT_NEW trả 409; máy đã dùng thử với tài khoản khác nhận 403 TRIAL_USED_ON_DEVICE; đăng nhập bị từ chối chỉ để lại LoginEvent FAILED."
+covers = ["R2"]
+after = [1, 3, "2.4", "2.10"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 5 (Device, TrialDeviceUsage, ClientSession, LoginEvent, UsageDaily), 7.2, 7.3, 8.1, 8.5, 11, 13", "prd — docs/planning/PRD.md mục 5.6 (FR-56), 5.7 (FR-60, 63, 64, 73, 75, 76)", "design — docs/planning/ux-design.md mục 4.2"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Phiên bản phần mềm và bắt buộc cập nhật"
+description = "Admin quản lý danh sách phiên bản app và chọn bản mới nhất, bản tối thiểu trên trang Phiên bản app; envelope của login, check, heartbeat có khối update và app cũ hơn bản tối thiểu nhận UPDATE_REQUIRED. Điền khối update mà Story 3.3 để mặc định."
+verify = "Tạo 1.2.0 và 1.4.0, đặt min 1.2.0, latest 1.4.0: app 1.1.9 check nhận UPDATE_REQUIRED, app 1.3.0 nhận ACTIVE với update.available true và url của 1.4.0, khách hết hạn với app 1.1.9 nhận EXPIRED; PUT /settings/app với bản chưa có trong danh sách nhận 400; STAFF gọi /app-versions nhận 403."
+covers = ["R4"]
+after = [2, 3, "1.9"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.12 (Phiên bản app), 4.6", "architecture — docs/planning/architecture.md mục 5 (AppVersion, khóa Setting app), 7.1 (Phiên bản), 8.1", "prd — docs/planning/PRD.md mục 5.7 (FR-71), 5.12 (FR-115)"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Thông báo từ admin xuống phần mềm"
+description = "Admin và nhân viên soạn thông báo cho phần mềm (Admin chọn Tất cả, Theo gói, Khách của tôi; nhân viên chỉ Khách của tôi) trên trang Thông báo app có xem trước, và envelope mang các thông báo đang hiệu lực phù hợp từng khách. Điền khối announcements mà Story 3.3 để rỗng."
+verify = "Thông báo ALL, PLAN của gói G, OWNER của nhân viên A đang bật: khách của A dùng gói G nhận cả ba trong envelope, khách của B dùng gói khác chỉ nhận ALL; thông báo đã tắt, hết hạn hoặc đã xóa không có; STAFF tạo thông báo ALL nhận 403, đọc thông báo của người khác nhận 404."
+covers = ["R5"]
+after = [2, 3, 4, "2.3"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.12 (Thông báo app), 4.7", "architecture — docs/planning/architecture.md mục 5 (Announcement), 6.3, 7.1 (Thông báo app), 8.1", "prd — docs/planning/PRD.md mục 5.7 (FR-72), 5.11 (FR-110, FR-111)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Tài khoản, gia hạn, meta, đổi mật khẩu, đăng xuất (client)"
+description = "Phần mềm lấy thông tin tài khoản, thông tin gia hạn kèm VietQR gói mặc định nội dung \"GH \" + mã khách, liên hệ hỗ trợ và logo công khai, đổi mật khẩu (kể cả khi bị buộc) và đăng xuất. Epic 4 dựng màn hình Thông tin tài khoản, Đã hết hạn, Đăng nhập, Đổi mật khẩu từ các endpoint này."
+verify = "E2E: GET /account trả đủ trường FR-69 với 5 đơn hoàn tất mới nhất; GET /renewal-info có transferContent GH KH000001 và QR giải mã ra đúng số tiền gói mặc định; GET /meta, GET /logo gọi được không cần token; khách bị buộc đổi mật khẩu đổi được không cần mật khẩu cũ rồi check nhận 200; logout làm check sau đó nhận 401."
+covers = ["R6"]
+after = [2, 3, 4, "1.9", "2.3", "2.8", "2.9"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/planning/architecture.md mục 6.5, 7.2, 8.3, 8.5", "design — docs/planning/ux-design.md mục 4.2, 4.4, 4.5, 4.8", "prd — docs/planning/PRD.md mục 5.7 (FR-69, 70, 73, 74), 5.15 (FR-130–132)"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Quản lý thiết bị và phiên trên web admin"
+description = "Người dùng web admin xem thiết bị và phiên đang mở của khách trong phạm vi ở tab Thiết bị, Phiên đăng nhập, gỡ máy (máy đó nhận DEVICE_REVOKED, trả lại một suất) và đá phiên. Điền nội dung hai tab mà Story 2.5 để khung."
+verify = "Gỡ máy 1 của khách có maxDevices 1 thì phiên trên máy đó nhận 401 DEVICE_REVOKED ở lần check kế tiếp và máy mới đăng nhập được; đá phiên thì check nhận 401 SESSION_REVOKED; số máy đang dùng / tối đa đổi ngay trên trang; nhân viên B gọi bốn route với khách của A nhận 404."
+covers = ["R7"]
+after = [2, 3, "2.5", "2.12"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 3.5 (tab Thiết bị, Phiên đăng nhập), 5", "architecture — docs/planning/architecture.md mục 5 (Device, ClientSession, SessionEndReason), 6.3, 7.1 (Khách), 7.4", "prd — docs/planning/PRD.md mục 5.3 (FR-24), 5.7 (FR-65), 5.13 (FR-120)"]
+refine = true

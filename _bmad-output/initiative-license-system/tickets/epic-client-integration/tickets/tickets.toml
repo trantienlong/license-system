@@ -1,0 +1,82 @@
+# Epic 4 (epics.md › Epic 4): 6 story lấy nguyên tên, ranh giới và TCCN. id = số story trong epics.md (ref 4.2 = Story 4.2).
+# Thứ tự bảng = thứ tự build: 4.5 lên trước 4.4; after theo phần dùng chung và làn code (xem Decision 2026-12-10 ở Notes của epic).
+# Story 4.1 làm trong repo license-system; Story 4.2–4.6 làm trong repo src_code (app Tauri "AI Video Factory").
+# Không đặt plan_checkpoint / done_checkpoint (người dùng yêu cầu build không người giám sát).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Thư viện client tham chiếu (`client-sdk/reference-ts`)"
+description = "Thư viện TypeScript LicenseClient hiện thực đúng thuật toán gate phía phần mềm (architecture 8.3) với xác minh Ed25519, offline grace và chống chỉnh giờ, kèm client-sdk/PROTOCOL.md chép mục 8 cho đội làm phần mềm. Story 4.2, 4.3 port thư viện này vào app AI Video Factory; Story 7.4 dùng nó làm client nghiệm thu."
+verify = "pnpm test chạy bộ test với server giả: offline trong grace mở được, quá grace bị chặn, giờ máy lùi hơn 5 phút bị chặn, chữ ký sai bị chặn, envelope EXPIRED đã lưu không mở được khi offline, envelope ký bằng k2 được nhận; PROTOCOL.md có đủ mục 8.1–8.5 và test so văn bản với architecture xanh."
+covers = ["R1"]
+after = ["3.1", "3.2", "3.3", "3.6"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/planning/architecture.md mục 4 (client-sdk), 7.2, 7.3, 7.4, 8.1–8.5, 13, 14", "prd — docs/planning/PRD.md mục 5.7 (FR-61, 62, 66, 67, 68, 69, 70, 73, 74)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Màn hình đăng nhập trong phần mềm"
+description = "Khách mở app AI Video Factory mà chưa có token đã lưu thì đăng nhập ở màn hình đúng UX 4.2, có thông điệp lỗi theo mã, ghi nhớ đăng nhập bằng Keychain, liên hệ khi quên mật khẩu và đổi mật khẩu bắt buộc. Story dựng mô-đun license trong app (port của Story 4.1) mà Story 4.3–4.6 dùng tiếp."
+verify = "Test của app: đăng nhập đúng mở app chính với envelope đã xác minh; INVALID_CREDENTIALS, RATE_LIMITED, DEVICE_LIMIT (kèm danh sách máy), TRIAL_USED_ON_DEVICE, LOCKED (kèm lý do), DELETED, SESSION_ACTIVE_ELSEWHERE và mất mạng hiện đúng câu UX 4.2; bật ghi nhớ thì token nằm trong Keychain; Quên mật khẩu hiện SĐT, Zalo từ /meta; mustChangePassword mở màn hình đổi mật khẩu không có ô mật khẩu hiện tại."
+covers = ["R2"]
+after = [1, "3.1", "3.2", "3.6"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 4.1, 4.2, 4.8, 5", "architecture — docs/planning/architecture.md mục 7.2, 7.3, 8.1–8.5, 11", "prd — docs/planning/PRD.md mục 5.7 (FR-60, 73), 5.8 (FR-80, 87)", "client — ../src_code/README.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "License gate, splash và heartbeat"
+description = "Mỗi lần mở app có token đã lưu đi qua splash 'Đang kiểm tra bản quyền…' và luồng UX 4.1 trước khi vào chức năng chính; heartbeat khóa app chính trong một chu kỳ khi tài khoản bị khóa hay hết hạn, mất mạng thì chạy offline trong hạn với nhãn 'Đang offline (còn X giờ)'. Dùng mô-đun license của Story 4.2 và dựng màn hình chặn tạm mà Story 4.5, 4.6 thay."
+verify = "Test với server giả và đồng hồ giả: ACTIVE mở app chính sau splash; EXPIRED, LOCKED, UPDATE_REQUIRED không render app chính; 401 về Đăng nhập kèm câu lý do; khóa tài khoản giữa chừng thì màn hình chặn phủ toàn cửa sổ, khóa app chính ở heartbeat kế tiếp; mất mạng trong grace hiện 'Đang offline (còn X giờ)' và thử lại mỗi 60 giây; quá grace hoặc giờ máy lùi hơn 5 phút hiện 'Không kết nối được'."
+covers = ["R3"]
+after = [1, 2, "3.3"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 4.1, 4.2, 5", "architecture — docs/planning/architecture.md mục 7.2, 7.4, 8.1, 8.3, 8.5, 9", "prd — docs/planning/PRD.md mục 5.7 (FR-61, 62, 66, 67), 5.8 (FR-81), 6 (NFR-03)", "client — ../src_code/README.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Màn hình Đã hết hạn / Bị khóa"
+description = "Khách hết hạn, chưa kích hoạt, bị khóa hoặc đã bị xóa thấy màn hình toàn cửa sổ đúng UX 4.5 với QR, thông tin chuyển khoản 'GH ' + mã khách, bảng giá và người hỗ trợ, và vào app ngay khi bấm kiểm tra lại sau khi đã được gia hạn. Thay màn hình chặn tạm của Story 4.3; Story 4.4 dùng lại khối thanh toán và đăng xuất của story này."
+verify = "Gate trả EXPIRED: màn hình có tiêu đề, giờ hết hạn theo giờ VN, bảng giá, QR, STK và nội dung GH KH… sao chép được; nhân viên xác nhận đơn rồi bấm 'Tôi đã chuyển khoản, kiểm tra lại' thì vào app chính; LOCKED hiện lý do, không có khối thanh toán; Đăng xuất xóa token và về Đăng nhập."
+covers = ["R5"]
+after = [3, "3.6"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 1, 4.5", "architecture — docs/planning/architecture.md mục 6.5, 7.2, 8.1, 8.5", "prd — docs/planning/PRD.md mục 5.7 (FR-70, 74), 5.8 (FR-84)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Banner sắp hết hạn, Thông tin tài khoản, Đổi mật khẩu"
+description = "Khách còn ≤ warn_days ngày thấy banner cam đóng được và hiện lại lần mở sau, xem màn hình Thông tin tài khoản từ GET /account và tự đổi mật khẩu. Dùng lại khối thanh toán, đăng xuất của Story 4.5 và màn hình đổi mật khẩu của Story 4.2."
+verify = "warn true hiện 'Tài khoản còn 2 ngày (hết hạn 05/12/2026)'; bấm × thì ẩn tới lần mở sau; màn hình tài khoản hiện đủ trường UX 4.4 và 5 dòng gia hạn; đổi mật khẩu sai mật khẩu hiện tại báo lỗi, đúng thì nhận 204 và phiên vẫn dùng được."
+covers = ["R4"]
+after = [2, 3, 5, "3.6"]
+hitl = false
+risk = "low"
+references = ["design — docs/planning/ux-design.md mục 1, 4.3, 4.4, 4.8, 5", "architecture — docs/planning/architecture.md mục 7.2, 8.1", "prd — docs/planning/PRD.md mục 5.7 (FR-69, 73, 74), 5.8 (FR-82, 83)"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Bắt buộc cập nhật và hộp thông báo"
+description = "App cũ hơn bản tối thiểu bị chặn ở màn hình Bắt buộc cập nhật không bỏ qua được, có bản mới thì thấy gợi ý nhẹ, và thông báo admin chưa xem hiện lần lượt khi vào app, id đã xem lưu trên máy. Thay màn hình chặn tạm UPDATE_REQUIRED của Story 4.3."
+verify = "App 1.1.9 với bản tối thiểu 1.2.0 thấy màn hình cập nhật không có nút bỏ qua, [Tải bản mới] mở link tải; app 1.3.0 thấy dòng 'Đã có phiên bản 1.4.0'; hai thông báo chưa xem hiện lần lượt, bấm [Đã hiểu] rồi mở lại app thì không hiện lại."
+covers = ["R6"]
+after = [3, 4, "3.4", "3.5"]
+hitl = false
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 4.1, 4.6, 4.7", "architecture — docs/planning/architecture.md mục 8.1, 8.3", "prd — docs/planning/PRD.md mục 5.7 (FR-71, 72), 5.8 (FR-85, 86), 5.11, 5.12"]
+refine = true
