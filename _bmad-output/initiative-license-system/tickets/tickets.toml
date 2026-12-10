@@ -25,7 +25,7 @@ title = "License API cho phần mềm"
 description = "Đăng nhập, kiểm tra hạn, heartbeat, thiết bị, phiên, ký số, phiên bản, thông báo app."
 covers = ["R3"]
 after = [
-  { epic = 2, needs = "khách, gói, hạn dùng, customerStatus, CustomerScopeService, VietQR (Story 2.1–2.10)" },
+  { epic = 2, needs = "khách, gói, hạn dùng, customerStatus, CustomerScopeService, VietQR (Story 2.1–2.10); trang chi tiết khách đã có tab Giao dịch (Story 2.12) cho Story 3.7" },
   { epic = 1, needs = "logo công ty và FileStorage (Story 1.9 TCCN 7) cho GET /meta, GET /logo (Story 3.6 TCCN 3)" },
 ]
 
