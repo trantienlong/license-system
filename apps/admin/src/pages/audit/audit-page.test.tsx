@@ -59,7 +59,7 @@ const ITEMS: AuditLogItem[] = [
     actorRole: AdminRole.STAFF,
     actor: STAFF_ACTOR,
     action: 'LEGACY_ACTION',
-    entityType: 'Customer',
+    entityType: 'LegacyEntity',
     entityId: 'c-1',
     customerId: 'c-1',
     before: { a: 1 },
@@ -186,7 +186,7 @@ describe('AuditPage', () => {
     // Mã không còn trong hằng số (dòng cũ) hiện nguyên mã.
     const legacy = rowWith('Trần Văn An (an)');
     expect(legacy).toHaveTextContent('LEGACY_ACTION');
-    expect(legacy).toHaveTextContent('Customerc-1');
+    expect(legacy).toHaveTextContent('LegacyEntityc-1');
 
     // Chỉ có nút mở rộng dòng, không có nút hay liên kết sửa, xóa.
     expect(within(table).queryAllByRole('link')).toEqual([]);

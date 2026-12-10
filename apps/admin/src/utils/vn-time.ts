@@ -15,3 +15,8 @@ dayjs.tz.setDefault(VN_TZ);
 export function formatVnDateTime(value: string | Date): string {
   return dayjs(value).tz(VN_TZ).format('DD/MM/YYYY HH:mm');
 }
+
+/** Ngày theo giờ VN của một mốc thời gian (ISO UTC từ API hoặc `Date`), dạng `DD/MM/YYYY`. */
+export function formatVnDate(value: string | Date): string {
+  return dayjs(value).tz(VN_TZ).format('DD/MM/YYYY');
+}

@@ -3,9 +3,11 @@ import {
   computeNewExpiry,
   daysLeft,
   endOfVnDay,
+  startOfVnDate,
   vnDate,
   vnMonthRange,
   vnStartOfDay,
+  vnStartOfDayAfter,
 } from './vnTime';
 
 /** Offset `getTimezoneOffset()` (phút) mong đợi theo `TZ` của tiến trình test. */
@@ -98,6 +100,51 @@ describe('vnStartOfDay', () => {
     ['2026-12-31T16:59:59.999Z', '2026-12-30T17:00:00.000Z'],
   ])('gives 00:00 VN of the day containing %s', (d, expected) => {
     expect(vnStartOfDay(new Date(d)).toISOString()).toBe(expected);
+  });
+});
+
+describe('startOfVnDate', () => {
+  it.each([
+    ['2027-01-03', '2027-01-02T17:00:00.000Z'],
+    ['2028-02-29', '2028-02-28T17:00:00.000Z'],
+    ['2027-01-01', '2026-12-31T17:00:00.000Z'],
+  ])('gives 00:00 VN of %s', (date, expected) => {
+    expect(startOfVnDate(date).toISOString()).toBe(expected);
+  });
+
+  it.each(['', 'garbage', '2027-02-30', '2027-02-29', '2027-13-01', '03/01/2027', '2027-01'])(
+    'throws RangeError for %j',
+    (date) => {
+      expect(() => startOfVnDate(date)).toThrow(RangeError);
+    },
+  );
+});
+
+describe('vnStartOfDayAfter', () => {
+  it.each([
+    [
+      '1 day after 31/12 23:59:59.999 VN',
+      '2026-12-31T16:59:59.999Z',
+      1,
+      '2026-12-31T17:00:00.000Z',
+    ],
+    ['1 day after 01/01 00:00 VN', '2026-12-31T17:00:00.000Z', 1, '2027-01-01T17:00:00.000Z'],
+    ['0 days after 08/01 10:00 VN', '2027-01-08T03:00:00.000Z', 0, '2027-01-07T17:00:00.000Z'],
+    ['3 days after 08/01 10:00 VN', '2027-01-08T03:00:00.000Z', 3, '2027-01-10T17:00:00.000Z'],
+    [
+      '1 day after 28/02/2028 VN (leap year)',
+      '2028-02-28T05:00:00.000Z',
+      1,
+      '2028-02-28T17:00:00.000Z',
+    ],
+  ])('gives 00:00 VN %s', (_label, d, days, expected) => {
+    expect(vnStartOfDayAfter(new Date(d), days).toISOString()).toBe(expected);
+  });
+
+  it('is the exclusive end of the VN day of startOfVnDate', () => {
+    expect(vnStartOfDayAfter(startOfVnDate('2026-12-31'), 1).toISOString()).toBe(
+      '2026-12-31T17:00:00.000Z',
+    );
   });
 });
 

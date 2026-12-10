@@ -58,6 +58,11 @@ describe('AuditAction', () => {
       PLAN_DELETE: 'Xóa gói',
     });
   });
+
+  it('has the customer creation of Story 2.4', () => {
+    expect(AuditAction.CUSTOMER_CREATE).toBe('CUSTOMER_CREATE');
+    expect(AUDIT_ACTION_LABELS.CUSTOMER_CREATE).toBe('Tạo khách');
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {
@@ -79,9 +84,11 @@ describe('AuditEntityType', () => {
       ADMIN_USER: 'AdminUser',
       SETTING: 'Setting',
       PLAN: 'Plan',
+      CUSTOMER: 'Customer',
     });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
     expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');
+    expect(AUDIT_ENTITY_TYPE_LABELS.Customer).toBe('Khách hàng');
   });
 });
 

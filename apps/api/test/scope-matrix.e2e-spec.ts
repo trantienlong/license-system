@@ -117,6 +117,22 @@ const ROWS: ScopeRow[] = [
     { name: 'Gói mới', durationValue: 1, durationUnit: 'MONTH', price: 100000 },
   ),
   ...rows('DELETE', '/api/admin/plans/:planToDelete', { staffA: 403, staffB: 403, admin: 204 }),
+
+  // Khách (Story 2.4): mọi người đọc và tạo, danh sách theo phạm vi (nội dung kiểm ở
+  // customers.e2e-spec.ts). Tạo khách thành công cho cả ba vai trò nên mỗi vai trò một dòng với
+  // username riêng.
+  ...rows('GET', '/api/admin/customers', { staffA: 200, staffB: 200, admin: 200 }),
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'POST',
+    path: '/api/admin/customers',
+    role,
+    status: 201,
+    body: {
+      fullName: `Khách mới của ${ROLE_LABELS[role]}`,
+      username: `scope.customer.${role.toLowerCase()}`,
+      password: 'Mat-khau-khach-1',
+    },
+  })),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

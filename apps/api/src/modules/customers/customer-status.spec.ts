@@ -1,5 +1,6 @@
-import { CustomerStatus } from '@license-system/shared';
-import { customerStatus, type CustomerStatusFields } from './customer-status';
+import { CustomerStatus, CustomerStatusFilter } from '@license-system/shared';
+import type { Prisma } from '../../generated/prisma/client';
+import { customerStatus, customerStatusWhere, type CustomerStatusFields } from './customer-status';
 
 /** 08/01/2027 10:00 giờ VN. */
 const NOW = new Date('2027-01-08T03:00:00.000Z');
@@ -102,5 +103,141 @@ describe('customerStatus', () => {
     const c = customer({ expiresAt: endOfJanuary(9), isTrial: true });
     expect(customerStatus(c, NOW, 0)).toBe(CustomerStatus.TRIAL);
     expect(customerStatus(c, NOW, 1)).toBe(CustomerStatus.EXPIRING_SOON);
+  });
+});
+
+type DateFilter = Prisma.DateTimeNullableFilter<'Customer'>;
+
+/**
+ * Đánh giá điều kiện của `customerStatusWhere` trên một khách trong bộ nhớ, đúng ngữ nghĩa SQL
+ * (`NULL` không thỏa phép so sánh nào). Chỉ phủ các toán tử hàm đó dùng; gặp toán tử khác thì ném.
+ */
+function matches(where: Prisma.CustomerWhereInput, c: CustomerStatusFields): boolean {
+  return Object.entries(where).every(([key, condition]) => {
+    if (key === 'locked' || key === 'isTrial') {
+      return c[key] === condition;
+    }
+    if (key !== 'expiresAt') {
+      throw new Error(`Chưa hỗ trợ khóa ${key}`);
+    }
+    if (condition === null) {
+      return c.expiresAt === null;
+    }
+    if (c.expiresAt === null) {
+      return false;
+    }
+    const t = c.expiresAt.getTime();
+    return Object.entries(condition as DateFilter).every(([op, value]) => {
+      const v = (value as Date).getTime();
+      switch (op) {
+        case 'lt':
+          return t < v;
+        case 'lte':
+          return t <= v;
+        case 'gt':
+          return t > v;
+        case 'gte':
+          return t >= v;
+        default:
+          throw new Error(`Chưa hỗ trợ toán tử ${op}`);
+      }
+    });
+  });
+}
+
+describe('customerStatusWhere', () => {
+  it('gives the conditions of the plan with warnEnd = 00:00 VN after today + warnDays', () => {
+    // NOW = 08/01 10:00 VN, warnDays = 2: warnEnd = 11/01 00:00 VN.
+    const warnEnd = new Date('2027-01-10T17:00:00.000Z');
+    const where = (filter: CustomerStatusFilter) => customerStatusWhere(filter, NOW, WARN_DAYS);
+    expect(where(CustomerStatusFilter.LOCKED)).toEqual({ locked: true });
+    expect(where(CustomerStatusFilter.PENDING_PAYMENT)).toEqual({ locked: false, expiresAt: null });
+    expect(where(CustomerStatusFilter.EXPIRED)).toEqual({
+      locked: false,
+      expiresAt: { lte: NOW },
+    });
+    expect(where(CustomerStatusFilter.EXPIRING_SOON)).toEqual({
+      locked: false,
+      expiresAt: { gt: NOW, lt: warnEnd },
+    });
+    expect(where(CustomerStatusFilter.TRIAL)).toEqual({
+      locked: false,
+      isTrial: true,
+      expiresAt: { gt: NOW },
+    });
+    expect(where(CustomerStatusFilter.ACTIVE)).toEqual({
+      locked: false,
+      isTrial: false,
+      expiresAt: { gte: warnEnd },
+    });
+  });
+
+  it.each([
+    ['08/01 00:00 VN', '2027-01-07T17:00:00.000Z', 0, '2027-01-08T17:00:00.000Z'],
+    ['08/01 23:59:59.999 VN', '2027-01-08T16:59:59.999Z', 0, '2027-01-08T17:00:00.000Z'],
+    ['09/01 00:00 VN', '2027-01-08T17:00:00.000Z', 2, '2027-01-11T17:00:00.000Z'],
+    [
+      '31/12 23:00 VN, across the year end',
+      '2026-12-31T16:00:00.000Z',
+      2,
+      '2027-01-02T17:00:00.000Z',
+    ],
+  ])('puts warnEnd at the VN day boundary at %s (warnDays %i)', (_label, now, warnDays, end) => {
+    const where = customerStatusWhere(CustomerStatusFilter.ACTIVE, new Date(now), warnDays);
+    expect(where).toEqual({ locked: false, isTrial: false, expiresAt: { gte: new Date(end) } });
+  });
+
+  describe('matches customerStatus() on every boundary', () => {
+    const expiries: (string | null)[] = [
+      null,
+      '2027-01-05T16:59:59.000Z',
+      '2027-01-07T16:59:59.999Z',
+      '2027-01-07T17:00:00.000Z',
+      '2027-01-08T02:59:59.999Z',
+      '2027-01-08T03:00:00.000Z',
+      '2027-01-08T03:00:00.001Z',
+      '2027-01-08T16:59:59.000Z',
+      '2027-01-09T16:59:59.000Z',
+      '2027-01-10T16:59:59.000Z',
+      '2027-01-10T16:59:59.999Z',
+      '2027-01-10T17:00:00.000Z',
+      '2027-01-11T16:59:59.000Z',
+      '2027-01-15T16:59:59.000Z',
+      '2027-02-18T16:59:59.000Z',
+    ];
+    const customers: CustomerStatusFields[] = expiries.flatMap((expiresAt) =>
+      [false, true].flatMap((isTrial) =>
+        [false, true].map((locked) =>
+          customer({ expiresAt: expiresAt === null ? null : new Date(expiresAt), isTrial, locked }),
+        ),
+      ),
+    );
+    const nows = [
+      '2027-01-07T17:00:00.000Z',
+      '2027-01-08T03:00:00.000Z',
+      '2027-01-08T16:59:59.999Z',
+      '2027-01-08T17:00:00.000Z',
+    ];
+
+    it.each(nows.flatMap((now) => [0, 2, 7].map((warnDays) => [now, warnDays] as const)))(
+      'at %s with warnDays %i',
+      (now, warnDays) => {
+        const at = new Date(now);
+        for (const filter of Object.values(CustomerStatusFilter)) {
+          const where = customerStatusWhere(filter, at, warnDays);
+          for (const c of customers) {
+            const expected =
+              filter === CustomerStatusFilter.TRIAL
+                ? c.isTrial && !c.locked && c.expiresAt !== null && c.expiresAt > at
+                : customerStatus(c, at, warnDays) === filter;
+            expect({ filter, c, matched: matches(where, c) }).toEqual({
+              filter,
+              c,
+              matched: expected,
+            });
+          }
+        }
+      },
+    );
   });
 });

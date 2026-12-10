@@ -85,3 +85,4 @@ Người dùng mở trang chi tiết khách từ danh sách của Story 2.4, s�
 - Tab Nhật ký: dùng lại dạng phần tử của `GET /audit-logs` và `apps/admin/src/pages/audit/audit-diff.tsx` (Story 1.8).
 - `ClientSession` chỉ được tạo từ Story 3.2; test tạo phiên và thiết bị thẳng qua Prisma (bảng có từ Story 1.2).
 - Audit: thêm `CUSTOMER_UPDATE`, `CUSTOMER_LOCK`, `CUSTOMER_UNLOCK`, `CUSTOMER_PASSWORD_RESET`, `CUSTOMER_DELETE` cùng nhãn vào `packages/shared/src/audit-actions.ts`, mỗi dòng có `customerId`.
+- Từ Story 2.4: nút [Xem] trên danh sách khách đã trỏ /customers/:id nhưng route admin chưa có (hiện trang 404); Drawer Tạo khách đang đóng tại chỗ sau khi tạo, Story 2.5 đổi sang chuyển về trang chi tiết (UX 3.4 bước 3) và thêm route /customers/:id.

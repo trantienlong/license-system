@@ -23,11 +23,25 @@ export interface CreateCustomerInput {
   ownerId: string;
   createdById?: string;
   deletedAt?: Date | null;
+  /** Mặc định `KH9xxxxx` (không qua `customer_code_seq`). */
+  code?: string;
+  /** Mặc định `khach<n>`. */
+  username?: string;
+  /** Mặc định `Khách <n>`. */
+  fullName?: string;
+  phone?: string | null;
+  /** null = chưa kích hoạt (mặc định). */
+  expiresAt?: Date | null;
+  isTrial?: boolean;
+  locked?: boolean;
+  currentPlanId?: string | null;
+  maxDevices?: number;
+  lastLoginAt?: Date | null;
 }
 
 export async function createCustomer(
   prisma: PrismaService,
-  { ownerId, createdById = ownerId, deletedAt = null }: CreateCustomerInput,
+  { ownerId, createdById = ownerId, deletedAt = null, ...rest }: CreateCustomerInput,
 ): Promise<Customer> {
   const n = next();
   return prisma.customer.create({
@@ -39,6 +53,7 @@ export async function createCustomer(
       createdById,
       ownerId,
       deletedAt,
+      ...rest,
     },
   });
 }

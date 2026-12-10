@@ -106,8 +106,8 @@ describe('AuditService.log', () => {
     });
     await service.log({
       action: AuditAction.ADMIN_SEED,
-      // @ts-expect-error: 'Customer' chưa có trong AuditEntityType.
-      entityType: 'Customer',
+      // @ts-expect-error: 'Order' chưa có trong AuditEntityType.
+      entityType: 'Order',
       entityId: 'x',
     });
 

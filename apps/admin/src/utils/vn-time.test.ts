@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { describe, expect, it } from 'vitest';
-import { VN_TZ, formatVnDateTime } from './vn-time';
+import { VN_TZ, formatVnDate, formatVnDateTime } from './vn-time';
 
 describe('vn-time', () => {
   it('runs with the process time zone set to UTC', () => {
@@ -18,6 +18,19 @@ describe('vn-time', () => {
 
   it('formats a Date in Vietnam time', () => {
     expect(formatVnDateTime(new Date(Date.UTC(2026, 11, 3, 17, 0, 0)))).toBe('04/12/2026 00:00');
+  });
+
+  it.each([
+    ['2026-12-03T17:00:00Z', '04/12/2026'],
+    ['2026-12-03T16:59:59Z', '03/12/2026'],
+    ['2027-01-03T16:59:59.000Z', '03/01/2027'],
+    ['2026-12-31T17:30:00.000Z', '01/01/2027'],
+  ])('formats the Vietnam day of %s as %s', (value, expected) => {
+    expect(formatVnDate(value)).toBe(expected);
+  });
+
+  it('formats the Vietnam day of a Date', () => {
+    expect(formatVnDate(new Date(Date.UTC(2026, 11, 31, 17, 0, 0)))).toBe('01/01/2027');
   });
 
   it('sets Asia/Ho_Chi_Minh as the default zone and Vietnamese as the dayjs locale', () => {

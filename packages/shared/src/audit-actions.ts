@@ -43,6 +43,11 @@ export const AuditAction = {
   PLAN_REORDER: 'PLAN_REORDER',
   /** Admin xóa mềm gói. */
   PLAN_DELETE: 'PLAN_DELETE',
+  /**
+   * Admin hoặc nhân viên tạo khách (Story 2.4). Các hành động `CUSTOMER_*` có `entityType`
+   * `Customer` và `customerId` là id khách. Không bao giờ ghi mật khẩu hay hash.
+   */
+  CUSTOMER_CREATE: 'CUSTOMER_CREATE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -66,6 +71,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   PLAN_SET_DEFAULT_RENEWAL: 'Đặt gói mặc định khi gia hạn',
   PLAN_REORDER: 'Sắp xếp gói',
   PLAN_DELETE: 'Xóa gói',
+  CUSTOMER_CREATE: 'Tạo khách',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
@@ -73,6 +79,7 @@ export const AuditEntityType = {
   ADMIN_USER: 'AdminUser',
   SETTING: 'Setting',
   PLAN: 'Plan',
+  CUSTOMER: 'Customer',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
@@ -81,4 +88,5 @@ export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>>
   AdminUser: 'Tài khoản admin',
   Setting: 'Cấu hình',
   Plan: 'Gói',
+  Customer: 'Khách hàng',
 });

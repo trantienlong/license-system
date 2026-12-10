@@ -72,6 +72,28 @@ export function vnStartOfDay(d: Date): Date {
   return DateTime.fromJSDate(d, { zone: VN_ZONE }).startOf('day').toJSDate();
 }
 
+/**
+ * 00:00:00 giờ VN của ngày `YYYY-MM-DD` (17:00 UTC hôm trước), ví dụ mốc `gte` của bộ lọc theo ngày.
+ *
+ * @throws {RangeError} khi chuỗi không phải ngày hợp lệ, để `Invalid Date` không lọt xuống DB.
+ */
+export function startOfVnDate(date: string): Date {
+  const day = DateTime.fromFormat(date, 'yyyy-MM-dd', { zone: VN_ZONE });
+  if (!day.isValid) {
+    throw new RangeError(`Ngày không hợp lệ: ${JSON.stringify(date)}`);
+  }
+  return day.startOf('day').toJSDate();
+}
+
+/**
+ * 00:00:00 giờ VN của ngày thứ `days` sau ngày (giờ VN) chứa `d`. `days = 1` là mốc loại trừ (`lt`)
+ * của chính ngày đó; `vnStartOfDayAfter(now, warnDays + 1)` là đầu ngày sau ngày hôm nay +
+ * `warnDays`.
+ */
+export function vnStartOfDayAfter(d: Date, days: number): Date {
+  return DateTime.fromJSDate(d, { zone: VN_ZONE }).startOf('day').plus({ days }).toJSDate();
+}
+
 /** Tháng chứa `now` theo giờ VN: `[00:00 VN ngày 1, 00:00 VN ngày 1 tháng sau)`. */
 export function vnMonthRange(now: Date): DateRange {
   const start = DateTime.fromJSDate(now, { zone: VN_ZONE }).startOf('month');

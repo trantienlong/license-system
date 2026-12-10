@@ -5,7 +5,15 @@ import {
   ADMIN_USERNAME_MAX_LENGTH,
 } from './admin-auth';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './audit-logs';
-import { PHONE_PATTERN, PHONE_PATTERN_MESSAGE, optionalText, trimmedText } from './fields';
+import {
+  USERNAME_PATTERN,
+  fullNameText,
+  optionalEmail,
+  optionalPhone,
+  optionalText,
+  trimmedText,
+  usernameText,
+} from './fields';
 
 /**
  * Nhân viên (Story 1.10, FR-10 đến FR-12, FR-14). Schema body của `/api/admin/staff`, dùng chung cho
@@ -14,7 +22,7 @@ import { PHONE_PATTERN, PHONE_PATTERN_MESSAGE, optionalText, trimmedText } from 
  */
 
 /** Tên đăng nhập sau khi trim và đổi chữ thường: chữ không dấu, số, `.`, `_`, `-`; bắt đầu bằng chữ hoặc số. */
-export const STAFF_USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+export const STAFF_USERNAME_PATTERN = USERNAME_PATTERN;
 export const STAFF_FULL_NAME_MAX_LENGTH = 100;
 export const STAFF_PHONE_MAX_LENGTH = 30;
 export const STAFF_ZALO_MAX_LENGTH = 100;
@@ -22,28 +30,10 @@ export const STAFF_EMAIL_MAX_LENGTH = 254;
 export const STAFF_COMMISSION_RATE_MAX = 100;
 
 const COMMISSION_RATE_MESSAGE = 'Tỉ lệ hoa hồng phải từ 0 đến 100, tối đa 2 chữ số thập phân.';
-const emailSchema = z.email();
 
-// Không dùng `trimmedText`: thiếu họ tên (ô trống của form là `undefined`) phải báo "Nhập họ tên.".
-const fullName = z
-  .string({ error: 'Nhập họ tên.' })
-  .trim()
-  .min(1, { error: 'Nhập họ tên.' })
-  .max(STAFF_FULL_NAME_MAX_LENGTH, {
-    error: `Họ tên tối đa ${STAFF_FULL_NAME_MAX_LENGTH} ký tự.`,
-  });
+const fullName = fullNameText(STAFF_FULL_NAME_MAX_LENGTH);
 
-const username = z
-  .string({ error: 'Nhập tên đăng nhập.' })
-  .trim()
-  .toLowerCase()
-  .min(1, { error: 'Nhập tên đăng nhập.', abort: true })
-  .max(ADMIN_USERNAME_MAX_LENGTH, {
-    error: `Tên đăng nhập tối đa ${ADMIN_USERNAME_MAX_LENGTH} ký tự.`,
-  })
-  .regex(STAFF_USERNAME_PATTERN, {
-    error: 'Tên đăng nhập chỉ gồm chữ không dấu, số và . _ -',
-  });
+const username = usernameText(ADMIN_USERNAME_MAX_LENGTH);
 
 const password = z
   .string({ error: 'Nhập mật khẩu tạm.' })
@@ -54,20 +44,11 @@ const password = z
     error: `Mật khẩu tạm tối đa ${ADMIN_PASSWORD_MAX_LENGTH} ký tự.`,
   });
 
-const phone = optionalText(
-  trimmedText('Số điện thoại', STAFF_PHONE_MAX_LENGTH).regex(PHONE_PATTERN, {
-    error: PHONE_PATTERN_MESSAGE,
-  }),
-);
+const phone = optionalPhone(STAFF_PHONE_MAX_LENGTH);
 
 const zalo = optionalText(trimmedText('Zalo', STAFF_ZALO_MAX_LENGTH));
 
-const email = optionalText(
-  trimmedText('Email', STAFF_EMAIL_MAX_LENGTH).refine(
-    (value) => value === '' || emailSchema.safeParse(value).success,
-    { error: 'Email không đúng định dạng.' },
-  ),
-);
+const email = optionalEmail(STAFF_EMAIL_MAX_LENGTH);
 
 /** Phần trăm hoa hồng 0–100, tối đa 2 chữ số thập phân (cột `Decimal(5, 2)`). */
 const commissionRate = z

@@ -7,6 +7,7 @@ import { AdminLayout } from './layouts/admin-layout';
 import { PAGES, type AppPage } from './navigation';
 import { AuditPage } from './pages/audit/audit-page';
 import { ChangePasswordPage } from './pages/change-password/change-password-page';
+import { CustomersPage } from './pages/customers/customers-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
@@ -21,6 +22,7 @@ const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 /** Trang thật theo `path` của `PAGES`. Path chưa có ở đây hiện trang giữ chỗ. */
 const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/audit': AuditPage,
+  '/customers': CustomersPage,
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,

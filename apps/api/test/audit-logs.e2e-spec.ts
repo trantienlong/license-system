@@ -94,7 +94,7 @@ describe('GET /api/admin/audit-logs (e2e)', () => {
         actorId: staff.id,
         actorRole: AdminRole.STAFF,
         action: 'LEGACY_ACTION',
-        entityType: 'Customer',
+        entityType: 'LegacyEntity',
       },
       {
         entityId: 'r5',
@@ -204,7 +204,7 @@ describe('GET /api/admin/audit-logs (e2e)', () => {
       const { body } = await listNames({ actorId: staff.id });
 
       expect(body.items.map((item) => [item.entityId, item.action, item.entityType])).toEqual([
-        ['r4', 'LEGACY_ACTION', 'Customer'],
+        ['r4', 'LEGACY_ACTION', 'LegacyEntity'],
         ['r2', 'ADMIN_PASSWORD_RESET', 'AdminUser'],
       ]);
     });
@@ -292,7 +292,7 @@ describe('GET /api/admin/audit-logs (e2e)', () => {
       ['page 0', { page: '0' }, 'page'],
       ['an actorId that is not a uuid', { actorId: 'abc' }, 'actorId'],
       ['an unknown action', { action: 'NOPE' }, 'action'],
-      ['an unknown entityType', { entityType: 'Customer' }, 'entityType'],
+      ['an unknown entityType', { entityType: 'Order' }, 'entityType'],
     ])('returns 400 VALIDATION_ERROR for %s', async (_name, query, field) => {
       const res = await get(LIST_URL, adminToken).query(query).expect(400);
 

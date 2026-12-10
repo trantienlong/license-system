@@ -1,19 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { AuditActor, AuditLogItem, AuditLogQuery, Paginated } from '@license-system/shared';
-import { DateTime } from 'luxon';
-import { VN_ZONE } from '../../common/time/vnTime';
+import { startOfVnDate, vnStartOfDayAfter } from '../../common/time/vnTime';
 import type { AuditLog, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-
-/** Đầu ngày `YYYY-MM-DD` theo giờ VN (00:00 VN = 17:00 UTC hôm trước). */
-function startOfVnDay(date: string): Date {
-  return DateTime.fromISO(date, { zone: VN_ZONE }).startOf('day').toJSDate();
-}
-
-/** Đầu ngày VN kế tiếp của `YYYY-MM-DD`: mốc loại trừ (`<`) của ngày đó. */
-function startOfNextVnDay(date: string): Date {
-  return DateTime.fromISO(date, { zone: VN_ZONE }).plus({ days: 1 }).startOf('day').toJSDate();
-}
 
 const ACTOR_SELECT = { id: true, username: true, fullName: true } as const;
 
@@ -35,8 +24,8 @@ export function auditLogWhere(
   if (query.entityType) where.entityType = query.entityType;
   if (query.from || query.to) {
     where.createdAt = {
-      ...(query.from && { gte: startOfVnDay(query.from) }),
-      ...(query.to && { lt: startOfNextVnDay(query.to) }),
+      ...(query.from && { gte: startOfVnDate(query.from) }),
+      ...(query.to && { lt: vnStartOfDayAfter(startOfVnDate(query.to), 1) }),
     };
   }
   return where;
