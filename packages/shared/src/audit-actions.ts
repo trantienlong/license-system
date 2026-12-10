@@ -48,6 +48,17 @@ export const AuditAction = {
    * `Customer` và `customerId` là id khách. Không bao giờ ghi mật khẩu hay hash.
    */
   CUSTOMER_CREATE: 'CUSTOMER_CREATE',
+  /**
+   * Admin tạo mã giảm giá (Story 2.6). Các hành động `DISCOUNT_CODE_*` có `entityType`
+   * `DiscountCode`; `before` / `after` dùng tên cột (`startsAt`, `endsAt` dạng ISO).
+   */
+  DISCOUNT_CODE_CREATE: 'DISCOUNT_CODE_CREATE',
+  /** Admin sửa mã giảm giá; `before` / `after` chỉ gồm các trường đổi. */
+  DISCOUNT_CODE_UPDATE: 'DISCOUNT_CODE_UPDATE',
+  DISCOUNT_CODE_ACTIVATE: 'DISCOUNT_CODE_ACTIVATE',
+  DISCOUNT_CODE_DEACTIVATE: 'DISCOUNT_CODE_DEACTIVATE',
+  /** Admin xóa mềm mã giảm giá. */
+  DISCOUNT_CODE_DELETE: 'DISCOUNT_CODE_DELETE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -72,6 +83,11 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   PLAN_REORDER: 'Sắp xếp gói',
   PLAN_DELETE: 'Xóa gói',
   CUSTOMER_CREATE: 'Tạo khách',
+  DISCOUNT_CODE_CREATE: 'Tạo mã giảm giá',
+  DISCOUNT_CODE_UPDATE: 'Sửa mã giảm giá',
+  DISCOUNT_CODE_ACTIVATE: 'Bật mã giảm giá',
+  DISCOUNT_CODE_DEACTIVATE: 'Tắt mã giảm giá',
+  DISCOUNT_CODE_DELETE: 'Xóa mã giảm giá',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
@@ -80,6 +96,7 @@ export const AuditEntityType = {
   SETTING: 'Setting',
   PLAN: 'Plan',
   CUSTOMER: 'Customer',
+  DISCOUNT_CODE: 'DiscountCode',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
@@ -89,4 +106,5 @@ export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>>
   Setting: 'Cấu hình',
   Plan: 'Gói',
   Customer: 'Khách hàng',
+  DiscountCode: 'Mã giảm giá',
 });

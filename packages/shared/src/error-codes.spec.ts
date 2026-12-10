@@ -68,6 +68,11 @@ describe('ERROR_MESSAGES', () => {
     );
   });
 
+  it('has the discount code message', () => {
+    expect(ErrorCode.DISCOUNT_CODE_TAKEN).toBe('DISCOUNT_CODE_TAKEN');
+    expect(ERROR_MESSAGES.DISCOUNT_CODE_TAKEN).toBe('Mã giảm giá đã tồn tại.');
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

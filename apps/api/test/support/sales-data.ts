@@ -1,5 +1,7 @@
 import {
   type Customer,
+  type DiscountCode,
+  DiscountType,
   DurationUnit,
   type Order,
   OrderStatus,
@@ -84,6 +86,40 @@ export async function createPlan(
       durationValue: 1,
       durationUnit: DurationUnit.MONTH,
       price: 100_000,
+      ...input,
+    },
+  });
+}
+
+export interface CreateDiscountCodeInput {
+  /** Mặc định `E2E<n>` (chữ hoa như mã lưu qua API). */
+  code?: string;
+  type?: DiscountType;
+  /** % (1–100) hoặc VND. */
+  value?: number;
+  startsAt?: Date | null;
+  endsAt?: Date | null;
+  maxUses?: number | null;
+  usedCount?: number;
+  planIds?: string[];
+  isActive?: boolean;
+  deletedAt?: Date | null;
+}
+
+/**
+ * Tạo `DiscountCode` thẳng qua Prisma (mặc định: `E2E<n>`, PERCENT 10, không giới hạn ngày, lượt,
+ * gói, đang bật, chưa xóa). Ghi đè được mọi cột, kể cả `usedCount` và `deletedAt`.
+ */
+export async function createDiscountCode(
+  prisma: PrismaService,
+  input: CreateDiscountCodeInput = {},
+): Promise<DiscountCode> {
+  const n = next();
+  return prisma.discountCode.create({
+    data: {
+      code: `E2E${n}`,
+      type: DiscountType.PERCENT,
+      value: 10,
       ...input,
     },
   });

@@ -8,6 +8,7 @@ import { PAGES, type AppPage } from './navigation';
 import { AuditPage } from './pages/audit/audit-page';
 import { ChangePasswordPage } from './pages/change-password/change-password-page';
 import { CustomersPage } from './pages/customers/customers-page';
+import { DiscountsPage } from './pages/discounts/discounts-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
@@ -23,6 +24,7 @@ const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/audit': AuditPage,
   '/customers': CustomersPage,
+  '/discounts': DiscountsPage,
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,

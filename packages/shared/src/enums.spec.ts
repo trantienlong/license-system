@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AdminRole, CustomerStatus, DurationUnit, SessionPolicy } from './index';
+import { AdminRole, CustomerStatus, DiscountType, DurationUnit, SessionPolicy } from './index';
 
 describe('AdminRole', () => {
   it('has exactly ADMIN and STAFF, with values equal to keys', () => {
@@ -50,5 +50,16 @@ describe('SessionPolicy', () => {
   it('is usable as a type', () => {
     const policy: SessionPolicy = SessionPolicy.REJECT_NEW;
     expect(Object.values(SessionPolicy)).toContain(policy);
+  });
+});
+
+describe('DiscountType', () => {
+  it('has exactly PERCENT and FIXED, with values equal to keys', () => {
+    expect(DiscountType).toEqual({ PERCENT: 'PERCENT', FIXED: 'FIXED' });
+  });
+
+  it('is usable as a type', () => {
+    const type: DiscountType = DiscountType.FIXED;
+    expect(Object.values(DiscountType)).toContain(type);
   });
 });
