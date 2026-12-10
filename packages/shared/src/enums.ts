@@ -18,6 +18,13 @@ export const CustomerStatus = {
 export type CustomerStatus = (typeof CustomerStatus)[keyof typeof CustomerStatus];
 
 /**
+ * Đơn vị thời hạn của gói và đơn (FR-46): cộng N ngày, N tháng theo lịch, hoặc N năm.
+ * Cùng dạng enum Prisma `DurationUnit` nên gán qua lại được. Backend dùng cho `computeNewExpiry`.
+ */
+export const DurationUnit = { DAY: 'DAY', MONTH: 'MONTH', YEAR: 'YEAR' } as const;
+export type DurationUnit = (typeof DurationUnit)[keyof typeof DurationUnit];
+
+/**
  * Chính sách một phiên cùng lúc của khách (FR-64, tham số `sessionPolicy` của FR-132).
  * `KICK_OLD`: đăng nhập mới đá phiên cũ (mặc định). `REJECT_NEW`: từ chối đăng nhập mới.
  */

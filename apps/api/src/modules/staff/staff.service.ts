@@ -16,10 +16,10 @@ import { AdminUserCache } from '../../common/auth/admin-user.cache';
 import { generateTempPassword, hashPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import { CLOCK, type Clock } from '../../common/time/clock';
+import { vnMonthRange } from '../../common/time/vnTime';
 import { AdminRole, OrderStatus, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RefreshTokensService, lockUserTokens } from '../admin-auth/refresh-tokens.service';
-import { vnMonthRange } from './staff-month';
 
 const STAFF_SELECT = {
   id: true,

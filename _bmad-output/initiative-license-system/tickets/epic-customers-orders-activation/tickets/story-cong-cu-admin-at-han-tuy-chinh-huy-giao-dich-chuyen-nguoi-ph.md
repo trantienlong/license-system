@@ -88,3 +88,4 @@ Admin đặt hạn tùy chỉnh theo ngày kèm lý do, hủy (void) đơn hoàn
 - Kiểm tra phạm vi của nhân viên đích và cả ba route chỉ ADMIN có dòng trong ma trận phạm vi (STAFF nhận 403).
 - Audit: thêm `CUSTOMER_SET_EXPIRY`, `CUSTOMER_TRANSFER_OWNER`, `ORDER_VOID` cùng nhãn vào `packages/shared/src/audit-actions.ts`; mã lỗi `VOID_NOT_LATEST` vào `error-codes.ts`, `messages.vi.ts`.
 - Kiểm tra thêm (risk high): chạy void song song với xác nhận một đơn khác của cùng khách nhiều vòng; kết quả cuối luôn khớp một thứ tự tuần tự (không mất lần gia hạn, không khôi phục sai). Ghi kết quả vào Dev Notes.
+- Story 2.1: endOfVnDay (apps/api/src/common/time/vnTime.ts) chỉ nhận đúng YYYY-MM-DD và ném RangeError với chuỗi khác; validate expiryDate bằng Zod dạng ngày trước khi gọi. Hằng zone xuất tên VN_ZONE (architecture 6.1 còn ghi VN).

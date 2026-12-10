@@ -1,11 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { AuditActor, AuditLogItem, AuditLogQuery, Paginated } from '@license-system/shared';
 import { DateTime } from 'luxon';
+import { VN_ZONE } from '../../common/time/vnTime';
 import type { AuditLog, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-
-/** Zone nghiệp vụ (AGENTS.md quy tắc 5). Story 2.1 gom các helper ngày VN vào `common/time/vnTime.ts`. */
-const VN_ZONE = 'Asia/Ho_Chi_Minh';
 
 /** Đầu ngày `YYYY-MM-DD` theo giờ VN (00:00 VN = 17:00 UTC hôm trước). */
 function startOfVnDay(date: string): Date {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AdminRole, CustomerStatus, SessionPolicy } from './index';
+import { AdminRole, CustomerStatus, DurationUnit, SessionPolicy } from './index';
 
 describe('AdminRole', () => {
   it('has exactly ADMIN and STAFF, with values equal to keys', () => {
@@ -28,6 +28,17 @@ describe('CustomerStatus', () => {
   it('is usable as a type', () => {
     const status: CustomerStatus = CustomerStatus.EXPIRING_SOON;
     expect(Object.values(CustomerStatus)).toContain(status);
+  });
+});
+
+describe('DurationUnit', () => {
+  it('has exactly DAY, MONTH and YEAR, with values equal to keys', () => {
+    expect(DurationUnit).toEqual({ DAY: 'DAY', MONTH: 'MONTH', YEAR: 'YEAR' });
+  });
+
+  it('is usable as a type', () => {
+    const unit: DurationUnit = DurationUnit.MONTH;
+    expect(Object.values(DurationUnit)).toContain(unit);
   });
 });
 
