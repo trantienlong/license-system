@@ -1,9 +1,10 @@
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { OrderStatus } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
 import { createTestApp } from './support/create-test-app';
-import { createCustomer, createDiscountCode, createPlan } from './support/sales-data';
+import { createCustomer, createDiscountCode, createOrder, createPlan } from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
 /*
@@ -55,6 +56,12 @@ interface Fixtures {
   discountCode: string;
   /** Mã giảm giá đích của DELETE. */
   discountCodeToDelete: string;
+  /** Đơn chờ của khách A: đích của hủy đơn bởi B (404, không đổi). */
+  orderA: string;
+  /** Đơn chờ của khách A, đích của hủy đơn bởi A. */
+  orderToCancelByA: string;
+  /** Đơn chờ của khách B, đích của hủy đơn bởi admin. */
+  orderToCancelByAdmin: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -215,6 +222,31 @@ const ROWS: ScopeRow[] = [
     staffB: 403,
     admin: 204,
   }),
+
+  // Đơn hàng (Story 2.7): mọi người báo giá, tạo, hủy đơn trong phạm vi; STAFF ngoài phạm vi nhận
+  // 404. Báo giá không ghi gì; tạo đơn lặp lại được (mỗi lần một đơn chờ mới cho khách của A).
+  ...rows('POST', '/api/admin/orders/quote', { staffA: 200, staffB: 404, admin: 200 }, (fx) => ({
+    customerId: fx.customerA,
+    planId: fx.plan,
+  })),
+  ...rows('POST', '/api/admin/orders', { staffA: 201, staffB: 404, admin: 201 }, (fx) => ({
+    customerId: fx.customerA,
+    planId: fx.plan,
+  })),
+  // Hủy thành công cho staffA và admin nên mỗi vai trò một dòng với đơn đích riêng.
+  {
+    method: 'POST',
+    path: '/api/admin/orders/:orderToCancelByA/cancel',
+    role: 'staffA',
+    status: 200,
+  },
+  { method: 'POST', path: '/api/admin/orders/:orderA/cancel', role: 'staffB', status: 404 },
+  {
+    method: 'POST',
+    path: '/api/admin/orders/:orderToCancelByAdmin/cancel',
+    role: 'admin',
+    status: 200,
+  },
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -264,6 +296,15 @@ describe('Scope matrix (e2e)', () => {
       createDiscountCode(prisma, { code: DISCOUNT_CODE }),
       createDiscountCode(prisma, { code: 'SCOPE-DELETE' }),
     ]);
+    const [orderA, orderToCancelByA, orderToCancelByAdmin] = await Promise.all(
+      [customerA, customerA, customerB].map((customer) =>
+        createOrder(prisma, {
+          customerId: customer.id,
+          createdById: customer.ownerId,
+          status: OrderStatus.PENDING,
+        }),
+      ),
+    );
     fx = {
       staff: staff.id,
       staffToDelete: staffToDelete.id,
@@ -275,6 +316,9 @@ describe('Scope matrix (e2e)', () => {
       planToDelete: planToDelete.id,
       discountCode: discountCode.id,
       discountCodeToDelete: discountCodeToDelete.id,
+      orderA: orderA.id,
+      orderToCancelByA: orderToCancelByA.id,
+      orderToCancelByAdmin: orderToCancelByAdmin.id,
     };
   });
 

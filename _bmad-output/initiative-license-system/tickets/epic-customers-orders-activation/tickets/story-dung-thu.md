@@ -69,3 +69,4 @@ Người dùng tạo khách dùng thử N ngày (không tạo đơn); khách th�
 - Assumption: khách thử không có gói (`currentPlanId` null); số máy tối đa lấy theo ô Số máy của Drawer (mặc định `license.defaultMaxDevices`).
 - Dòng danh sách và chi tiết cần `isTrial` (Story 2.4 TCCN 3 không liệt kê) để `StatusTag` (prop `isTrial`, `apps/admin/src/components/status-tag.tsx`) hiện hai Tag.
 - Thẻ và bộ lọc "Dùng thử" là `isTrial AND expiresAt > now`, chưa khóa, chưa xóa; gồm cả khách thử sắp hết hạn, nên các thẻ không loại trừ nhau (architecture 6.2).
+- Từ Story 2.7: thêm `TRIAL` vào `CustomerActivation` (`packages/shared/src/schemas/customers.ts`); `TRIAL` không gửi `order` (refine của `customerCreateSchema` báo lỗi ở trường `order` khi có `order` mà `activation` không phải `PENDING`).

@@ -23,4 +23,6 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   SMTP_NOT_CONFIGURED: 'Chưa cấu hình SMTP. Lưu máy chủ và email người gửi trước.',
   SMTP_SEND_FAILED: 'Không gửi được email. Kiểm tra lại cấu hình SMTP.',
   DISCOUNT_CODE_TAKEN: 'Mã giảm giá đã tồn tại.',
+  DISCOUNT_INVALID: 'Mã giảm giá không dùng được.',
+  ORDER_NOT_PENDING: 'Đơn không còn ở trạng thái chờ thanh toán.',
 });

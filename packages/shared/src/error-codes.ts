@@ -29,6 +29,10 @@ export const ErrorCode = {
   SMTP_SEND_FAILED: 'SMTP_SEND_FAILED',
   // Mã giảm giá (Story 2.6)
   DISCOUNT_CODE_TAKEN: 'DISCOUNT_CODE_TAKEN',
+  // Đơn hàng (Story 2.7): mã giảm giá bị từ chối khi báo giá / tạo đơn (422, `details.reason`),
+  // thao tác chỉ làm được trên đơn chờ thanh toán (409).
+  DISCOUNT_INVALID: 'DISCOUNT_INVALID',
+  ORDER_NOT_PENDING: 'ORDER_NOT_PENDING',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

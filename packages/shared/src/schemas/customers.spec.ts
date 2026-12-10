@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
   CUSTOMER_LOCK_REASON_MAX_LENGTH,
+  CUSTOMER_ORDER_REQUIRED_MESSAGE,
+  CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
   CUSTOMER_SORTS,
+  CustomerActivation,
   CustomerStatus,
   CustomerStatusFilter,
   PLAN_MAX_DEVICES_MESSAGE,
@@ -145,13 +148,63 @@ describe('customerCreateSchema', () => {
     }
   });
 
-  it('rejects every activation value until stories 2.7, 2.9, 2.10 add them', () => {
-    for (const activation of ['PENDING', 'ACTIVATE_NOW', 'TRIAL', null, '']) {
-      const result = customerCreateSchema.safeParse({ ...CREATE, activation });
+  it('accepts PENDING with order terms and rejects the activations of stories 2.9, 2.10', () => {
+    expect(
+      customerCreateSchema.parse({
+        ...CREATE,
+        activation: 'PENDING',
+        order: { planId: UUID.toUpperCase(), discountCode: ' giam50 ' },
+      }),
+    ).toMatchObject({
+      activation: CustomerActivation.PENDING,
+      order: { planId: UUID, discountCode: 'GIAM50' },
+    });
+    expect(CustomerActivation).toEqual({ PENDING: 'PENDING' });
+    for (const activation of ['ACTIVATE_NOW', 'TRIAL', null, '']) {
+      const result = customerCreateSchema.safeParse({
+        ...CREATE,
+        activation,
+        order: { planId: UUID },
+      });
       expect(fields(result)).toEqual(['activation']);
       expect(messages(result)).toEqual([CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE]);
     }
     expect(customerCreateSchema.safeParse({ ...CREATE, activation: undefined }).success).toBe(true);
+  });
+
+  it('asks for order terms with PENDING and refuses them without it, on order', () => {
+    let result = customerCreateSchema.safeParse({ ...CREATE, activation: 'PENDING' });
+    expect(fields(result)).toEqual(['order']);
+    expect(messages(result)).toEqual([CUSTOMER_ORDER_REQUIRED_MESSAGE]);
+    expect(CUSTOMER_ORDER_REQUIRED_MESSAGE).toBe('Chọn gói hoặc tự nhập thời hạn.');
+
+    result = customerCreateSchema.safeParse({ ...CREATE, order: { planId: UUID } });
+    expect(fields(result)).toEqual(['order']);
+    expect(messages(result)).toEqual([CUSTOMER_ORDER_UNEXPECTED_MESSAGE]);
+    expect(CUSTOMER_ORDER_UNEXPECTED_MESSAGE).toBe('Chỉ gửi đơn khi chọn Chờ thanh toán.');
+  });
+
+  it('checks the order terms under order.*', () => {
+    const base = { ...CREATE, activation: 'PENDING' };
+    let result = customerCreateSchema.safeParse({
+      ...base,
+      order: { durationValue: 15, durationUnit: 'DAY' },
+    });
+    expect(fields(result)).toEqual(['order.listPrice']);
+    expect(messages(result)).toEqual(['Nhập giá.']);
+    result = customerCreateSchema.safeParse({ ...base, order: {} });
+    expect(fields(result)).toEqual(['order.planId']);
+    expect(
+      customerCreateSchema.parse({
+        ...base,
+        order: { durationValue: 15, durationUnit: 'DAY', listPrice: 120000 },
+      }).order,
+    ).toEqual({ durationValue: 15, durationUnit: 'DAY', listPrice: 120000 });
+  });
+
+  it('keeps .shape for the form fields', () => {
+    expect(customerCreateSchema.shape.order).toBeDefined();
+    expect(customerCreateSchema.shape.activation).toBeDefined();
   });
 
   it('exports the username and password rules for reuse (Story 3.6)', () => {

@@ -14,9 +14,9 @@ import {
 import {
   type AdminMe,
   type AuditLogItem,
+  type CustomerCreateResult,
   type CustomerDetail,
   type CustomerList,
-  type CustomerListItem,
   type CustomerTempPassword,
   type Paginated,
 } from '@license-system/shared';
@@ -47,9 +47,15 @@ export class CustomersController {
     return this.customers.list(query, me);
   }
 
-  /** Tạo khách chưa kích hoạt; người gọi là người tạo và người phụ trách. */
+  /**
+   * Tạo khách chưa kích hoạt; người gọi là người tạo và người phụ trách. `activation: PENDING` kèm
+   * `order`: tạo cùng một đơn chờ thanh toán và trả đơn đó trong `order`.
+   */
   @Post()
-  create(@Body() body: CustomerCreateDto, @CurrentUser() me: AdminMe): Promise<CustomerListItem> {
+  create(
+    @Body() body: CustomerCreateDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CustomerCreateResult> {
     return this.customers.create(body, me);
   }
 

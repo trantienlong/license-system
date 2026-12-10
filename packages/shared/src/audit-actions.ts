@@ -71,6 +71,14 @@ export const AuditAction = {
   DISCOUNT_CODE_DEACTIVATE: 'DISCOUNT_CODE_DEACTIVATE',
   /** Admin xóa mềm mã giảm giá. */
   DISCOUNT_CODE_DELETE: 'DISCOUNT_CODE_DELETE',
+  /**
+   * Tạo đơn chờ thanh toán (Story 2.7), kể cả đơn tạo cùng khách ở chế độ "Chờ thanh toán". Các
+   * hành động `ORDER_*` có `entityType` `Order` và `customerId` là khách của đơn; `after` là đơn
+   * như API trả về.
+   */
+  ORDER_CREATE: 'ORDER_CREATE',
+  /** Hủy đơn chờ; `before` / `after` là `status` (và người hủy, thời điểm hủy). */
+  ORDER_CANCEL: 'ORDER_CANCEL',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -105,6 +113,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   DISCOUNT_CODE_ACTIVATE: 'Bật mã giảm giá',
   DISCOUNT_CODE_DEACTIVATE: 'Tắt mã giảm giá',
   DISCOUNT_CODE_DELETE: 'Xóa mã giảm giá',
+  ORDER_CREATE: 'Tạo đơn',
+  ORDER_CANCEL: 'Hủy đơn',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
@@ -114,6 +124,7 @@ export const AuditEntityType = {
   PLAN: 'Plan',
   CUSTOMER: 'Customer',
   DISCOUNT_CODE: 'DiscountCode',
+  ORDER: 'Order',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
@@ -124,4 +135,5 @@ export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>>
   Plan: 'Gói',
   Customer: 'Khách hàng',
   DiscountCode: 'Mã giảm giá',
+  Order: 'Đơn hàng',
 });

@@ -6,8 +6,10 @@ import {
   AuditEntityType,
   type AuditLogItem,
   type CustomerAuditQuery,
+  CustomerActivation,
   type CustomerCounts,
   type CustomerCreate,
+  type CustomerCreateResult,
   type CustomerDetail,
   type CustomerList,
   type CustomerListItem,
@@ -30,6 +32,7 @@ import { parseUuid } from '../../common/validation/uuid';
 import { type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { OrdersService } from '../orders/orders.service';
 import { SettingsService } from '../settings/settings.service';
 import { customerStatus, customerStatusWhere } from './customer-status';
 
@@ -277,6 +280,7 @@ export class CustomersService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly auditLogs: AuditLogsService,
+    private readonly orders: OrdersService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -322,8 +326,12 @@ export class CustomersService {
    * Tạo khách chưa kích hoạt (chờ thanh toán): người gọi là người tạo và người phụ trách. Lấy mã,
    * ghi khách và nhật ký `CUSTOMER_CREATE` trong một transaction (số của sequence bị bỏ khi
    * transaction lỗi là chấp nhận được). Username trùng khách chưa xóa thì 409 `USERNAME_TAKEN`.
+   * `activation: PENDING` (Story 2.7): tạo thêm đơn chờ thanh toán qua
+   * `OrdersService.createForCustomer` trong cùng transaction (khách chưa từng kích hoạt nên đơn
+   * `NEW`) và trả đơn trong `order`; lỗi phần đơn (gói ngừng bán, mã giảm giá không dùng được)
+   * rollback cả khách. Không có `activation` thì không có khóa `order`.
    */
-  async create(input: CustomerCreate, user: AdminMe): Promise<CustomerListItem> {
+  async create(input: CustomerCreate, user: AdminMe): Promise<CustomerCreateResult> {
     // Username duy nhất trên toàn bộ khách chưa xóa (không theo phạm vi); chỉ trả 409, không lộ khách.
     const taken = await this.prisma.customer.findFirst({
       where: { username: input.username, deletedAt: null },
@@ -339,7 +347,7 @@ export class CustomersService {
     ]);
     const isAdmin = user.role === AdminRole.ADMIN;
     try {
-      const row = await this.prisma.$transaction(async (tx) => {
+      const { row, order } = await this.prisma.$transaction(async (tx) => {
         const [next] = await tx.$queryRaw<
           { n: bigint }[]
         >`SELECT nextval('customer_code_seq') AS n`;
@@ -383,9 +391,20 @@ export class CustomersService {
           },
           tx,
         );
-        return created;
+        const pendingOrder =
+          input.activation === CustomerActivation.PENDING && input.order !== undefined
+            ? await this.orders.createForCustomer(
+                tx,
+                { id: created.id, firstActivatedAt: null },
+                input.order,
+                user,
+                'order.',
+              )
+            : undefined;
+        return { row: created, order: pendingOrder };
       });
-      return toItem(row, this.clock.now(), license.warnDays);
+      const item = toItem(row, this.clock.now(), license.warnDays);
+      return order === undefined ? item : { ...item, order };
     } catch (err) {
       // Hai người tạo cùng username một lúc: index unique một phần chặn bản thứ hai (P2002).
       if (isUniqueViolation(err)) {

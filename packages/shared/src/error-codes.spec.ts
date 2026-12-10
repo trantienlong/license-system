@@ -73,6 +73,13 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.DISCOUNT_CODE_TAKEN).toBe('Mã giảm giá đã tồn tại.');
   });
 
+  it('has the order messages of Story 2.7', () => {
+    expect(ErrorCode.DISCOUNT_INVALID).toBe('DISCOUNT_INVALID');
+    expect(ERROR_MESSAGES.DISCOUNT_INVALID).toBe('Mã giảm giá không dùng được.');
+    expect(ErrorCode.ORDER_NOT_PENDING).toBe('ORDER_NOT_PENDING');
+    expect(ERROR_MESSAGES.ORDER_NOT_PENDING).toBe('Đơn không còn ở trạng thái chờ thanh toán.');
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

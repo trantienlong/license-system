@@ -14,6 +14,7 @@ import {
   trimmedText,
   usernameText,
 } from './fields';
+import { type OrderItem, orderTermsSchema } from './orders';
 import { PLAN_MAX_DEVICES_MAX, PLAN_MAX_DEVICES_MESSAGE } from './plans';
 
 /**
@@ -30,6 +31,18 @@ export const CUSTOMER_NOTE_MAX_LENGTH = 1000;
 /** Độ dài tối đa của chuỗi tìm kiếm `q`. */
 export const CUSTOMER_SEARCH_MAX_LENGTH = 100;
 export const CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE = 'Chưa hỗ trợ kích hoạt khi tạo khách.';
+/** `activation: PENDING` mà không gửi `order`. */
+export const CUSTOMER_ORDER_REQUIRED_MESSAGE = 'Chọn gói hoặc tự nhập thời hạn.';
+/** Gửi `order` mà không chọn `activation: PENDING`. */
+export const CUSTOMER_ORDER_UNEXPECTED_MESSAGE = 'Chỉ gửi đơn khi chọn Chờ thanh toán.';
+
+/**
+ * Chế độ kích hoạt khi tạo khách (FR-21, UX 3.4 phần 2). `PENDING` ("Chờ thanh toán", Story 2.7):
+ * tạo khách chưa kích hoạt cùng một đơn chờ thanh toán. Story 2.9 thêm `ACTIVATE_NOW`, Story 2.10
+ * thêm `TRIAL`.
+ */
+export const CustomerActivation = { PENDING: 'PENDING' } as const;
+export type CustomerActivation = (typeof CustomerActivation)[keyof typeof CustomerActivation];
 
 /** Username của khách: trim, chữ thường, chữ không dấu, số và `. _ -`; duy nhất trong khách chưa xóa. */
 export const customerUsernameSchema = usernameText(ADMIN_USERNAME_MAX_LENGTH);
@@ -59,20 +72,34 @@ const maxDevicesRequired = z
 const maxDevices = maxDevicesRequired.nullish();
 
 /**
- * Body của `POST /customers`: tạo khách chưa kích hoạt (chờ thanh toán, chưa có hạn). Thiếu SĐT,
- * email, ghi chú thì là `null`. `activation` chưa nhận giá trị nào: Story 2.7 (`PENDING`), 2.9
- * (`ACTIVATE_NOW`), 2.10 (`TRIAL`) thay bằng `z.enum` mà không đổi phần còn lại.
+ * Body của `POST /customers`: tạo khách chưa kích hoạt (chưa có hạn). Thiếu SĐT, email, ghi chú thì
+ * là `null`. Không có `activation`: chỉ tạo khách (Story 2.4). `activation: PENDING` kèm `order`
+ * (điều khoản đơn, `orderTermsSchema`): tạo khách và đơn chờ thanh toán trong một transaction
+ * (Story 2.7). Giá trị `activation` khác bị từ chối cho tới Story 2.9 (`ACTIVATE_NOW`), 2.10
+ * (`TRIAL`). `PENDING` thiếu `order`, hoặc `order` không kèm `PENDING`: lỗi ở trường `order`.
  */
-export const customerCreateSchema = z.object({
-  fullName: fullNameText(CUSTOMER_FULL_NAME_MAX_LENGTH),
-  username: customerUsernameSchema,
-  password: customerPasswordSchema,
-  phone: optionalPhone(CUSTOMER_PHONE_MAX_LENGTH).default(null),
-  email: optionalEmail(CUSTOMER_EMAIL_MAX_LENGTH).default(null),
-  note: optionalText(trimmedText('Ghi chú', CUSTOMER_NOTE_MAX_LENGTH)).default(null),
-  maxDevices,
-  activation: z.never({ error: CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE }).optional(),
-});
+export const customerCreateSchema = z
+  .object({
+    fullName: fullNameText(CUSTOMER_FULL_NAME_MAX_LENGTH),
+    username: customerUsernameSchema,
+    password: customerPasswordSchema,
+    phone: optionalPhone(CUSTOMER_PHONE_MAX_LENGTH).default(null),
+    email: optionalEmail(CUSTOMER_EMAIL_MAX_LENGTH).default(null),
+    note: optionalText(trimmedText('Ghi chú', CUSTOMER_NOTE_MAX_LENGTH)).default(null),
+    maxDevices,
+    activation: z
+      .enum(CustomerActivation, { error: CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE })
+      .optional(),
+    order: orderTermsSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.activation === CustomerActivation.PENDING && data.order === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['order'], message: CUSTOMER_ORDER_REQUIRED_MESSAGE });
+    }
+    if (data.activation !== CustomerActivation.PENDING && data.order !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['order'], message: CUSTOMER_ORDER_UNEXPECTED_MESSAGE });
+    }
+  });
 export type CustomerCreateInput = z.input<typeof customerCreateSchema>;
 export type CustomerCreate = z.output<typeof customerCreateSchema>;
 
@@ -232,6 +259,12 @@ export interface CustomerDetail extends CustomerListItem {
   /** ISO 8601 (UTC); null khi không bị khóa. */
   lockedAt: string | null;
 }
+
+/**
+ * Phản hồi của `POST /customers`: dòng danh sách của khách mới; tạo ở chế độ "Chờ thanh toán" thì
+ * có thêm đơn chờ vừa tạo (`order`). Không có `activation` thì không có khóa `order`.
+ */
+export type CustomerCreateResult = CustomerListItem & { order?: OrderItem };
 
 /** Phản hồi của `POST /customers/:id/reset-password`: mật khẩu tạm, chỉ trả đúng một lần. */
 export interface CustomerTempPassword {

@@ -2,9 +2,11 @@ import {
   CUSTOMER_SEARCH_MAX_LENGTH,
   ERROR_MESSAGES,
   ErrorCode,
+  formatVnd,
   type CustomerCounts,
   type CustomerDetail,
   type CustomerListItem,
+  type OrderQuoteResult,
   type PlanItem,
   type StaffItem,
 } from '@license-system/shared';
@@ -35,6 +37,35 @@ const PLAN: PlanItem = {
   isDefaultRenewal: true,
   createdAt: '2026-12-01T03:00:00.000Z',
   updatedAt: '2026-12-01T03:00:00.000Z',
+};
+
+/** Gói 1 tháng 500.000 ₫ đang bán (TCCN 7). */
+const PLAN_500: PlanItem = {
+  ...PLAN,
+  id: '55555555-5555-4555-8555-555555555556',
+  name: 'Gói tháng',
+  price: 500_000,
+  sortOrder: 1,
+  isDefaultRenewal: false,
+};
+/** Gói ngừng bán: ADMIN nhận trong `GET /plans` nhưng không bán được. */
+const STOPPED_PLAN: PlanItem = {
+  ...PLAN,
+  id: '55555555-5555-4555-8555-555555555557',
+  name: 'Gói cũ',
+  price: 300_000,
+  sortOrder: 2,
+  isActive: false,
+  isDefaultRenewal: false,
+};
+
+/** Báo giá mặc định của `POST /orders/quote` (gói 100.000 ₫, không mã). */
+const QUOTE: OrderQuoteResult = {
+  listPrice: 100_000,
+  discountAmount: 0,
+  amountDue: 100_000,
+  prevExpiresAt: null,
+  newExpiresAt: '2027-01-15T16:59:59.000Z',
 };
 
 const AN: StaffItem = {
@@ -159,6 +190,8 @@ function customersApi(overrides: Overrides = {}): FakeApi {
         return listReply([MOT, HAI, BA], TOTAL)(config);
       case 'post /customers':
         return { status: 201, data: { ...BA, ...body(config) } };
+      case 'post /orders/quote':
+        return { status: 200, data: QUOTE };
       case 'get /plans':
         return { status: 200, data: [PLAN] };
       case 'get /staff':
@@ -227,6 +260,47 @@ async function openDrawer() {
 
 function submitDrawer() {
   fireEvent.click(within(drawer()).getByRole('button', { name: 'Tạo khách' }));
+}
+
+/** Chọn mục có tiêu đề `option` của ô chọn có nhãn `label` trong Drawer. */
+async function choose(label: string, option: string) {
+  fireEvent.mouseDown(within(drawer()).getByLabelText(label));
+  const item = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(`.ant-select-item-option[title="${option}"]`);
+    if (!found) {
+      throw new Error(`Không thấy mục ${option}`);
+    }
+    return found;
+  });
+  fireEvent.click(item);
+}
+
+/** Nhãn của gói trong ô Gói: tên — giá. */
+function planLabel(plan: PlanItem): string {
+  return `${plan.name} — ${formatVnd(plan.price)}`;
+}
+
+/** Ô `.ant-form-item` chứa ô nhập có nhãn `label` trong Drawer. */
+function formItem(label: string): HTMLElement {
+  const item = within(drawer()).getByLabelText(label).closest<HTMLElement>('.ant-form-item');
+  if (!item) {
+    throw new Error(`Không thấy ô ${label}`);
+  }
+  return item;
+}
+
+/** Điền đủ phần Thông tin bắt buộc. */
+function fillRequired(username = 'khach.nam') {
+  type('Họ tên', 'Khách Năm');
+  type('Username', username);
+  type('Mật khẩu', 'Mat-khau-1');
+}
+
+/** Gõ mã giảm giá rồi rời ô (mã áp vào báo giá khi rời ô). */
+function enterDiscountCode(value: string) {
+  const input = within(drawer()).getByLabelText('Mã giảm giá');
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
 }
 
 /** Mở menu ⋯ của một dòng, trả các mục của menu vừa mở. */
@@ -430,6 +504,7 @@ describe('CustomersPage', () => {
     type('Email', 'bon@example.com');
     type('Ghi chú', 'Giới thiệu từ khách Một');
     type('Số máy tối đa', '2');
+    await choose('Gói', planLabel(PLAN));
     submitDrawer();
 
     await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
@@ -442,8 +517,9 @@ describe('CustomersPage', () => {
       email: 'bon@example.com',
       note: 'Giới thiệu từ khách Một',
       maxDevices: 2,
+      activation: 'PENDING',
+      order: { planId: PLAN.id },
     });
-    expect(sent).not.toHaveProperty('activation');
     expect(await screen.findByText('Đã tạo khách.')).toBeInTheDocument();
     // Về trang chi tiết của khách mới (UX 3.4 bước 3).
     expect(await screen.findByRole('heading', { name: 'Phạm Văn Bốn' })).toBeInTheDocument();
@@ -461,6 +537,7 @@ describe('CustomersPage', () => {
     type('Họ tên', 'Trùng Tên');
     type('Username', 'khach.mot');
     type('Mật khẩu', 'Mat-khau-1');
+    await choose('Gói', planLabel(PLAN));
     submitDrawer();
 
     await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
@@ -483,6 +560,140 @@ describe('CustomersPage', () => {
     fireEvent.click(within(drawer()).getByRole('button', { name: 'Hủy' }));
     await waitFor(() => expect(drawerOpen()).toBe(false));
     expect(callsOf(api, 'post', '/customers')).toHaveLength(0);
+  });
+
+  it('starts the Kích hoạt part on Chờ thanh toán with the plans on sale only, without quoting yet', async () => {
+    const api = await renderLoaded(
+      customersApi({
+        'get /plans': () => ({ status: 200, data: [PLAN, PLAN_500, STOPPED_PLAN] }),
+      }),
+    );
+
+    await openDrawer();
+    expect(within(drawer()).getByRole('radio', { name: 'Chờ thanh toán' })).toBeChecked();
+    fireEvent.mouseDown(within(drawer()).getByLabelText('Gói'));
+    const options = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')];
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    expect(options.map((option) => option.getAttribute('title'))).toEqual([
+      planLabel(PLAN),
+      planLabel(PLAN_500),
+    ]);
+    expect(planLabel(PLAN_500)).toBe('Gói tháng — 500.000\u00a0₫');
+    expect(callsOf(api, 'post', '/orders/quote')).toHaveLength(0);
+  });
+
+  it('quotes the chosen plan with the code applied on blur and shows the discount, total and expiry', async () => {
+    const api = await renderLoaded(
+      customersApi({
+        'get /plans': () => ({ status: 200, data: [PLAN, PLAN_500] }),
+        'post /orders/quote': (config) => ({
+          status: 200,
+          data:
+            body(config).discountCode === 'GIAM50'
+              ? {
+                  listPrice: 500_000,
+                  discountAmount: 50_000,
+                  amountDue: 450_000,
+                  prevExpiresAt: null,
+                  newExpiresAt: '2027-02-08T16:59:59.000Z',
+                }
+              : { ...QUOTE, listPrice: 500_000, amountDue: 500_000 },
+        }),
+      }),
+    );
+
+    await openDrawer();
+    await choose('Gói', planLabel(PLAN_500));
+    expect(await within(drawer()).findByText('Phải trả: 500.000 ₫')).toBeInTheDocument();
+    type('Mã giảm giá', 'giam50');
+    // Đang gõ: chưa báo giá lại.
+    expect(callsOf(api, 'post', '/orders/quote')).toHaveLength(1);
+    enterDiscountCode('giam50');
+
+    expect(await within(drawer()).findByText('Giảm 50.000 ₫')).toBeInTheDocument();
+    expect(within(drawer()).getByText('Phải trả: 450.000 ₫')).toBeInTheDocument();
+    expect(within(drawer()).getByText('Hết hạn dự kiến: 08/02/2027')).toBeInTheDocument();
+    const quotes = callsOf(api, 'post', '/orders/quote');
+    expect(quotes.map(body)).toEqual([
+      { planId: PLAN_500.id },
+      { planId: PLAN_500.id, discountCode: 'GIAM50' },
+    ]);
+    expect(within(drawer()).getByLabelText<HTMLInputElement>('Mã giảm giá').value).toBe('GIAM50');
+  });
+
+  it('shows the reason of a rejected code under the discount field, from the quote and from the create', async () => {
+    const rejected = (reason: string, message: string) => () => ({
+      status: 422,
+      data: { error: { code: ErrorCode.DISCOUNT_INVALID, message, details: { reason } } },
+    });
+    const api = await renderLoaded(
+      customersApi({
+        'post /orders/quote': (config) =>
+          body(config).discountCode === 'HET'
+            ? rejected('EXPIRED', 'Mã giảm giá đã hết hạn.')()
+            : { status: 200, data: QUOTE },
+        'post /customers': rejected('EXHAUSTED', 'Mã giảm giá đã hết lượt.'),
+      }),
+    );
+
+    await openDrawer();
+    fillRequired();
+    await choose('Gói', planLabel(PLAN));
+    enterDiscountCode('het');
+    expect(
+      await within(formItem('Mã giảm giá')).findByText('Mã giảm giá đã hết hạn.'),
+    ).toBeInTheDocument();
+    expect(within(drawer()).queryByText(/Phải trả/)).not.toBeInTheDocument();
+
+    enterDiscountCode('vip');
+    await waitFor(() =>
+      expect(within(formItem('Mã giảm giá')).queryByText('Mã giảm giá đã hết hạn.')).toBeNull(),
+    );
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    expect(body(callsOf(api, 'post', '/customers')[0]!).order).toEqual({
+      planId: PLAN.id,
+      discountCode: 'VIP',
+    });
+    expect(
+      await within(formItem('Mã giảm giá')).findByText('Mã giảm giá đã hết lượt.'),
+    ).toBeInTheDocument();
+    expect(drawerOpen()).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+  });
+
+  it('asks for the price of a manual duration before sending, then sends it without a plan', async () => {
+    const api = await renderLoaded();
+
+    await openDrawer();
+    fillRequired();
+    fireEvent.click(within(drawer()).getByRole('switch', { name: 'Tự nhập thời hạn' }));
+    expect(within(drawer()).queryByLabelText('Gói')).not.toBeInTheDocument();
+    type('Số lượng', '15');
+    await choose('Đơn vị thời hạn', 'ngày');
+    submitDrawer();
+
+    expect(await within(drawer()).findByText('Nhập giá.')).toBeInTheDocument();
+    expect(callsOf(api, 'post', '/customers')).toHaveLength(0);
+    expect(callsOf(api, 'post', '/orders/quote')).toHaveLength(0);
+
+    type('Giá', '120000');
+    await waitFor(() => expect(callsOf(api, 'post', '/orders/quote')).toHaveLength(1));
+    expect(body(callsOf(api, 'post', '/orders/quote')[0]!)).toEqual({
+      durationValue: 15,
+      durationUnit: 'DAY',
+      listPrice: 120_000,
+    });
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    const sent = body(callsOf(api, 'post', '/customers')[0]!);
+    expect(sent).toMatchObject({ activation: 'PENDING' });
+    expect(sent.order).toEqual({ durationValue: 15, durationUnit: 'DAY', listPrice: 120_000 });
   });
 
   it('generates a 12-character password and copies it', async () => {

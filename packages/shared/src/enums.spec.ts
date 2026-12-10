@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { AdminRole, CustomerStatus, DiscountType, DurationUnit, SessionPolicy } from './index';
+import {
+  AdminRole,
+  CustomerStatus,
+  DiscountType,
+  DurationUnit,
+  OrderStatus,
+  OrderType,
+  SessionPolicy,
+} from './index';
 
 describe('AdminRole', () => {
   it('has exactly ADMIN and STAFF, with values equal to keys', () => {
@@ -61,5 +69,32 @@ describe('DiscountType', () => {
   it('is usable as a type', () => {
     const type: DiscountType = DiscountType.FIXED;
     expect(Object.values(DiscountType)).toContain(type);
+  });
+});
+
+describe('OrderType', () => {
+  it('has exactly NEW and RENEWAL, with values equal to keys', () => {
+    expect(OrderType).toEqual({ NEW: 'NEW', RENEWAL: 'RENEWAL' });
+  });
+
+  it('is usable as a type', () => {
+    const type: OrderType = OrderType.RENEWAL;
+    expect(Object.values(OrderType)).toContain(type);
+  });
+});
+
+describe('OrderStatus', () => {
+  it('has exactly PENDING, COMPLETED, CANCELLED and VOIDED, with values equal to keys', () => {
+    expect(OrderStatus).toEqual({
+      PENDING: 'PENDING',
+      COMPLETED: 'COMPLETED',
+      CANCELLED: 'CANCELLED',
+      VOIDED: 'VOIDED',
+    });
+  });
+
+  it('is usable as a type', () => {
+    const status: OrderStatus = OrderStatus.CANCELLED;
+    expect(Object.values(OrderStatus)).toContain(status);
   });
 });

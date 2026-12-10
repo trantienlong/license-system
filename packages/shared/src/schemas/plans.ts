@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DurationUnit } from '../enums';
-import { optionalText, trimmedText } from './fields';
+import { intInRange, optionalText, trimmedText } from './fields';
 
 /**
  * Gói dịch vụ và bảng giá (Story 2.3, FR-30 đến FR-32). Schema body của `/api/admin/plans`, dùng
@@ -21,21 +21,6 @@ export const PLAN_DURATION_VALUE_MESSAGE = `Thời hạn phải là số nguyên
 export const PLAN_PRICE_MESSAGE = 'Giá phải là số nguyên VND từ 0 đến 1.000.000.000.';
 export const PLAN_MAX_DEVICES_MESSAGE = `Số máy phải là số nguyên từ 1 đến ${PLAN_MAX_DEVICES_MAX}.`;
 export const PLAN_REORDER_DUPLICATE_MESSAGE = 'Danh sách gói có gói bị trùng.';
-
-/**
- * Số nguyên trong `[min, max]`. Ô trống (`undefined`, `null` của `InputNumber`) báo `emptyMessage`,
- * còn lại (số lẻ, ngoài khoảng, sai kiểu) báo `rangeMessage`.
- */
-function intInRange(emptyMessage: string, rangeMessage: string, min: number, max: number) {
-  return z
-    .number({
-      error: (issue) =>
-        issue.input === undefined || issue.input === null ? emptyMessage : rangeMessage,
-    })
-    .int({ error: rangeMessage })
-    .min(min, { error: rangeMessage })
-    .max(max, { error: rangeMessage });
-}
 
 // Không dùng `trimmedText`: thiếu tên (ô trống của form là `undefined`) phải báo "Nhập tên gói.".
 const name = z

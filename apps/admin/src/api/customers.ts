@@ -7,9 +7,9 @@ import {
   type AuditLogItem,
   type CustomerAuditQueryInput,
   type CustomerCreateInput,
+  type CustomerCreateResult,
   type CustomerDetail,
   type CustomerList,
-  type CustomerListItem,
   type CustomerListQueryInput,
   type CustomerLockInput,
   type CustomerTempPassword,
@@ -33,11 +33,12 @@ export async function fetchCustomers(query: CustomerListQueryInput): Promise<Cus
 }
 
 /**
- * `POST /customers`: tạo khách chưa kích hoạt. Body đi qua `customerCreateSchema` (trim, username
- * chữ thường, `''` thành null).
+ * `POST /customers`: tạo khách chưa kích hoạt; `activation: PENDING` kèm `order` thì tạo cùng đơn
+ * chờ thanh toán và trả đơn trong `order`. Body đi qua `customerCreateSchema` (trim, username chữ
+ * thường, `''` thành null, mã giảm giá chữ hoa).
  */
-export async function createCustomer(input: CustomerCreateInput): Promise<CustomerListItem> {
-  const { data } = await http.post<CustomerListItem>(
+export async function createCustomer(input: CustomerCreateInput): Promise<CustomerCreateResult> {
+  const { data } = await http.post<CustomerCreateResult>(
     '/customers',
     customerCreateSchema.parse(input),
   );

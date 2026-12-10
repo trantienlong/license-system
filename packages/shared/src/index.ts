@@ -10,6 +10,7 @@ export * from './schemas/admin-auth';
 export * from './schemas/audit-logs';
 export * from './schemas/customers';
 export * from './schemas/discount-codes';
+export * from './schemas/orders';
 export * from './schemas/plans';
 export * from './schemas/settings';
 export * from './schemas/staff';

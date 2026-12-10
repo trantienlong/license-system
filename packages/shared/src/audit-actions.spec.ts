@@ -83,6 +83,17 @@ describe('AuditAction', () => {
       DISCOUNT_CODE_DELETE: 'Xóa mã giảm giá',
     });
   });
+
+  it('has the order actions of Story 2.7', () => {
+    expect(AuditAction).toMatchObject({
+      ORDER_CREATE: 'ORDER_CREATE',
+      ORDER_CANCEL: 'ORDER_CANCEL',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      ORDER_CREATE: 'Tạo đơn',
+      ORDER_CANCEL: 'Hủy đơn',
+    });
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {
@@ -106,11 +117,13 @@ describe('AuditEntityType', () => {
       PLAN: 'Plan',
       CUSTOMER: 'Customer',
       DISCOUNT_CODE: 'DiscountCode',
+      ORDER: 'Order',
     });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
     expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');
     expect(AUDIT_ENTITY_TYPE_LABELS.Customer).toBe('Khách hàng');
     expect(AUDIT_ENTITY_TYPE_LABELS.DiscountCode).toBe('Mã giảm giá');
+    expect(AUDIT_ENTITY_TYPE_LABELS.Order).toBe('Đơn hàng');
   });
 });
 

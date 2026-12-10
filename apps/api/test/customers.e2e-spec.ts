@@ -2,22 +2,34 @@ import {
   AuditAction,
   AuditEntityType,
   CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
+  CUSTOMER_ORDER_REQUIRED_MESSAGE,
+  CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
   CustomerStatus,
   CustomerStatusFilter,
+  DISCOUNT_REJECT_REASON_LABELS,
   ERROR_MESSAGES,
+  ORDER_PLAN_UNAVAILABLE_MESSAGE,
   type AuditLogItem,
+  type CustomerCreateResult,
   type CustomerList,
   type CustomerListItem,
+  type OrderQuoteResult,
   type Paginated,
 } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { verifyPassword } from '../src/common/auth/password';
 import { endOfVnDay } from '../src/common/time/vnTime';
+import { DiscountType, DurationUnit } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp } from './support/create-test-app';
 import { FakeClock } from './support/fake-clock';
-import { type CreateCustomerInput, createCustomer, createPlan } from './support/sales-data';
+import {
+  type CreateCustomerInput,
+  createCustomer,
+  createDiscountCode,
+  createPlan,
+} from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
 const CUSTOMERS_URL = '/api/admin/customers';
@@ -93,7 +105,9 @@ describe('/api/admin/customers (e2e)', () => {
 
   async function clearSales(): Promise<void> {
     await prisma.device.deleteMany();
+    await prisma.order.deleteMany();
     await prisma.customer.deleteMany();
+    await prisma.discountCode.deleteMany();
     await prisma.plan.deleteMany();
     await prisma.auditLog.deleteMany();
     await prisma.setting.deleteMany();
@@ -196,20 +210,44 @@ describe('/api/admin/customers (e2e)', () => {
       expect(await customerCount()).toBe(before + 1);
     });
 
-    it('creates without activation and rejects every activation value for now', async () => {
-      await asA().post(CUSTOMERS_URL).send(body()).expect(201);
+    it('creates without activation and rejects ACTIVATE_NOW, TRIAL and order terms without PENDING', async () => {
+      const plan = await createPlan(prisma);
+      const created = await asA().post(CUSTOMERS_URL).send(body()).expect(201);
+      expect(created.body).not.toHaveProperty('order');
       const before = await customerCount();
+      const auditBefore = await prisma.auditLog.count();
 
-      for (const activation of ['PENDING', 'ACTIVATE_NOW', 'TRIAL']) {
-        const res = await asA().post(CUSTOMERS_URL).send(body({ activation }));
-        expect({ status: res.status, body: res.body as unknown }).toEqual({
+      const cases: [Record<string, unknown>, string, string][] = [
+        [
+          { activation: 'ACTIVATE_NOW', order: { planId: plan.id } },
+          'activation',
+          CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
+        ],
+        [
+          { activation: 'TRIAL', order: { planId: plan.id } },
+          'activation',
+          CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
+        ],
+        [{ activation: 'TRIAL' }, 'activation', CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE],
+        [{ activation: 'PENDING' }, 'order', CUSTOMER_ORDER_REQUIRED_MESSAGE],
+        [{ order: { planId: plan.id } }, 'order', CUSTOMER_ORDER_UNEXPECTED_MESSAGE],
+        [
+          { activation: 'PENDING', order: { durationValue: 15, durationUnit: 'DAY' } },
+          'order.listPrice',
+          'Nhập giá.',
+        ],
+      ];
+      for (const [extra, field, message] of cases) {
+        const res = await asA().post(CUSTOMERS_URL).send(body(extra));
+        expect({ extra, status: res.status, body: res.body as unknown }).toEqual({
+          extra,
           status: 400,
-          body: apiError('VALIDATION_ERROR', {
-            fields: [{ field: 'activation', message: CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE }],
-          }),
+          body: apiError('VALIDATION_ERROR', { fields: [{ field, message }] }),
         });
       }
       expect(await customerCount()).toBe(before);
+      expect(await prisma.order.count()).toBe(0);
+      expect(await prisma.auditLog.count()).toBe(auditBefore);
     });
 
     it.each<[string, Record<string, unknown>, string]>([
@@ -261,6 +299,176 @@ describe('/api/admin/customers (e2e)', () => {
       expect(json).not.toContain(password);
       expect(json).not.toContain('passwordHash');
       expect(json).not.toContain('$argon2');
+    });
+  });
+
+  describe('POST /customers with activation PENDING (TCCN 7)', () => {
+    beforeEach(async () => {
+      await prisma.order.deleteMany();
+      await prisma.discountCode.deleteMany();
+    });
+
+    /** Gói 1 tháng 500.000 ₫ đang bán và mã GIAM50 giảm 50.000 ₫. */
+    async function sales() {
+      const plan = await createPlan(prisma, {
+        name: 'Gói 1 tháng',
+        durationValue: 1,
+        durationUnit: DurationUnit.MONTH,
+        price: 500_000,
+      });
+      const discount = await createDiscountCode(prisma, {
+        code: 'GIAM50',
+        type: DiscountType.FIXED,
+        value: 50_000,
+      });
+      return { plan, discount };
+    }
+
+    it('creates the customer and its pending NEW order in one transaction, with the quoted amounts', async () => {
+      const { plan, discount } = await sales();
+      await prisma.auditLog.deleteMany();
+      const quote = await asA()
+        .post('/api/admin/orders/quote')
+        .send({ planId: plan.id, discountCode: 'GIAM50' })
+        .expect(200);
+
+      const res = await asA()
+        .post(CUSTOMERS_URL)
+        .send(
+          body({
+            fullName: 'Khách chờ thanh toán',
+            activation: 'PENDING',
+            order: { planId: plan.id, discountCode: ' giam50 ' },
+          }),
+        );
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: 201,
+        body: expect.anything(),
+      });
+      const created = res.body as CustomerCreateResult;
+      expect(created).toMatchObject({
+        fullName: 'Khách chờ thanh toán',
+        status: CustomerStatus.PENDING_PAYMENT,
+        expiresAt: null,
+        plan: null,
+      });
+      expect(created.order).toStrictEqual({
+        id: expect.any(String) as string,
+        customerId: created.id,
+        transferCode: expect.stringMatching(/^LIC[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/) as string,
+        type: 'NEW',
+        status: 'PENDING',
+        planId: plan.id,
+        durationValue: 1,
+        durationUnit: 'MONTH',
+        listPrice: 500_000,
+        discountCodeId: discount.id,
+        discountAmount: 50_000,
+        amountDue: 450_000,
+        note: null,
+        createdById: actors.staffA.id,
+        createdAt: expect.any(String) as string,
+        cancelledById: null,
+        cancelledAt: null,
+      });
+      expect(created.order).toMatchObject(
+        (({ listPrice, discountAmount, amountDue }: OrderQuoteResult) => ({
+          listPrice,
+          discountAmount,
+          amountDue,
+        }))(quote.body as OrderQuoteResult),
+      );
+
+      // Khách vẫn chưa kích hoạt; mã giảm giá chưa tính lượt (Story 2.9 tính lúc xác nhận).
+      expect(await prisma.customer.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({
+        expiresAt: null,
+        firstActivatedAt: null,
+        currentPlanId: null,
+        isTrial: false,
+      });
+      expect(
+        (await prisma.discountCode.findUniqueOrThrow({ where: { id: discount.id } })).usedCount,
+      ).toBe(0);
+      const logs = await prisma.auditLog.findMany({ orderBy: { id: 'asc' } });
+      expect(logs.map((log) => [log.action, log.entityType, log.entityId, log.customerId])).toEqual(
+        [
+          [AuditAction.CUSTOMER_CREATE, AuditEntityType.CUSTOMER, created.id, created.id],
+          [AuditAction.ORDER_CREATE, AuditEntityType.ORDER, created.order!.id, created.id],
+        ],
+      );
+    });
+
+    it('creates a manual-duration order without a plan', async () => {
+      const res = await asA()
+        .post(CUSTOMERS_URL)
+        .send(
+          body({
+            activation: 'PENDING',
+            order: { durationValue: 15, durationUnit: 'DAY', listPrice: 120_000 },
+          }),
+        )
+        .expect(201);
+      expect((res.body as CustomerCreateResult).order).toMatchObject({
+        planId: null,
+        durationValue: 15,
+        durationUnit: 'DAY',
+        listPrice: 120_000,
+        amountDue: 120_000,
+      });
+    });
+
+    it('creates no customer, order or audit when the order part fails, and frees the username', async () => {
+      const { plan } = await sales();
+      const inactive = await createPlan(prisma, { isActive: false });
+      await createDiscountCode(prisma, { code: 'HET', endsAt: new Date(NOW.getTime() - 1) });
+      const before = {
+        customers: await customerCount(),
+        orders: await prisma.order.count(),
+        audit: await prisma.auditLog.count(),
+      };
+      const username = 'khach.loi.don';
+
+      const expired = await asA()
+        .post(CUSTOMERS_URL)
+        .send(
+          body({
+            username,
+            activation: 'PENDING',
+            order: { planId: plan.id, discountCode: 'het' },
+          }),
+        );
+      expect({ status: expired.status, body: expired.body as unknown }).toEqual({
+        status: 422,
+        body: {
+          error: {
+            code: 'DISCOUNT_INVALID',
+            message: DISCOUNT_REJECT_REASON_LABELS.EXPIRED,
+            details: { reason: 'EXPIRED' },
+          },
+        },
+      });
+
+      const stopped = await asA()
+        .post(CUSTOMERS_URL)
+        .send(body({ username, activation: 'PENDING', order: { planId: inactive.id } }));
+      expect({ status: stopped.status, body: stopped.body as unknown }).toEqual({
+        status: 400,
+        body: apiError('VALIDATION_ERROR', {
+          fields: [{ field: 'order.planId', message: ORDER_PLAN_UNAVAILABLE_MESSAGE }],
+        }),
+      });
+
+      expect({
+        customers: await customerCount(),
+        orders: await prisma.order.count(),
+        audit: await prisma.auditLog.count(),
+      }).toEqual(before);
+
+      const ok = await asA()
+        .post(CUSTOMERS_URL)
+        .send(body({ username, activation: 'PENDING', order: { planId: plan.id } }))
+        .expect(201);
+      expect(ok.body).toMatchObject({ username, order: { status: 'PENDING', amountDue: 500_000 } });
     });
   });
 

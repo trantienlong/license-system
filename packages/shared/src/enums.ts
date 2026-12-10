@@ -38,3 +38,23 @@ export type SessionPolicy = (typeof SessionPolicy)[keyof typeof SessionPolicy];
  */
 export const DiscountType = { PERCENT: 'PERCENT', FIXED: 'FIXED' } as const;
 export type DiscountType = (typeof DiscountType)[keyof typeof DiscountType];
+
+/**
+ * Loại đơn (FR-40): `NEW` khi khách chưa từng kích hoạt (`firstActivatedAt` null) lúc tạo đơn,
+ * `RENEWAL` khi đã từng. Cùng dạng enum Prisma `OrderType` nên gán qua lại được.
+ */
+export const OrderType = { NEW: 'NEW', RENEWAL: 'RENEWAL' } as const;
+export type OrderType = (typeof OrderType)[keyof typeof OrderType];
+
+/**
+ * Trạng thái đơn (FR-40 đến FR-44): `PENDING` chờ thanh toán, `COMPLETED` đã xác nhận đã thu,
+ * `CANCELLED` đã hủy khi còn chờ, `VOIDED` đã hủy sau khi hoàn tất. Cùng dạng enum Prisma
+ * `OrderStatus` nên gán qua lại được.
+ */
+export const OrderStatus = {
+  PENDING: 'PENDING',
+  COMPLETED: 'COMPLETED',
+  CANCELLED: 'CANCELLED',
+  VOIDED: 'VOIDED',
+} as const;
+export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];

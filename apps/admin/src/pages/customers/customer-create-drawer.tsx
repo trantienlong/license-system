@@ -1,17 +1,20 @@
 import {
+  CustomerActivation,
   ERROR_MESSAGES,
   ErrorCode,
   PLAN_MAX_DEVICES_MAX,
   customerCreateSchema,
   type CustomerCreateInput,
 } from '@license-system/shared';
-import { App, Button, Drawer, Form, Input, InputNumber, Space } from 'antd';
+import { App, Button, Divider, Drawer, Form, Input, InputNumber, Radio, Space } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCreateCustomer } from '../../api/customers';
 import { apiErrorCode, apiErrorMessage, apiFieldErrors } from '../../utils/api-error';
+import { discountErrorMessage } from '../../utils/discount-error';
 import { generatePassword } from '../../utils/generate-password';
 import { zodRule } from '../../utils/zod-rule';
+import { OrderTermsFields } from './order-terms-fields';
 
 const { shape } = customerCreateSchema;
 
@@ -23,6 +26,12 @@ const FORM_NAME = 'customer-create';
 const PASSWORD_INPUT_ID = `${FORM_NAME}_password`;
 const MAX_DEVICES_HELP = 'Để trống để dùng số máy mặc định trong Cấu hình.';
 const COPY_FAILED_MESSAGE = 'Không sao chép được. Chọn mật khẩu rồi sao chép thủ công.';
+
+/**
+ * Chế độ kích hoạt của phần 2 (FR-21, UX 3.4): Story 2.7 chỉ có "Chờ thanh toán"; "Kích hoạt ngay"
+ * (Story 2.9) và "Dùng thử" (Story 2.10) thêm vào đây.
+ */
+const ACTIVATION_OPTIONS = [{ value: CustomerActivation.PENDING, label: 'Chờ thanh toán' }];
 
 /** Giá trị của form: như body tạo khách (ô trống của antd là `undefined` hoặc `null`). */
 type CustomerFormValues = CustomerCreateInput;
@@ -79,10 +88,10 @@ export interface CustomerCreateDrawerProps {
 }
 
 /**
- * Drawer Tạo khách, phần Thông tin (UX 3.4 mục 1, 3). Kiểm tra từng ô bằng schema dùng chung với
- * API. Tạo xong thì về trang chi tiết của khách mới (Story 2.8 đổi riêng trường hợp "Chờ thanh
- * toán" sang mở Modal QR). Phần Kích hoạt do Story 2.7, 2.9, 2.10 thêm vào; tới lúc đó khách mới
- * luôn chờ thanh toán.
+ * Drawer Tạo khách (UX 3.4): phần 1 Thông tin, phần 2 Kích hoạt ("Chờ thanh toán": gói hoặc tự nhập
+ * thời hạn, mã giảm giá, dòng tổng theo báo giá). Kiểm tra từng ô bằng schema dùng chung với API;
+ * luôn gửi `activation` + `order`, API tạo khách và đơn chờ trong một transaction. Tạo xong thì về
+ * trang chi tiết của khách mới (Story 2.8 đổi sang mở Modal QR của `created.order`).
  */
 export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProps) {
   const [form] = Form.useForm<CustomerFormValues>();
@@ -98,8 +107,13 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
 
   const showError = (err: unknown) => {
     type FieldErrors = Parameters<typeof form.setFields>[0];
-    if (apiErrorCode(err) === ErrorCode.USERNAME_TAKEN) {
+    const code = apiErrorCode(err);
+    if (code === ErrorCode.USERNAME_TAKEN) {
       form.setFields([{ name: 'username', errors: [ERROR_MESSAGES.USERNAME_TAKEN] }]);
+      return;
+    }
+    if (code === ErrorCode.DISCOUNT_INVALID) {
+      form.setFields([{ name: ['order', 'discountCode'], errors: [discountErrorMessage(err)] }]);
       return;
     }
     const fields = apiFieldErrors(err);
@@ -170,6 +184,16 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
             style={{ width: '100%' }}
           />
         </Form.Item>
+        <Divider />
+        <Form.Item
+          label="Kích hoạt"
+          name="activation"
+          initialValue={CustomerActivation.PENDING}
+          rules={[zodRule(shape.activation)]}
+        >
+          <Radio.Group optionType="button" options={ACTIVATION_OPTIONS} />
+        </Form.Item>
+        <OrderTermsFields />
       </Form>
     </Drawer>
   );

@@ -7,6 +7,7 @@ import {
   CustomerStatus,
   CustomerStatusFilter,
   ErrorCode,
+  type OrderItem,
   customerListQuerySchema,
 } from '@license-system/shared';
 import type { AuditService } from '../../common/audit/audit.service';
@@ -15,6 +16,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
+import type { OrdersService } from '../orders/orders.service';
 import { SETTING_DEFAULTS } from '../settings/defaults';
 import type { SettingsService } from '../settings/settings.service';
 import { customerStatusWhere } from './customer-status';
@@ -41,6 +43,27 @@ const ADMIN: AdminMe = {
   fullName: 'Quản trị viên',
   role: 'ADMIN',
   mustChangePassword: false,
+};
+
+/** Đơn chờ mà `OrdersService.createForCustomer` (giả) trả về. */
+const ORDER_ITEM: OrderItem = {
+  id: '8b3e0000-0000-4000-8000-000000000001',
+  customerId: CUSTOMER_ID,
+  transferCode: 'LIC7K2Q9M',
+  type: 'NEW',
+  status: 'PENDING',
+  planId: PLAN_ID,
+  durationValue: 1,
+  durationUnit: 'MONTH',
+  listPrice: 500_000,
+  discountCodeId: null,
+  discountAmount: 0,
+  amountDue: 500_000,
+  note: null,
+  createdById: '6f1c0000-0000-4000-8000-00000000000a',
+  createdAt: '2026-12-15T05:00:00.000Z',
+  cancelledById: null,
+  cancelledAt: null,
 };
 
 const CREATE: CustomerCreate = {
@@ -119,6 +142,7 @@ function setup({
   taken = null as unknown,
   updateError = null as unknown,
   endedSessions = 2,
+  orderError = null as unknown,
 } = {}) {
   const tx = {
     $queryRaw: jest.fn(() => Promise.resolve([{ n: nextval }])),
@@ -193,6 +217,11 @@ function setup({
   };
   const auditPage = { items: [], total: 0, page: 1, pageSize: 20 };
   const auditLogs = { list: jest.fn(() => Promise.resolve(auditPage)) };
+  const orders = {
+    createForCustomer: jest.fn(() =>
+      orderError ? Promise.reject(orderError) : Promise.resolve(ORDER_ITEM),
+    ),
+  };
   const scope = new CustomerScopeService(prisma as unknown as PrismaService);
   const service = new CustomersService(
     prisma as unknown as PrismaService,
@@ -200,9 +229,10 @@ function setup({
     audit as unknown as AuditService,
     settings as unknown as SettingsService,
     auditLogs as unknown as AuditLogsService,
+    orders as unknown as OrdersService,
     { now: () => NOW },
   );
-  return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage };
+  return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage, orders };
 }
 
 function query(input: Record<string, unknown> = {}): CustomerListQuery {
@@ -529,6 +559,55 @@ describe('CustomersService.create', () => {
     const json = JSON.stringify(entry);
     expect(json).not.toContain(CREATE.password);
     expect(json).not.toContain('$argon2');
+  });
+
+  it('creates no order and returns no order key without activation', async () => {
+    const { service, orders } = setup();
+    const item = await service.create(CREATE, STAFF_A);
+
+    expect(orders.createForCustomer).not.toHaveBeenCalled();
+    expect(item).not.toHaveProperty('order');
+  });
+
+  it('creates the pending order of activation PENDING in the same transaction and returns it', async () => {
+    const { service, tx, audit, orders } = setup();
+    const order = { planId: PLAN_ID, discountCode: 'GIAM50' };
+    const item = await service.create({ ...CREATE, activation: 'PENDING', order }, STAFF_A);
+
+    expect(orders.createForCustomer).toHaveBeenCalledTimes(1);
+    expect(orders.createForCustomer).toHaveBeenCalledWith(
+      tx,
+      { id: CUSTOMER_ID, firstActivatedAt: null },
+      order,
+      STAFF_A,
+      'order.',
+    );
+    // Khách được ghi (và nhật ký CUSTOMER_CREATE) trước khi tạo đơn.
+    expect(tx.customer.create.mock.invocationCallOrder[0]).toBeLessThan(
+      orders.createForCustomer.mock.invocationCallOrder[0]!,
+    );
+    expect(audit.log.mock.invocationCallOrder[0]).toBeLessThan(
+      orders.createForCustomer.mock.invocationCallOrder[0]!,
+    );
+    expect(item).toMatchObject({
+      id: CUSTOMER_ID,
+      status: CustomerStatus.PENDING_PAYMENT,
+      expiresAt: null,
+      order: ORDER_ITEM,
+    });
+  });
+
+  it('lets an error of the order part through, not as USERNAME_TAKEN', async () => {
+    const discountInvalid = new AppException(422, ErrorCode.DISCOUNT_INVALID, {
+      reason: 'EXPIRED',
+    });
+    const { service } = setup({ orderError: discountInvalid });
+    await expect(
+      service.create(
+        { ...CREATE, activation: 'PENDING', order: { planId: PLAN_ID, discountCode: 'HET' } },
+        STAFF_A,
+      ),
+    ).rejects.toBe(discountInvalid);
   });
 });
 
