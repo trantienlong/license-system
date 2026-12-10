@@ -73,6 +73,16 @@ describe('AuditAction', () => {
       CUSTOMER_DELETE: 'Xóa khách',
     });
   });
+
+  it('has the discount code actions of Story 2.6', () => {
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      DISCOUNT_CODE_CREATE: 'Tạo mã giảm giá',
+      DISCOUNT_CODE_UPDATE: 'Sửa mã giảm giá',
+      DISCOUNT_CODE_ACTIVATE: 'Bật mã giảm giá',
+      DISCOUNT_CODE_DEACTIVATE: 'Tắt mã giảm giá',
+      DISCOUNT_CODE_DELETE: 'Xóa mã giảm giá',
+    });
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {
@@ -95,10 +105,12 @@ describe('AuditEntityType', () => {
       SETTING: 'Setting',
       PLAN: 'Plan',
       CUSTOMER: 'Customer',
+      DISCOUNT_CODE: 'DiscountCode',
     });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
     expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');
     expect(AUDIT_ENTITY_TYPE_LABELS.Customer).toBe('Khách hàng');
+    expect(AUDIT_ENTITY_TYPE_LABELS.DiscountCode).toBe('Mã giảm giá');
   });
 });
 

@@ -39,7 +39,9 @@ export function computeNewExpiry(
 }
 
 /**
- * 23:59:59 giờ VN của ngày `YYYY-MM-DD`. Chỉ dùng cho `CustomersService.setExpiry` (6.4).
+ * 23:59:59 giờ VN của ngày `YYYY-MM-DD`. Chỉ dùng cho `CustomersService.setExpiry` (6.4) và ngày
+ * kết thúc của mã giảm giá (`DiscountCode.endsAt`, Story 2.6). Không dùng để tính hạn dùng của khách
+ * ở luồng khác (AGENTS.md quy tắc 3).
  *
  * @throws {RangeError} khi chuỗi không phải ngày hợp lệ, để `Invalid Date` không lọt xuống DB.
  */

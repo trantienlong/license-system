@@ -27,6 +27,8 @@ export const ErrorCode = {
   RESET_TOKEN_INVALID: 'RESET_TOKEN_INVALID',
   SMTP_NOT_CONFIGURED: 'SMTP_NOT_CONFIGURED',
   SMTP_SEND_FAILED: 'SMTP_SEND_FAILED',
+  // Mã giảm giá (Story 2.6)
+  DISCOUNT_CODE_TAKEN: 'DISCOUNT_CODE_TAKEN',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

@@ -22,4 +22,5 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   RESET_TOKEN_INVALID: 'Link đặt lại mật khẩu đã hết hạn hoặc đã được dùng.',
   SMTP_NOT_CONFIGURED: 'Chưa cấu hình SMTP. Lưu máy chủ và email người gửi trước.',
   SMTP_SEND_FAILED: 'Không gửi được email. Kiểm tra lại cấu hình SMTP.',
+  DISCOUNT_CODE_TAKEN: 'Mã giảm giá đã tồn tại.',
 });

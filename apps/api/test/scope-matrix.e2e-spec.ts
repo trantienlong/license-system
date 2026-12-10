@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
 import { createTestApp } from './support/create-test-app';
-import { createCustomer, createPlan } from './support/sales-data';
+import { createCustomer, createDiscountCode, createPlan } from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
 /*
@@ -51,7 +51,14 @@ interface Fixtures {
   plan: string;
   /** Gói đích của DELETE. */
   planToDelete: string;
+  /** Mã giảm giá đích của PATCH (mã `DISCOUNT_CODE`). */
+  discountCode: string;
+  /** Mã giảm giá đích của DELETE. */
+  discountCodeToDelete: string;
 }
+
+/** Mã của fixture `discountCode`, dùng trong body của `validate`. */
+const DISCOUNT_CODE = 'SCOPE10';
 
 type Body = object | ((fx: Fixtures) => object);
 
@@ -182,6 +189,32 @@ const ROWS: ScopeRow[] = [
     role: 'admin',
     status: 204,
   },
+  // Mã giảm giá (Story 2.6): CRUD chỉ ADMIN, mọi người kiểm tra mã (người tạo đơn). Mã không phải
+  // dữ liệu khách nên không có 404 ngoài phạm vi.
+  ...rows('GET', '/api/admin/discount-codes', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'POST',
+    '/api/admin/discount-codes/validate',
+    { staffA: 200, staffB: 200, admin: 200 },
+    { code: DISCOUNT_CODE, listPrice: 100000 },
+  ),
+  ...rows(
+    'PATCH',
+    '/api/admin/discount-codes/:discountCode',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { value: 20 },
+  ),
+  ...rows(
+    'POST',
+    '/api/admin/discount-codes',
+    { staffA: 403, staffB: 403, admin: 201 },
+    { code: 'SCOPE-NEW', type: 'PERCENT', value: 10 },
+  ),
+  ...rows('DELETE', '/api/admin/discount-codes/:discountCodeToDelete', {
+    staffA: 403,
+    staffB: 403,
+    admin: 204,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -217,6 +250,8 @@ describe('Scope matrix (e2e)', () => {
       customerToDeleteByAdmin,
       plan,
       planToDelete,
+      discountCode,
+      discountCodeToDelete,
     ] = await Promise.all([
       createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
       createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
@@ -226,6 +261,8 @@ describe('Scope matrix (e2e)', () => {
       createCustomer(prisma, { ownerId: actors.staffB.id }),
       createPlan(prisma, { name: 'Gói đích', sortOrder: 0 }),
       createPlan(prisma, { name: 'Gói sẽ xóa', sortOrder: 1 }),
+      createDiscountCode(prisma, { code: DISCOUNT_CODE }),
+      createDiscountCode(prisma, { code: 'SCOPE-DELETE' }),
     ]);
     fx = {
       staff: staff.id,
@@ -236,6 +273,8 @@ describe('Scope matrix (e2e)', () => {
       customerToDeleteByAdmin: customerToDeleteByAdmin.id,
       plan: plan.id,
       planToDelete: planToDelete.id,
+      discountCode: discountCode.id,
+      discountCodeToDelete: discountCodeToDelete.id,
     };
   });
 

@@ -30,3 +30,11 @@ export type DurationUnit = (typeof DurationUnit)[keyof typeof DurationUnit];
  */
 export const SessionPolicy = { KICK_OLD: 'KICK_OLD', REJECT_NEW: 'REJECT_NEW' } as const;
 export type SessionPolicy = (typeof SessionPolicy)[keyof typeof SessionPolicy];
+
+/**
+ * Loại mã giảm giá (FR-50): giảm theo phần trăm giá niêm yết (`value` 1–100) hoặc một số tiền VND cố
+ * định. Cùng dạng enum Prisma `DiscountType` nên gán qua lại được. Tiền giảm tính bằng
+ * `calcDiscount()` (`discount.ts`).
+ */
+export const DiscountType = { PERCENT: 'PERCENT', FIXED: 'FIXED' } as const;
+export type DiscountType = (typeof DiscountType)[keyof typeof DiscountType];
