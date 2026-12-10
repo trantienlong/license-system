@@ -2,20 +2,24 @@ import { App, Button, Modal, Space, Typography } from 'antd';
 
 const { Paragraph, Text } = Typography;
 
-export const ONE_TIME_NOTE =
-  'Mật khẩu chỉ hiện một lần. Nhân viên phải đổi mật khẩu khi đăng nhập.';
-
 export interface TempPasswordModalProps {
   fullName: string;
   tempPassword: string;
+  /** Câu nhắc dưới mật khẩu, ví dụ "Mật khẩu chỉ hiện một lần. …". */
+  note: string;
   onClose: () => void;
 }
 
 /**
- * Hiện mật khẩu tạm vừa reset, một lần (UX 3.12). Trang chỉ render modal khi có mật khẩu và gỡ nó
- * khi đóng, nên mật khẩu không còn trong DOM sau đó.
+ * Hiện mật khẩu tạm vừa reset, một lần (nhân viên UX 3.12, khách UX 3.5). Trang chỉ render modal khi
+ * có mật khẩu và gỡ nó khi đóng, nên mật khẩu không còn trong DOM sau đó.
  */
-export function TempPasswordModal({ fullName, tempPassword, onClose }: TempPasswordModalProps) {
+export function TempPasswordModal({
+  fullName,
+  tempPassword,
+  note,
+  onClose,
+}: TempPasswordModalProps) {
   const { message } = App.useApp();
 
   const copy = () => {
@@ -44,7 +48,7 @@ export function TempPasswordModal({ fullName, tempPassword, onClose }: TempPassw
         <Button onClick={copy}>Sao chép</Button>
       </Space>
       <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-        {ONE_TIME_NOTE}
+        {note}
       </Paragraph>
     </Modal>
   );

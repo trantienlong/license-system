@@ -63,6 +63,16 @@ describe('AuditAction', () => {
     expect(AuditAction.CUSTOMER_CREATE).toBe('CUSTOMER_CREATE');
     expect(AUDIT_ACTION_LABELS.CUSTOMER_CREATE).toBe('Tạo khách');
   });
+
+  it('has the customer actions of Story 2.5', () => {
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      CUSTOMER_UPDATE: 'Sửa khách',
+      CUSTOMER_LOCK: 'Khóa khách',
+      CUSTOMER_UNLOCK: 'Mở khóa khách',
+      CUSTOMER_PASSWORD_RESET: 'Reset mật khẩu khách',
+      CUSTOMER_DELETE: 'Xóa khách',
+    });
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {

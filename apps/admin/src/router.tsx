@@ -7,6 +7,7 @@ import { AdminLayout } from './layouts/admin-layout';
 import { PAGES, type AppPage } from './navigation';
 import { AuditPage } from './pages/audit/audit-page';
 import { ChangePasswordPage } from './pages/change-password/change-password-page';
+import { CustomerDetailPage } from './pages/customers/customer-detail-page';
 import { CustomersPage } from './pages/customers/customers-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
@@ -54,6 +55,8 @@ export function AppRoutes() {
         <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
         <Route element={<AdminLayout />}>
           {PAGES.filter((page) => !page.adminOnly).map(pageRoute)}
+          {/* Trang con: menu chọn mục cha theo `pageForPath` (`/customers/:id` → Khách hàng). */}
+          <Route path="/customers/:id" element={<CustomerDetailPage />} />
           <Route element={<RequireRole roles={ADMIN_ONLY} />}>
             {PAGES.filter((page) => page.adminOnly).map(pageRoute)}
           </Route>

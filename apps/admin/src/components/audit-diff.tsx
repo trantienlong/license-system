@@ -1,5 +1,5 @@
 import { Table, Typography, type TableColumnsType } from 'antd';
-import { diffJson, type JsonDiffEntry } from '../../utils/json-diff';
+import { diffJson, type JsonDiffEntry } from '../utils/json-diff';
 
 const { Text } = Typography;
 
@@ -42,7 +42,10 @@ export interface AuditDiffProps {
   after: unknown;
 }
 
-/** Các trường thay đổi của một dòng nhật ký: Trường / Trước / Sau. Trường không đổi bị ẩn. */
+/**
+ * Các trường thay đổi của một dòng nhật ký: Trường / Trước / Sau. Trường không đổi bị ẩn. Dùng ở
+ * trang Nhật ký và tab Nhật ký của chi tiết khách.
+ */
 export function AuditDiff({ before, after }: AuditDiffProps) {
   const entries = diffJson(before, after);
   if (entries.length === 0) {

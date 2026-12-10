@@ -90,3 +90,4 @@ Người dùng xem báo giá (giá gốc, giảm, phải trả, hạn trước �
 - Trước Story 2.8 chưa có Modal QR: tạo khách "Chờ thanh toán" xong thì chuyển tới trang chi tiết khách; Story 2.8 đổi sang mở Modal QR (UX 3.4 bước 3).
 - Audit: thêm `AuditEntityType` `Order`, `ORDER_CREATE`, `ORDER_CANCEL` cùng nhãn vào `packages/shared/src/audit-actions.ts`.
 - Kiểm tra thêm (risk high): tính tay ba báo giá ở ranh giới (khách còn hạn 1 giây, vừa hết hạn 1 giây, chưa kích hoạt) và so với `quote`; tạo 1.000 đơn liên tiếp trên DB test, mọi `transferCode` khác nhau và đúng bảng chữ. Ghi kết quả vào Dev Notes.
+- Từ Story 2.5: Drawer Tạo khách đã chuyển về trang chi tiết /customers/<id mới> sau khi tạo (customer-create-drawer.tsx, onSuccess của create.mutate), đúng cách xử lý "Chờ thanh toán" trước Story 2.8 ở Notes trên; không mở Modal QR ở story này.

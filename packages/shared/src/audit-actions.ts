@@ -48,6 +48,18 @@ export const AuditAction = {
    * `Customer` và `customerId` là id khách. Không bao giờ ghi mật khẩu hay hash.
    */
   CUSTOMER_CREATE: 'CUSTOMER_CREATE',
+  /** Sửa thông tin khách (Story 2.5); `before` / `after` chỉ gồm các trường đổi. */
+  CUSTOMER_UPDATE: 'CUSTOMER_UPDATE',
+  /** Khóa khách (cả khóa lại để đổi lý do); `before` / `after` là `locked`, `lockedReason`, `lockedAt`. */
+  CUSTOMER_LOCK: 'CUSTOMER_LOCK',
+  CUSTOMER_UNLOCK: 'CUSTOMER_UNLOCK',
+  /**
+   * Reset mật khẩu khách: `after` có `mustChangePassword` và `endedSessions` (số phiên phần mềm bị
+   * kết thúc). Mật khẩu tạm không bao giờ vào nhật ký.
+   */
+  CUSTOMER_PASSWORD_RESET: 'CUSTOMER_PASSWORD_RESET',
+  /** Xóa mềm khách. */
+  CUSTOMER_DELETE: 'CUSTOMER_DELETE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -72,6 +84,11 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   PLAN_REORDER: 'Sắp xếp gói',
   PLAN_DELETE: 'Xóa gói',
   CUSTOMER_CREATE: 'Tạo khách',
+  CUSTOMER_UPDATE: 'Sửa khách',
+  CUSTOMER_LOCK: 'Khóa khách',
+  CUSTOMER_UNLOCK: 'Mở khóa khách',
+  CUSTOMER_PASSWORD_RESET: 'Reset mật khẩu khách',
+  CUSTOMER_DELETE: 'Xóa khách',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */

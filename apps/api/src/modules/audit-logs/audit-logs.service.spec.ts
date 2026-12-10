@@ -35,6 +35,15 @@ describe('auditLogWhere', () => {
     ).toEqual({ actorId: ACTOR_A, action: 'ADMIN_SEED', entityType: 'AdminUser' });
   });
 
+  it('filters by customer when customerId is given', () => {
+    const customerId = '7a2d0000-0000-4000-8000-000000000001';
+    expect(auditLogWhere({ customerId })).toEqual({ customerId });
+    expect(auditLogWhere({ customerId, action: 'CUSTOMER_LOCK' })).toEqual({
+      customerId,
+      action: 'CUSTOMER_LOCK',
+    });
+  });
+
   it('turns VN days into [00:00 VN of from, 00:00 VN of the day after to)', () => {
     expect(auditLogWhere({ from: '2026-12-02', to: '2026-12-02' })).toEqual({
       createdAt: {
@@ -120,6 +129,21 @@ describe('AuditLogsService', () => {
       userAgent: null,
     });
     expect(page.items[3]).toMatchObject({ action: 'OLD_ACTION', entityType: 'Legacy' });
+  });
+
+  it('lists only the rows of one customer when customerId is given', async () => {
+    const customerId = '7a2d0000-0000-4000-8000-000000000001';
+    const { service, count, findMany } = makeService([row({ customerId })], []);
+
+    await service.list({ page: 1, pageSize: 2, customerId });
+
+    expect(count).toHaveBeenCalledWith({ where: { customerId } });
+    expect(findMany).toHaveBeenCalledWith({
+      where: { customerId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: 0,
+      take: 2,
+    });
   });
 
   it('does not query names when no row has an actor', async () => {

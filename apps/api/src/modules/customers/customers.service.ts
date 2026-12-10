@@ -4,23 +4,32 @@ import {
   AdminRole,
   AuditAction,
   AuditEntityType,
+  type AuditLogItem,
+  type CustomerAuditQuery,
   type CustomerCounts,
   type CustomerCreate,
+  type CustomerDetail,
   type CustomerList,
   type CustomerListItem,
   type CustomerListQuery,
+  type CustomerLock,
   type CustomerSort,
   CustomerStatusFilter,
+  type CustomerTempPassword,
+  type CustomerUpdate,
   ErrorCode,
+  type Paginated,
 } from '@license-system/shared';
 import { AuditService } from '../../common/audit/audit.service';
-import { hashPassword } from '../../common/auth/password';
+import { generateTempPassword, hashPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import { CLOCK, type Clock } from '../../common/time/clock';
 import { daysLeft, startOfVnDate, vnStartOfDayAfter } from '../../common/time/vnTime';
-import type { Prisma } from '../../generated/prisma/client';
+import { parseUuid } from '../../common/validation/uuid';
+import { type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { SettingsService } from '../settings/settings.service';
 import { customerStatus, customerStatusWhere } from './customer-status';
 
@@ -57,6 +66,39 @@ type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof ROW_SELECT }> &
     Pick<Prisma.CustomerGetPayload<{ select: typeof ADMIN_ROW_SELECT }>, 'createdBy' | 'owner'>
   >;
 
+/**
+ * Cột của trang chi tiết (Story 2.5): dòng danh sách cộng ghi chú, ngày kích hoạt đầu tiên, thông
+ * tin khóa và cờ buộc đổi mật khẩu (cho nhật ký reset, không trả ra API).
+ */
+const DETAIL_SELECT = {
+  ...ROW_SELECT,
+  note: true,
+  firstActivatedAt: true,
+  lockedReason: true,
+  lockedAt: true,
+  mustChangePassword: true,
+} as const satisfies Prisma.CustomerSelect;
+
+const ADMIN_DETAIL_SELECT = {
+  ...DETAIL_SELECT,
+  createdBy: PERSON_SELECT,
+  owner: PERSON_SELECT,
+} as const satisfies Prisma.CustomerSelect;
+
+type CustomerDetailRow = CustomerRow & Prisma.CustomerGetPayload<{ select: typeof DETAIL_SELECT }>;
+
+/** Trường sửa được qua `PATCH /customers/:id`, ở dạng so sánh được với giá trị hiện tại. */
+type EditableFields = Required<CustomerUpdate>;
+type EditableKey = keyof EditableFields;
+const EDITABLE_KEYS: readonly EditableKey[] = [
+  'fullName',
+  'username',
+  'phone',
+  'email',
+  'note',
+  'maxDevices',
+];
+
 /** Cột tìm theo `q` (chứa chuỗi, không phân biệt hoa thường). */
 const SEARCH_FIELDS = ['code', 'fullName', 'username', 'phone'] as const;
 
@@ -71,6 +113,55 @@ function isUniqueViolation(err: unknown): boolean {
 
 function usernameTaken(): AppException {
   return new AppException(HttpStatus.CONFLICT, ErrorCode.USERNAME_TAKEN);
+}
+
+/** Ngoài phạm vi, đã xóa, không tồn tại, sai dạng: cùng một lỗi (không lộ khách có tồn tại). */
+function notFound(): AppException {
+  return new AppException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND);
+}
+
+/**
+ * id của URL ở dạng chữ thường như trong DB (`entityId`, `customerId` của nhật ký khớp id đó).
+ * Không phải UUID thì 404 trước khi chạm DB.
+ */
+function parseCustomerId(rawId: string): string {
+  const id = parseUuid(rawId);
+  if (id === null) {
+    throw notFound();
+  }
+  return id;
+}
+
+function editableFields(row: CustomerDetailRow): EditableFields {
+  return {
+    fullName: row.fullName,
+    username: row.username,
+    phone: row.phone,
+    email: row.email,
+    note: row.note,
+    maxDevices: row.maxDevices,
+  };
+}
+
+/** Các trường của `input` khác giá trị hiện tại (trường không gửi thì bỏ qua). */
+function changedFields(current: EditableFields, input: CustomerUpdate): Partial<EditableFields> {
+  const changes: Partial<Record<EditableKey, unknown>> = {};
+  for (const key of EDITABLE_KEYS) {
+    const value = input[key];
+    if (value !== undefined && value !== current[key]) {
+      changes[key] = value;
+    }
+  }
+  return changes as Partial<EditableFields>;
+}
+
+function pick(source: EditableFields, keys: readonly EditableKey[]): Partial<EditableFields> {
+  return Object.fromEntries(keys.map((key) => [key, source[key]])) as Partial<EditableFields>;
+}
+
+/** Trạng thái khóa của khách, cho `before` / `after` của nhật ký khóa, mở khóa. */
+function lockFields(row: Pick<CustomerDetailRow, 'locked' | 'lockedReason' | 'lockedAt'>) {
+  return { locked: row.locked, lockedReason: row.lockedReason, lockedAt: row.lockedAt };
 }
 
 /**
@@ -155,11 +246,28 @@ function toItem(row: CustomerRow, now: Date, warnDays: number): CustomerListItem
   return item;
 }
 
+/** Cột của chi tiết theo vai trò: người tạo, người phụ trách chỉ khi người gọi là ADMIN. */
+function detailSelect(user: AdminMe): typeof DETAIL_SELECT | typeof ADMIN_DETAIL_SELECT {
+  return user.role === AdminRole.ADMIN ? ADMIN_DETAIL_SELECT : DETAIL_SELECT;
+}
+
+function toDetail(row: CustomerDetailRow, now: Date, warnDays: number): CustomerDetail {
+  return {
+    ...toItem(row, now, warnDays),
+    note: row.note,
+    firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
+    lockedReason: row.lockedReason,
+    lockedAt: row.lockedAt?.toISOString() ?? null,
+  };
+}
+
 /**
- * Khách hàng (FR-20, FR-22, FR-23). Mọi truy vấn khách đi qua `CustomerScopeService.customerWhere`
+ * Khách hàng (FR-20 đến FR-27). Mọi truy vấn khách đi qua `CustomerScopeService.customerWhere`
  * (STAFF chỉ thấy khách mình phụ trách); bộ lọc truyền qua tham số `extra`. Trạng thái và số ngày
  * còn lại tính bằng `customerStatus()` / `daysLeft()`; lọc và đếm theo trạng thái bằng điều kiện SQL
- * tương đương (`customerStatusWhere`).
+ * tương đương (`customerStatusWhere`). Thao tác ghi lên một khách (sửa, khóa, mở khóa, reset mật
+ * khẩu, xóa) khóa dòng khách (`SELECT … FOR UPDATE`) rồi đọc lại trong phạm vi, ghi và ghi đúng một
+ * dòng nhật ký có `customerId` trong cùng transaction. Ngoài phạm vi thì 404, không ghi gì.
  */
 @Injectable()
 export class CustomersService {
@@ -168,6 +276,7 @@ export class CustomersService {
     private readonly scope: CustomerScopeService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
+    private readonly auditLogs: AuditLogsService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -284,5 +393,238 @@ export class CustomersService {
       }
       throw err;
     }
+  }
+
+  /** Chi tiết một khách trong phạm vi. STAFF không nhận khóa `createdBy`, `owner`. */
+  async get(rawId: string, user: AdminMe): Promise<CustomerDetail> {
+    const id = parseCustomerId(rawId);
+    const { warnDays } = await this.settings.get('license');
+    const row = await this.prisma.customer.findFirst({
+      where: this.scope.customerWhere(user, { id }),
+      select: detailSelect(user),
+    });
+    if (!row) {
+      throw notFound();
+    }
+    return toDetail(row, this.clock.now(), warnDays);
+  }
+
+  /**
+   * Sửa các trường gửi lên (họ tên, username, SĐT, email, ghi chú, số máy tối đa). Không có gì đổi
+   * thì không ghi DB, không ghi nhật ký. Username đổi mà trùng khách chưa xóa khác thì 409
+   * `USERNAME_TAKEN`. Nhật ký `CUSTOMER_UPDATE` chỉ gồm các trường đổi.
+   */
+  async update(rawId: string, input: CustomerUpdate, user: AdminMe): Promise<CustomerDetail> {
+    const id = parseCustomerId(rawId);
+    const { warnDays } = await this.settings.get('license');
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        const current = await this.lockInScope(tx, user, id);
+        const before = editableFields(current);
+        const changes = changedFields(before, input);
+        const keys = Object.keys(changes) as EditableKey[];
+        if (keys.length === 0) {
+          return current;
+        }
+        if (changes.username !== undefined) {
+          // Username duy nhất trên toàn bộ khách chưa xóa (không theo phạm vi); chỉ trả 409.
+          const taken = await tx.customer.findFirst({
+            where: { username: changes.username, deletedAt: null, id: { not: id } },
+            select: { id: true },
+          });
+          if (taken) {
+            throw usernameTaken();
+          }
+        }
+        const updated = await tx.customer.update({
+          where: { id },
+          data: changes,
+          select: detailSelect(user),
+        });
+        await this.audit.log(
+          {
+            action: AuditAction.CUSTOMER_UPDATE,
+            entityType: AuditEntityType.CUSTOMER,
+            entityId: id,
+            customerId: id,
+            before: pick(before, keys),
+            after: changes,
+          },
+          tx,
+        );
+        return updated;
+      });
+      return toDetail(row, this.clock.now(), warnDays);
+    } catch (err) {
+      // Hai người đổi sang cùng username một lúc: index unique một phần chặn bản thứ hai (P2002).
+      if (isUniqueViolation(err)) {
+        throw usernameTaken();
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Khóa khách với lý do (FR-25). Luôn ghi: khóa lại khách đang khóa thì đổi lý do và mốc khóa. Không
+   * kết thúc phiên phần mềm (phần mềm nhận trạng thái khóa ở lần check kế tiếp, Story 3.3).
+   */
+  async lock(rawId: string, input: CustomerLock, user: AdminMe): Promise<CustomerDetail> {
+    const id = parseCustomerId(rawId);
+    const { warnDays } = await this.settings.get('license');
+    const now = this.clock.now();
+    const row = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockInScope(tx, user, id);
+      const next = { locked: true, lockedReason: input.reason, lockedAt: now };
+      const updated = await tx.customer.update({
+        where: { id },
+        data: next,
+        select: detailSelect(user),
+      });
+      await this.audit.log(
+        {
+          action: AuditAction.CUSTOMER_LOCK,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: id,
+          customerId: id,
+          before: lockFields(current),
+          after: next,
+        },
+        tx,
+      );
+      return updated;
+    });
+    return toDetail(row, now, warnDays);
+  }
+
+  /** Mở khóa: khách về trạng thái theo hạn. Khách không bị khóa thì không ghi gì. */
+  async unlock(rawId: string, user: AdminMe): Promise<CustomerDetail> {
+    const id = parseCustomerId(rawId);
+    const { warnDays } = await this.settings.get('license');
+    const row = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockInScope(tx, user, id);
+      if (!current.locked) {
+        return current;
+      }
+      const next = { locked: false, lockedReason: null, lockedAt: null };
+      const updated = await tx.customer.update({
+        where: { id },
+        data: next,
+        select: detailSelect(user),
+      });
+      await this.audit.log(
+        {
+          action: AuditAction.CUSTOMER_UNLOCK,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: id,
+          customerId: id,
+          before: lockFields(current),
+          after: next,
+        },
+        tx,
+      );
+      return updated;
+    });
+    return toDetail(row, this.clock.now(), warnDays);
+  }
+
+  /**
+   * Đặt mật khẩu tạm mới (sinh ngẫu nhiên), bật `mustChangePassword` và kết thúc mọi phiên phần mềm
+   * đang mở với lý do `PASSWORD_RESET` (FR-26). Mật khẩu tạm chỉ trả ở đây, một lần; không ghi vào
+   * nhật ký hay log. Băm trước transaction: Argon2 chậm, không giữ khóa dòng trong lúc băm.
+   */
+  async resetPassword(rawId: string, user: AdminMe): Promise<CustomerTempPassword> {
+    const id = parseCustomerId(rawId);
+    const tempPassword = generateTempPassword();
+    const passwordHash = await hashPassword(tempPassword);
+    await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockInScope(tx, user, id);
+      const now = this.clock.now();
+      await tx.customer.update({
+        where: { id },
+        data: { passwordHash, mustChangePassword: true },
+        select: { id: true },
+      });
+      const { count } = await tx.clientSession.updateMany({
+        where: { endedAt: null, customer: this.scope.customerWhere(user, { id }) },
+        data: { endedAt: now, endReason: SessionEndReason.PASSWORD_RESET },
+      });
+      await this.audit.log(
+        {
+          action: AuditAction.CUSTOMER_PASSWORD_RESET,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: id,
+          customerId: id,
+          before: { mustChangePassword: current.mustChangePassword },
+          after: { mustChangePassword: true, endedSessions: count },
+        },
+        tx,
+      );
+    });
+    return { tempPassword };
+  }
+
+  /**
+   * Xóa mềm (FR-27): khách rời danh sách, chi tiết trả 404, username được dùng lại. Không kết thúc
+   * phiên, không thu hồi máy (phần mềm nhận trạng thái đã xóa ở lần check kế tiếp, Story 3.3).
+   */
+  async remove(rawId: string, user: AdminMe): Promise<void> {
+    const id = parseCustomerId(rawId);
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockInScope(tx, user, id);
+      const deletedAt = this.clock.now();
+      await tx.customer.update({ where: { id }, data: { deletedAt }, select: { id: true } });
+      await this.audit.log(
+        {
+          action: AuditAction.CUSTOMER_DELETE,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: id,
+          customerId: id,
+          before: { deletedAt: null },
+          after: { deletedAt },
+        },
+        tx,
+      );
+    });
+  }
+
+  /**
+   * Nhật ký của một khách trong phạm vi (chỉ dòng có `customerId` của khách), mới nhất trước. STAFF
+   * phụ trách khách đọc được; `GET /audit-logs` vẫn chỉ cho ADMIN.
+   */
+  async auditLog(
+    rawId: string,
+    query: CustomerAuditQuery,
+    user: AdminMe,
+  ): Promise<Paginated<AuditLogItem>> {
+    const id = parseCustomerId(rawId);
+    const found = await this.prisma.customer.findFirst({
+      where: this.scope.customerWhere(user, { id }),
+      select: { id: true },
+    });
+    if (!found) {
+      throw notFound();
+    }
+    return this.auditLogs.list({ page: query.page, pageSize: query.pageSize, customerId: id });
+  }
+
+  /**
+   * Khóa dòng khách (`SELECT … FOR UPDATE`) rồi đọc lại trong phạm vi của `user`. Không có, đã xóa
+   * mềm hoặc ngoài phạm vi thì 404 (transaction rollback, không ghi gì). `id` đã qua
+   * `parseCustomerId`.
+   */
+  private async lockInScope(
+    tx: Prisma.TransactionClient,
+    user: AdminMe,
+    id: string,
+  ): Promise<CustomerDetailRow> {
+    await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    const row = await tx.customer.findFirst({
+      where: this.scope.customerWhere(user, { id }),
+      select: detailSelect(user),
+    });
+    if (!row) {
+      throw notFound();
+    }
+    return row;
   }
 }

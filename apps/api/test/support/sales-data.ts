@@ -1,10 +1,13 @@
 import {
+  type ClientSession,
   type Customer,
+  type Device,
   DurationUnit,
   type Order,
   OrderStatus,
   OrderType,
   type Plan,
+  type SessionEndReason,
 } from '../../src/generated/prisma/client';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -30,10 +33,15 @@ export interface CreateCustomerInput {
   /** Mặc định `Khách <n>`. */
   fullName?: string;
   phone?: string | null;
+  email?: string | null;
+  note?: string | null;
   /** null = chưa kích hoạt (mặc định). */
   expiresAt?: Date | null;
+  firstActivatedAt?: Date | null;
   isTrial?: boolean;
   locked?: boolean;
+  lockedReason?: string | null;
+  lockedAt?: Date | null;
   currentPlanId?: string | null;
   maxDevices?: number;
   lastLoginAt?: Date | null;
@@ -131,6 +139,57 @@ export async function createOrder(
       status,
       createdById,
       creditedToId,
+    },
+  });
+}
+
+export interface CreateDeviceInput {
+  customerId: string;
+  /** null = máy đang dùng (mặc định). */
+  revokedAt?: Date | null;
+}
+
+/** Tạo `Device` của khách, fingerprint hex 64 ký tự khác nhau mỗi lần (unique theo khách). */
+export async function createDevice(
+  prisma: PrismaService,
+  { customerId, revokedAt = null }: CreateDeviceInput,
+): Promise<Device> {
+  const n = next();
+  return prisma.device.create({
+    data: {
+      customerId,
+      fingerprintHash: n.toString(16).padStart(64, '0'),
+      name: `Máy ${n}`,
+      revokedAt,
+    },
+  });
+}
+
+export interface CreateClientSessionInput {
+  customerId: string;
+  deviceId: string;
+  /** null = phiên đang mở (mặc định). */
+  endedAt?: Date | null;
+  endReason?: SessionEndReason | null;
+}
+
+/**
+ * Tạo `ClientSession` thẳng qua Prisma (phiên chỉ được tạo qua API từ Story 3.2). `tokenHash` là
+ * chuỗi giả 64 ký tự, duy nhất theo số thứ tự.
+ */
+export async function createClientSession(
+  prisma: PrismaService,
+  { customerId, deviceId, endedAt = null, endReason = null }: CreateClientSessionInput,
+): Promise<ClientSession> {
+  const n = next();
+  return prisma.clientSession.create({
+    data: {
+      customerId,
+      deviceId,
+      // Số đệm trái, độ dài cố định: mỗi n một chuỗi riêng (đệm phải thì n=1 và n=10 trùng nhau).
+      tokenHash: `session-${String(n).padStart(56, '0')}`,
+      endedAt,
+      endReason,
     },
   });
 }

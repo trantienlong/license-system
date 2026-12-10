@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
+  CUSTOMER_LOCK_REASON_MAX_LENGTH,
   CUSTOMER_SORTS,
   CustomerStatus,
   CustomerStatusFilter,
   PLAN_MAX_DEVICES_MESSAGE,
+  customerAuditQuerySchema,
   customerCreateSchema,
   customerListQuerySchema,
+  customerLockSchema,
   customerPasswordSchema,
+  customerUpdateSchema,
   customerUsernameSchema,
 } from '../index';
 
@@ -233,5 +237,119 @@ describe('customerListQuerySchema', () => {
     expect(fields(customerListQuerySchema.safeParse({ pageSize: '101' }))).toEqual(['pageSize']);
     expect(customerListQuerySchema.safeParse({ q: 'a'.repeat(100) }).success).toBe(true);
     expect(fields(customerListQuerySchema.safeParse({ q: 'a'.repeat(101) }))).toEqual(['q']);
+  });
+});
+
+describe('customerUpdateSchema', () => {
+  it('accepts an empty body (nothing to change)', () => {
+    expect(customerUpdateSchema.parse({})).toEqual({});
+  });
+
+  it('trims, lowercases the username and turns empty optional text into null', () => {
+    expect(
+      customerUpdateSchema.parse({
+        fullName: '  Tên mới ',
+        username: ' Khach.Moi ',
+        phone: ' 0909 000 111 ',
+        email: '',
+        note: ' Ghi chú mới ',
+        maxDevices: 3,
+      }),
+    ).toEqual({
+      fullName: 'Tên mới',
+      username: 'khach.moi',
+      phone: '0909 000 111',
+      email: null,
+      note: 'Ghi chú mới',
+      maxDevices: 3,
+    });
+    expect(customerUpdateSchema.parse({ phone: null, note: '' })).toEqual({
+      phone: null,
+      note: null,
+    });
+  });
+
+  it('rejects unknown and forbidden keys instead of dropping them', () => {
+    for (const extra of [
+      { code: 'KH000009' },
+      { createdById: UUID },
+      { ownerId: UUID },
+      { expiresAt: '2027-01-01T00:00:00Z' },
+      { password: 'Mat-khau-1' },
+      { fullName: 'X', ownerId: UUID },
+      { locked: true },
+    ]) {
+      const result = customerUpdateSchema.safeParse(extra);
+      expect({ extra, success: result.success }).toEqual({ extra, success: false });
+      expect(result.error?.issues.some((issue) => issue.code === 'unrecognized_keys')).toBe(true);
+    }
+  });
+
+  it('asks for the full name and the username when sent blank', () => {
+    let result = customerUpdateSchema.safeParse({ fullName: '   ' });
+    expect(fields(result)).toEqual(['fullName']);
+    expect(messages(result)).toEqual(['Nhập họ tên.']);
+    result = customerUpdateSchema.safeParse({ username: '' });
+    expect(fields(result)).toEqual(['username']);
+    expect(messages(result)).toEqual(['Nhập tên đăng nhập.']);
+    result = customerUpdateSchema.safeParse({ username: 'khách' });
+    expect(fields(result)).toEqual(['username']);
+  });
+
+  it('rejects null, 0 and out-of-range device counts with one message', () => {
+    for (const maxDevices of [null, 0, 101, 1.5, '2']) {
+      const result = customerUpdateSchema.safeParse({ maxDevices });
+      expect(fields(result)).toEqual(['maxDevices']);
+      expect(messages(result)).toEqual([PLAN_MAX_DEVICES_MESSAGE]);
+    }
+    expect(customerUpdateSchema.parse({ maxDevices: 1 })).toEqual({ maxDevices: 1 });
+    expect(customerUpdateSchema.parse({ maxDevices: 100 })).toEqual({ maxDevices: 100 });
+  });
+
+  it('checks the email, the phone and the lengths like the create schema', () => {
+    expect(fields(customerUpdateSchema.safeParse({ email: 'abc' }))).toEqual(['email']);
+    expect(fields(customerUpdateSchema.safeParse({ phone: '09x' }))).toEqual(['phone']);
+    expect(fields(customerUpdateSchema.safeParse({ note: 'n'.repeat(1001) }))).toEqual(['note']);
+    expect(fields(customerUpdateSchema.safeParse({ fullName: 'a'.repeat(101) }))).toEqual([
+      'fullName',
+    ]);
+  });
+});
+
+describe('customerLockSchema', () => {
+  it('trims the reason', () => {
+    expect(customerLockSchema.parse({ reason: '  Nợ phí  ' })).toEqual({ reason: 'Nợ phí' });
+  });
+
+  it('asks for a reason when missing, empty or only spaces', () => {
+    for (const input of [{}, { reason: '' }, { reason: '   ' }, { reason: null }]) {
+      const result = customerLockSchema.safeParse(input);
+      expect(fields(result)).toEqual(['reason']);
+      expect(messages(result)).toEqual(['Nhập lý do khóa.']);
+    }
+  });
+
+  it('accepts 500 characters and rejects one more', () => {
+    expect(CUSTOMER_LOCK_REASON_MAX_LENGTH).toBe(500);
+    expect(customerLockSchema.safeParse({ reason: 'a'.repeat(500) }).success).toBe(true);
+    const result = customerLockSchema.safeParse({ reason: 'a'.repeat(501) });
+    expect(fields(result)).toEqual(['reason']);
+    expect(messages(result)).toEqual(['Lý do tối đa 500 ký tự.']);
+  });
+});
+
+describe('customerAuditQuerySchema', () => {
+  it('fills defaults and coerces paging from the query string', () => {
+    expect(customerAuditQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
+    expect(customerAuditQuerySchema.parse({ page: '2', pageSize: '5' })).toEqual({
+      page: 2,
+      pageSize: 5,
+    });
+  });
+
+  it('caps pageSize at 100 and rejects page 0', () => {
+    expect(customerAuditQuerySchema.safeParse({ pageSize: '100' }).success).toBe(true);
+    expect(fields(customerAuditQuerySchema.safeParse({ pageSize: '101' }))).toEqual(['pageSize']);
+    expect(fields(customerAuditQuerySchema.safeParse({ page: '0' }))).toEqual(['page']);
   });
 });

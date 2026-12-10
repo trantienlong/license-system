@@ -43,6 +43,10 @@ interface Fixtures {
   customerA: string;
   /** Khách của nhân viên B. */
   customerB: string;
+  /** Khách của nhân viên A, đích của DELETE bởi A. */
+  customerToDeleteByA: string;
+  /** Khách của nhân viên B, đích của DELETE bởi admin. */
+  customerToDeleteByAdmin: string;
   /** Gói đích của PATCH. */
   plan: string;
   /** Gói đích của DELETE. */
@@ -133,6 +137,51 @@ const ROWS: ScopeRow[] = [
       password: 'Mat-khau-khach-1',
     },
   })),
+
+  // Chi tiết khách và thao tác trên một khách (Story 2.5): STAFF ngoài phạm vi nhận 404. Các route
+  // ghi lặp lại được trên cùng khách của A (sửa, khóa, mở khóa, reset mật khẩu).
+  ...rows('GET', '/api/admin/customers/:customerA', { staffA: 200, staffB: 404, admin: 200 }),
+  ...rows(
+    'PATCH',
+    '/api/admin/customers/:customerA',
+    { staffA: 200, staffB: 404, admin: 200 },
+    { fullName: 'Khách đã sửa' },
+  ),
+  ...rows(
+    'POST',
+    '/api/admin/customers/:customerA/lock',
+    { staffA: 200, staffB: 404, admin: 200 },
+    { reason: 'Kiểm tra phạm vi' },
+  ),
+  ...rows('POST', '/api/admin/customers/:customerA/unlock', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('POST', '/api/admin/customers/:customerA/reset-password', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/audit', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  // Xóa thành công cho staffA và admin nên mỗi vai trò một dòng với khách đích riêng.
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:customerToDeleteByA',
+    role: 'staffA',
+    status: 204,
+  },
+  { method: 'DELETE', path: '/api/admin/customers/:customerA', role: 'staffB', status: 404 },
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:customerToDeleteByAdmin',
+    role: 'admin',
+    status: 204,
+  },
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -159,9 +208,20 @@ describe('Scope matrix (e2e)', () => {
     app = await createTestApp();
     const prisma = app.get(PrismaService);
     actors = await createScopeActors(app);
-    const [staff, staffToDelete, customerA, customerB, plan, planToDelete] = await Promise.all([
+    const [
+      staff,
+      staffToDelete,
+      customerA,
+      customerB,
+      customerToDeleteByA,
+      customerToDeleteByAdmin,
+      plan,
+      planToDelete,
+    ] = await Promise.all([
       createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
       createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
+      createCustomer(prisma, { ownerId: actors.staffA.id }),
+      createCustomer(prisma, { ownerId: actors.staffB.id }),
       createCustomer(prisma, { ownerId: actors.staffA.id }),
       createCustomer(prisma, { ownerId: actors.staffB.id }),
       createPlan(prisma, { name: 'Gói đích', sortOrder: 0 }),
@@ -172,6 +232,8 @@ describe('Scope matrix (e2e)', () => {
       staffToDelete: staffToDelete.id,
       customerA: customerA.id,
       customerB: customerB.id,
+      customerToDeleteByA: customerToDeleteByA.id,
+      customerToDeleteByAdmin: customerToDeleteByAdmin.id,
       plan: plan.id,
       planToDelete: planToDelete.id,
     };

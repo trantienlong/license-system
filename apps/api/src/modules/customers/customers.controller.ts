@@ -1,14 +1,41 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
-import { type AdminMe, type CustomerList, type CustomerListItem } from '@license-system/shared';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  type AdminMe,
+  type AuditLogItem,
+  type CustomerDetail,
+  type CustomerList,
+  type CustomerListItem,
+  type CustomerTempPassword,
+  type Paginated,
+} from '@license-system/shared';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
-import { CustomerCreateDto, CustomerListQueryDto } from './dto/customer.dto';
+import {
+  CustomerAuditQueryDto,
+  CustomerCreateDto,
+  CustomerListQueryDto,
+  CustomerLockDto,
+  CustomerUpdateDto,
+} from './dto/customer.dto';
 import { CustomersService } from './customers.service';
 
 /**
  * Khách hàng (`/api/admin/customers`, architecture 7.1): ADMIN và STAFF, dữ liệu theo phạm vi
- * (`CustomerScopeService`). Không có `@Roles`: mọi người đã đăng nhập đều gọi được.
+ * (`CustomerScopeService`). Không có `@Roles`: mọi người đã đăng nhập đều gọi được. Khách ngoài
+ * phạm vi, đã xóa, không tồn tại hoặc id sai dạng: 404 `NOT_FOUND`.
  */
 @Controller('admin/customers')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -24,5 +51,62 @@ export class CustomersController {
   @Post()
   create(@Body() body: CustomerCreateDto, @CurrentUser() me: AdminMe): Promise<CustomerListItem> {
     return this.customers.create(body, me);
+  }
+
+  @Get(':id')
+  get(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<CustomerDetail> {
+    return this.customers.get(id, me);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() body: CustomerUpdateDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CustomerDetail> {
+    return this.customers.update(id, body, me);
+  }
+
+  /** Xóa mềm. */
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<void> {
+    return this.customers.remove(id, me);
+  }
+
+  @Post(':id/lock')
+  @HttpCode(HttpStatus.OK)
+  lock(
+    @Param('id') id: string,
+    @Body() body: CustomerLockDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CustomerDetail> {
+    return this.customers.lock(id, body, me);
+  }
+
+  @Post(':id/unlock')
+  @HttpCode(HttpStatus.OK)
+  unlock(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<CustomerDetail> {
+    return this.customers.unlock(id, me);
+  }
+
+  /** Trả mật khẩu tạm đúng một lần; khách phải đổi mật khẩu khi đăng nhập phần mềm. */
+  @Post(':id/reset-password')
+  @HttpCode(HttpStatus.OK)
+  resetPassword(
+    @Param('id') id: string,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CustomerTempPassword> {
+    return this.customers.resetPassword(id, me);
+  }
+
+  /** Nhật ký của khách (dòng có `customerId` của khách), mới nhất trước. */
+  @Get(':id/audit')
+  audit(
+    @Param('id') id: string,
+    @Query() query: CustomerAuditQueryDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<Paginated<AuditLogItem>> {
+    return this.customers.auditLog(id, query, me);
   }
 }

@@ -21,10 +21,10 @@ import {
   useUpdateStaff,
 } from '../../api/staff';
 import { Money } from '../../components/money';
+import { TempPasswordModal } from '../../components/temp-password-modal';
 import { apiErrorCode, apiErrorDetails, apiErrorMessage } from '../../utils/api-error';
 import { formatPercent } from './format-percent';
 import { CREATE_TITLE, StaffFormDrawer } from './staff-form-drawer';
-import { TempPasswordModal } from './temp-password-modal';
 
 const { Title } = Typography;
 
@@ -32,6 +32,7 @@ const EMPTY = '—';
 const EMPTY_TEXT = 'Chưa có nhân viên nào. Tạo nhân viên đầu tiên';
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const DELETED_MESSAGE = 'Đã xóa nhân viên.';
+const ONE_TIME_NOTE = 'Mật khẩu chỉ hiện một lần. Nhân viên phải đổi mật khẩu khi đăng nhập.';
 
 /** Thông điệp khi xóa nhân viên còn khách: có số khách thì nói rõ số khách. */
 function deleteErrorMessage(err: unknown): string {
@@ -223,6 +224,7 @@ export function StaffPage() {
         <TempPasswordModal
           fullName={temp.fullName}
           tempPassword={temp.tempPassword}
+          note={ONE_TIME_NOTE}
           onClose={closeTemp}
         />
       )}

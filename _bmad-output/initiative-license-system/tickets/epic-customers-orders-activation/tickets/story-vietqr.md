@@ -77,3 +77,4 @@ Mỗi đơn chờ của Story 2.7 có ảnh VietQR đúng chuẩn NAPAS (ngườ
 - Thư viện: `qrcode` có trong architecture mục 3 (`qrcode.toBuffer(payload, { width: 560, margin: 2 })`). Giải mã PNG trong test (ví dụ `jsqr` + `pngjs`, devDependency) nằm ngoài danh sách: ghi lý do vào Dev Notes và dòng bảng phiên bản.
 - `VietQrService` đặt ở `apps/api/src/modules/vietqr/` cạnh `banks.json`, `banks.ts` (Story 1.9; tên ngân hàng đã chuẩn hóa NFC). Khối xem trước đang ẩn ở `apps/admin/src/pages/settings/bank-card.tsx`.
 - Kiểm tra thêm (risk high): kiểm thử đột biến: đổi thứ tự trường, đổi init CRC hoặc bỏ `6304` khỏi phần tính CRC thì test TCCN 1, 2 đỏ.
+- Từ Story 2.5: Drawer Tạo khách chuyển về trang chi tiết sau khi tạo (apps/admin/src/pages/customers/customer-create-drawer.tsx, onSuccess của create.mutate); khi có Modal QR, đổi riêng trường hợp "Chờ thanh toán" sang mở Modal QR của đơn (UX 3.4 bước 3).

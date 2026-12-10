@@ -3,6 +3,7 @@ import {
   ERROR_MESSAGES,
   ErrorCode,
   type CustomerCounts,
+  type CustomerDetail,
   type CustomerListItem,
   type PlanItem,
   type StaffItem,
@@ -103,6 +104,13 @@ const BA: CustomerListItem = {
   maxDevices: 1,
   lastLoginAt: null,
 };
+
+const LOCKED_HAI: CustomerListItem = { ...HAI, status: 'LOCKED', isTrial: false };
+
+/** Chi tiết của một dòng danh sách (`GET /customers/:id`). */
+function detailOf(item: CustomerListItem): CustomerDetail {
+  return { ...item, note: null, firstActivatedAt: null, lockedReason: null, lockedAt: null };
+}
 
 /** Dòng như STAFF nhận: không có khóa người tạo, người phụ trách. */
 function asStaffRow(item: CustomerListItem): CustomerListItem {
@@ -219,6 +227,31 @@ async function openDrawer() {
 
 function submitDrawer() {
   fireEvent.click(within(drawer()).getByRole('button', { name: 'Tạo khách' }));
+}
+
+/** Mở menu ⋯ của một dòng, trả các mục của menu vừa mở. */
+async function openRowMenu(row: HTMLElement): Promise<HTMLElement[]> {
+  fireEvent.click(within(row).getByRole('button', { name: 'Thao tác khác' }));
+  return waitFor(() => {
+    const menus = document.querySelectorAll<HTMLElement>(
+      '.ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu',
+    );
+    const menu = menus[menus.length - 1];
+    if (!menu) {
+      throw new Error('Không thấy menu ⋯');
+    }
+    return within(menu).getAllByRole('menuitem');
+  });
+}
+
+/** Modal (kể cả hộp xác nhận) có tiêu đề `title`. */
+async function dialog(title: string): Promise<HTMLElement> {
+  const [first] = await screen.findAllByText(title);
+  const found = first?.closest<HTMLElement>('.ant-modal');
+  if (!found) {
+    throw new Error(`Không thấy hộp thoại ${title}`);
+  }
+  return found;
 }
 
 describe('CustomersPage', () => {
@@ -380,9 +413,13 @@ describe('CustomersPage', () => {
     expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
   });
 
-  it('creates a customer from a 560px drawer, closes it and reloads the list', async () => {
-    const api = await renderLoaded();
-    const listCalls = callsOf(api, 'get', '/customers').length;
+  it('creates a customer from a 560px drawer, then opens its detail page', async () => {
+    const created = { ...BA, fullName: 'Phạm Văn Bốn', username: 'khach.bon' };
+    const api = await renderLoaded(
+      customersApi({
+        [`get /customers/${BA.id}`]: () => ({ status: 200, data: detailOf(created) }),
+      }),
+    );
 
     await openDrawer();
     expect(document.querySelector('.ant-drawer-content-wrapper')).toHaveStyle({ width: '560px' });
@@ -408,10 +445,11 @@ describe('CustomersPage', () => {
     });
     expect(sent).not.toHaveProperty('activation');
     expect(await screen.findByText('Đã tạo khách.')).toBeInTheDocument();
+    // Về trang chi tiết của khách mới (UX 3.4 bước 3).
+    expect(await screen.findByRole('heading', { name: 'Phạm Văn Bốn' })).toBeInTheDocument();
+    expect(callsOf(api, 'get', `/customers/${BA.id}`)).toHaveLength(1);
+    expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
     await waitFor(() => expect(drawerOpen()).toBe(false));
-    await waitFor(() =>
-      expect(callsOf(api, 'get', '/customers').length).toBeGreaterThan(listCalls),
-    );
   });
 
   it('puts USERNAME_TAKEN under the username field and keeps the drawer open', async () => {
@@ -461,5 +499,61 @@ describe('CustomersPage', () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(password.value));
     expect(await screen.findByText('Đã sao chép mật khẩu.')).toBeInTheDocument();
+  });
+
+  it('offers Khóa, Reset mật khẩu, Xóa in the ⋯ menu of a row, and Mở khóa for a locked customer', async () => {
+    await renderLoaded(customersApi({ 'get /customers': listReply([MOT, LOCKED_HAI], 2) }));
+
+    const motItems = await openRowMenu(rowOf(MOT.fullName));
+    expect(motItems.map((item) => item.textContent)).toEqual(['Khóa', 'Reset mật khẩu', 'Xóa']);
+
+    const haiItems = await openRowMenu(rowOf(LOCKED_HAI.fullName));
+    expect(haiItems.map((item) => item.textContent)).toEqual(['Mở khóa', 'Reset mật khẩu', 'Xóa']);
+  });
+
+  it('locks a customer from its row with a reason', async () => {
+    const api = await renderLoaded(
+      customersApi({
+        [`post /customers/${MOT.id}/lock`]: (config) => ({
+          status: 200,
+          data: { ...detailOf(MOT), status: 'LOCKED', lockedReason: body(config).reason },
+        }),
+      }),
+    );
+    const listCalls = callsOf(api, 'get', '/customers').length;
+
+    const items = await openRowMenu(rowOf(MOT.fullName));
+    fireEvent.click(items.find((item) => item.textContent === 'Khóa')!);
+    const modal = await dialog(`Khóa khách ${MOT.fullName}`);
+    fireEvent.change(within(modal).getByLabelText('Lý do'), { target: { value: 'Nợ phí' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Khóa' }));
+
+    await waitFor(() => expect(callsOf(api, 'post', `/customers/${MOT.id}/lock`)).toHaveLength(1));
+    expect(body(callsOf(api, 'post', `/customers/${MOT.id}/lock`)[0]!)).toEqual({
+      reason: 'Nợ phí',
+    });
+    expect(await screen.findByText('Đã khóa khách.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(callsOf(api, 'get', '/customers').length).toBeGreaterThan(listCalls),
+    );
+  });
+
+  it('deletes a customer from its row, stays on the list and reloads it', async () => {
+    const api = await renderLoaded(
+      customersApi({ [`delete /customers/${HAI.id}`]: () => ({ status: 204 }) }),
+    );
+    const listCalls = callsOf(api, 'get', '/customers').length;
+
+    const items = await openRowMenu(rowOf(HAI.fullName));
+    fireEvent.click(items.find((item) => item.textContent === 'Xóa')!);
+    const confirm = await dialog(`Xóa khách ${HAI.fullName}?`);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Xóa' }));
+
+    await waitFor(() => expect(callsOf(api, 'delete', `/customers/${HAI.id}`)).toHaveLength(1));
+    expect(await screen.findByText('Đã xóa khách.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(callsOf(api, 'get', '/customers').length).toBeGreaterThan(listCalls),
+    );
+    expect(screen.getByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
   });
 });

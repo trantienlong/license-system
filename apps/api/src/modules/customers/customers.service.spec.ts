@@ -10,9 +10,11 @@ import {
   customerListQuerySchema,
 } from '@license-system/shared';
 import type { AuditService } from '../../common/audit/audit.service';
+import { TEMP_PASSWORD_ALPHABET, verifyPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
+import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { SETTING_DEFAULTS } from '../settings/defaults';
 import type { SettingsService } from '../settings/settings.service';
 import { customerStatusWhere } from './customer-status';
@@ -77,9 +79,34 @@ const PEOPLE = {
   createdBy: { id: ADMIN.id, fullName: ADMIN.fullName },
   owner: { id: STAFF_A.id, fullName: STAFF_A.fullName },
 };
+const PEOPLE_SELECT = { select: { id: true, fullName: true } };
 
 interface CreateArgs {
   data: Record<string, unknown>;
+  select: Record<string, unknown>;
+}
+
+/** Một dòng như Prisma trả với select của chi tiết (thêm ghi chú, khóa, buộc đổi mật khẩu). */
+function detailRow(overrides: Record<string, unknown> = {}) {
+  return {
+    ...customerRow(),
+    note: 'Khách quen',
+    firstActivatedAt: new Date('2026-12-02T03:00:00.000Z'),
+    lockedReason: null,
+    lockedAt: null,
+    mustChangePassword: false,
+    ...overrides,
+  };
+}
+
+interface UpdateArgs {
+  where: { id: string };
+  data: Record<string, unknown>;
+  select: Record<string, unknown>;
+}
+
+interface FindFirstArgs {
+  where: Record<string, unknown>;
   select: Record<string, unknown>;
 }
 
@@ -88,10 +115,34 @@ function setup({
   rows = [] as unknown[],
   nextval = 1n,
   createError = null as unknown,
+  current = detailRow() as Record<string, unknown> | null,
+  taken = null as unknown,
+  updateError = null as unknown,
+  endedSessions = 2,
 } = {}) {
   const tx = {
     $queryRaw: jest.fn(() => Promise.resolve([{ n: nextval }])),
+    clientSession: {
+      updateMany: jest.fn(() => Promise.resolve({ count: endedSessions })),
+    },
     customer: {
+      // Lần đọc trong phạm vi (sau khi khóa dòng) trả `current`; lần kiểm tra username trả `taken`.
+      findFirst: jest.fn((args: FindFirstArgs) => {
+        if ('username' in args.where) {
+          return Promise.resolve(taken);
+        }
+        if (!current) {
+          return Promise.resolve(null);
+        }
+        return Promise.resolve({ ...current, ...('createdBy' in args.select ? PEOPLE : {}) });
+      }),
+      update: jest.fn((args: UpdateArgs) => {
+        if (updateError) {
+          return Promise.reject(updateError);
+        }
+        const people = 'createdBy' in args.select ? PEOPLE : {};
+        return Promise.resolve({ ...current, ...args.data, ...people });
+      }),
       create: jest.fn((args: CreateArgs) => {
         if (createError) {
           return Promise.reject(createError);
@@ -140,15 +191,18 @@ function setup({
       }),
     ),
   };
+  const auditPage = { items: [], total: 0, page: 1, pageSize: 20 };
+  const auditLogs = { list: jest.fn(() => Promise.resolve(auditPage)) };
   const scope = new CustomerScopeService(prisma as unknown as PrismaService);
   const service = new CustomersService(
     prisma as unknown as PrismaService,
     scope,
     audit as unknown as AuditService,
     settings as unknown as SettingsService,
+    auditLogs as unknown as AuditLogsService,
     { now: () => NOW },
   );
-  return { service, prisma, tx, audit, settings, scope };
+  return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage };
 }
 
 function query(input: Record<string, unknown> = {}): CustomerListQuery {
@@ -475,5 +529,377 @@ describe('CustomersService.create', () => {
     const json = JSON.stringify(entry);
     expect(json).not.toContain(CREATE.password);
     expect(json).not.toContain('$argon2');
+  });
+});
+
+type AuditEntryArg = Record<string, unknown> & { before?: unknown; after?: unknown };
+
+function auditEntries(audit: ReturnType<typeof setup>['audit']): [AuditEntryArg, unknown][] {
+  return audit.log.mock.calls as unknown as [AuditEntryArg, unknown][];
+}
+
+function updateCalls(tx: ReturnType<typeof setup>['tx']): UpdateArgs[] {
+  return (tx.customer.update.mock.calls as unknown as [UpdateArgs][]).map(([args]) => args);
+}
+
+describe('CustomersService write operations', () => {
+  const ops: [string, (service: CustomersService, id: string) => Promise<unknown>][] = [
+    ['get', (service, id) => service.get(id, STAFF_A)],
+    ['update', (service, id) => service.update(id, { fullName: 'X' }, STAFF_A)],
+    ['lock', (service, id) => service.lock(id, { reason: 'Nợ phí' }, STAFF_A)],
+    ['unlock', (service, id) => service.unlock(id, STAFF_A)],
+    ['resetPassword', (service, id) => service.resetPassword(id, STAFF_A)],
+    ['remove', (service, id) => service.remove(id, STAFF_A)],
+    ['auditLog', (service, id) => service.auditLog(id, { page: 1, pageSize: 20 }, STAFF_A)],
+  ];
+
+  it.each(ops)('%s answers 404 for a malformed id before touching the DB', async (_name, op) => {
+    const { service, prisma, tx, audit, auditLogs } = setup();
+    for (const id of ['abc', '', `${CUSTOMER_ID}x`]) {
+      const err = await errorOf(op(service, id));
+      expect(err.getStatus()).toBe(404);
+      expect(err.code).toBe(ErrorCode.NOT_FOUND);
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.customer.findFirst).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+    expect(auditLogs.list).not.toHaveBeenCalled();
+  });
+
+  it.each(ops.filter(([name]) => !['get', 'auditLog'].includes(name)))(
+    '%s locks the row, reads it back in scope and answers 404 without writing when out of scope',
+    async (_name, op) => {
+      const { service, tx, audit, scope } = setup({ current: null });
+      const err = await errorOf(op(service, CUSTOMER_ID.toUpperCase()));
+      expect(err.code).toBe(ErrorCode.NOT_FOUND);
+
+      const [strings, id] = tx.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, string];
+      expect(strings.join('?')).toBe('SELECT "id" FROM "Customer" WHERE "id" = ?::uuid FOR UPDATE');
+      expect(id).toBe(CUSTOMER_ID);
+      const [args] = tx.customer.findFirst.mock.calls[0] as unknown as [FindFirstArgs];
+      expect(args.where).toEqual(scope.customerWhere(STAFF_A, { id: CUSTOMER_ID }));
+      expect(tx.customer.update).not.toHaveBeenCalled();
+      expect(tx.clientSession.updateMany).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    },
+  );
+
+  describe('get', () => {
+    it('reads in scope and gives STAFF the detail without createdBy and owner', async () => {
+      const { service, prisma, scope } = setup();
+      prisma.customer.findFirst.mockResolvedValue(detailRow() as never);
+      const detail = await service.get(CUSTOMER_ID, STAFF_A);
+
+      const [args] = prisma.customer.findFirst.mock.calls[0] as unknown as [FindFirstArgs];
+      expect(args.where).toEqual(scope.customerWhere(STAFF_A, { id: CUSTOMER_ID }));
+      expect(args.select).not.toHaveProperty('createdBy');
+      expect(args.select).not.toHaveProperty('owner');
+      expect(detail).toStrictEqual({
+        id: CUSTOMER_ID,
+        code: 'KH000001',
+        username: 'khach.mot',
+        fullName: 'Nguyễn Văn Khách',
+        phone: '0901 234 567',
+        email: 'khach@example.com',
+        plan: { id: PLAN_ID, name: 'Gói 1 tháng' },
+        expiresAt: '2026-12-20T16:59:59.000Z',
+        daysLeft: 5,
+        status: CustomerStatus.ACTIVE,
+        isTrial: false,
+        maxDevices: 2,
+        activeDevices: 1,
+        lastLoginAt: '2026-12-14T03:00:00.000Z',
+        createdAt: '2026-12-01T03:00:00.000Z',
+        note: 'Khách quen',
+        firstActivatedAt: '2026-12-02T03:00:00.000Z',
+        lockedReason: null,
+        lockedAt: null,
+      });
+    });
+
+    it('gives ADMIN the creator and owner, and a locked customer its reason', async () => {
+      const { service, prisma } = setup();
+      const lockedAt = new Date('2026-12-14T03:00:00.000Z');
+      prisma.customer.findFirst.mockResolvedValue(
+        detailRow({ ...PEOPLE, locked: true, lockedReason: 'Nợ phí', lockedAt }) as never,
+      );
+      const detail = await service.get(CUSTOMER_ID, ADMIN);
+
+      const [args] = prisma.customer.findFirst.mock.calls[0] as unknown as [FindFirstArgs];
+      expect(args.select).toMatchObject({ createdBy: PEOPLE_SELECT, owner: PEOPLE_SELECT });
+      expect(detail).toMatchObject({
+        status: CustomerStatus.LOCKED,
+        lockedReason: 'Nợ phí',
+        lockedAt: lockedAt.toISOString(),
+        createdBy: PEOPLE.createdBy,
+        owner: PEOPLE.owner,
+      });
+      expect(detail).not.toHaveProperty('mustChangePassword');
+    });
+
+    it('answers 404 when the customer is not in scope', async () => {
+      const { service } = setup();
+      const err = await errorOf(service.get(CUSTOMER_ID, STAFF_A));
+      expect(err.code).toBe(ErrorCode.NOT_FOUND);
+    });
+  });
+
+  describe('update', () => {
+    it('writes nothing and audits nothing when no field changes', async () => {
+      const { service, tx, audit } = setup();
+      for (const input of [
+        {},
+        {
+          fullName: 'Nguyễn Văn Khách',
+          username: 'khach.mot',
+          phone: '0901 234 567',
+          email: 'khach@example.com',
+          note: 'Khách quen',
+          maxDevices: 2,
+        },
+      ]) {
+        const detail = await service.update(CUSTOMER_ID, input, STAFF_A);
+        expect(detail).toMatchObject({ fullName: 'Nguyễn Văn Khách', maxDevices: 2 });
+      }
+      expect(tx.customer.update).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+
+    it('saves the changed fields and audits only them, in the transaction', async () => {
+      const { service, tx, audit } = setup();
+      const detail = await service.update(
+        CUSTOMER_ID,
+        { fullName: 'Tên mới', phone: '0901 234 567', email: null, maxDevices: 3 },
+        STAFF_A,
+      );
+
+      expect(updateCalls(tx)).toEqual([
+        {
+          where: { id: CUSTOMER_ID },
+          data: { fullName: 'Tên mới', email: null, maxDevices: 3 },
+          select: expect.not.objectContaining({ createdBy: expect.anything() }) as object,
+        },
+      ]);
+      expect(detail).toMatchObject({ fullName: 'Tên mới', email: null, maxDevices: 3 });
+      expect(detail).not.toHaveProperty('createdBy');
+      const [[entry, db]] = auditEntries(audit);
+      expect(db).toBe(tx);
+      expect(entry).toEqual({
+        action: AuditAction.CUSTOMER_UPDATE,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,
+        before: { fullName: 'Nguyễn Văn Khách', email: 'khach@example.com', maxDevices: 2 },
+        after: { fullName: 'Tên mới', email: null, maxDevices: 3 },
+      });
+    });
+
+    it('checks a new username against the other live customers only', async () => {
+      const { service, tx } = setup();
+      await service.update(CUSTOMER_ID, { username: 'khach.moi' }, STAFF_A);
+
+      const [, check] = tx.customer.findFirst.mock.calls as unknown as [
+        [FindFirstArgs],
+        [FindFirstArgs],
+      ];
+      expect(check[0]).toEqual({
+        where: { username: 'khach.moi', deletedAt: null, id: { not: CUSTOMER_ID } },
+        select: { id: true },
+      });
+      expect(updateCalls(tx)[0]!.data).toEqual({ username: 'khach.moi' });
+    });
+
+    it('answers USERNAME_TAKEN without writing when another live customer has the username', async () => {
+      const { service, tx, audit } = setup({ taken: { id: 'other' } });
+      const err = await errorOf(service.update(CUSTOMER_ID, { username: 'khach.hai' }, STAFF_A));
+
+      expect(err.getStatus()).toBe(409);
+      expect(err.code).toBe(ErrorCode.USERNAME_TAKEN);
+      expect(tx.customer.update).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+
+    it('maps a concurrent unique violation (P2002) to USERNAME_TAKEN and rethrows the rest', async () => {
+      let { service } = setup({ updateError: { code: 'P2002' } });
+      const err = await errorOf(service.update(CUSTOMER_ID, { username: 'khach.hai' }, STAFF_A));
+      expect(err.code).toBe(ErrorCode.USERNAME_TAKEN);
+
+      const boom = new Error('boom');
+      ({ service } = setup({ updateError: boom }));
+      await expect(service.update(CUSTOMER_ID, { fullName: 'X' }, STAFF_A)).rejects.toBe(boom);
+    });
+  });
+
+  describe('lock and unlock', () => {
+    it('locks with the reason and clock.now(), auditing the lock fields before and after', async () => {
+      const { service, tx, audit } = setup();
+      const detail = await service.lock(CUSTOMER_ID, { reason: 'Nợ phí' }, ADMIN);
+
+      const next = { locked: true, lockedReason: 'Nợ phí', lockedAt: NOW };
+      expect(updateCalls(tx)[0]).toMatchObject({ where: { id: CUSTOMER_ID }, data: next });
+      expect(detail).toMatchObject({
+        status: CustomerStatus.LOCKED,
+        lockedReason: 'Nợ phí',
+        lockedAt: NOW.toISOString(),
+        createdBy: PEOPLE.createdBy,
+      });
+      expect(tx.clientSession.updateMany).not.toHaveBeenCalled();
+      const [[entry, db]] = auditEntries(audit);
+      expect(db).toBe(tx);
+      expect(entry).toEqual({
+        action: AuditAction.CUSTOMER_LOCK,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,
+        before: { locked: false, lockedReason: null, lockedAt: null },
+        after: next,
+      });
+    });
+
+    it('locks again with a new reason and a new time', async () => {
+      const lockedAt = new Date('2026-12-01T00:00:00.000Z');
+      const { service, tx, audit } = setup({
+        current: detailRow({ locked: true, lockedReason: 'Cũ', lockedAt }),
+      });
+      await service.lock(CUSTOMER_ID, { reason: 'Mới' }, STAFF_A);
+
+      expect(updateCalls(tx)[0]!.data).toEqual({
+        locked: true,
+        lockedReason: 'Mới',
+        lockedAt: NOW,
+      });
+      expect(auditEntries(audit)[0]![0]).toMatchObject({
+        before: { locked: true, lockedReason: 'Cũ', lockedAt },
+        after: { locked: true, lockedReason: 'Mới', lockedAt: NOW },
+      });
+    });
+
+    it('unlocks a locked customer back to its expiry status', async () => {
+      const lockedAt = new Date('2026-12-01T00:00:00.000Z');
+      const { service, tx, audit } = setup({
+        current: detailRow({ locked: true, lockedReason: 'Nợ phí', lockedAt }),
+      });
+      const detail = await service.unlock(CUSTOMER_ID, STAFF_A);
+
+      const next = { locked: false, lockedReason: null, lockedAt: null };
+      expect(updateCalls(tx)[0]!.data).toEqual(next);
+      expect(detail).toMatchObject({ status: CustomerStatus.ACTIVE, lockedReason: null });
+      expect(auditEntries(audit)[0]![0]).toEqual({
+        action: AuditAction.CUSTOMER_UNLOCK,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,
+        before: { locked: true, lockedReason: 'Nợ phí', lockedAt },
+        after: next,
+      });
+    });
+
+    it('writes nothing when unlocking a customer that is not locked', async () => {
+      const { service, tx, audit } = setup();
+      const detail = await service.unlock(CUSTOMER_ID, STAFF_A);
+
+      expect(detail).toMatchObject({ status: CustomerStatus.ACTIVE });
+      expect(tx.customer.update).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('sets an Argon2id hash of a 12-character temporary password and forces a change', async () => {
+      const { service, tx } = setup();
+      const { tempPassword } = await service.resetPassword(CUSTOMER_ID, STAFF_A);
+
+      expect(tempPassword).toHaveLength(12);
+      for (const char of tempPassword) {
+        expect(TEMP_PASSWORD_ALPHABET).toContain(char);
+      }
+      const { data } = updateCalls(tx)[0]!;
+      expect(data).toEqual({
+        passwordHash: expect.any(String) as string,
+        mustChangePassword: true,
+      });
+      expect(await verifyPassword(data.passwordHash as string, tempPassword)).toBe(true);
+    });
+
+    it('ends every open session of the customer in scope with PASSWORD_RESET', async () => {
+      const { service, tx, scope } = setup();
+      await service.resetPassword(CUSTOMER_ID, STAFF_A);
+
+      expect(tx.clientSession.updateMany).toHaveBeenCalledWith({
+        where: { endedAt: null, customer: scope.customerWhere(STAFF_A, { id: CUSTOMER_ID }) },
+        data: { endedAt: NOW, endReason: 'PASSWORD_RESET' },
+      });
+    });
+
+    it('audits the reset with the ended session count but never the temporary password', async () => {
+      const { service, tx, audit } = setup({ endedSessions: 2 });
+      const { tempPassword } = await service.resetPassword(CUSTOMER_ID, STAFF_A);
+
+      const [[entry, db]] = auditEntries(audit);
+      expect(db).toBe(tx);
+      expect(entry).toEqual({
+        action: AuditAction.CUSTOMER_PASSWORD_RESET,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,
+        before: { mustChangePassword: false },
+        after: { mustChangePassword: true, endedSessions: 2 },
+      });
+      const json = JSON.stringify(entry);
+      expect(json).not.toContain(tempPassword);
+      expect(json).not.toContain('$argon2');
+    });
+  });
+
+  describe('remove', () => {
+    it('soft-deletes at clock.now() without touching sessions', async () => {
+      const { service, tx, audit } = setup();
+      await expect(service.remove(CUSTOMER_ID, STAFF_A)).resolves.toBeUndefined();
+
+      expect(updateCalls(tx)[0]).toMatchObject({
+        where: { id: CUSTOMER_ID },
+        data: { deletedAt: NOW },
+      });
+      expect(tx.clientSession.updateMany).not.toHaveBeenCalled();
+      expect(auditEntries(audit)[0]![0]).toEqual({
+        action: AuditAction.CUSTOMER_DELETE,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,
+        before: { deletedAt: null },
+        after: { deletedAt: NOW },
+      });
+    });
+  });
+
+  describe('auditLog', () => {
+    it('checks the scope, then lists the rows of the customer only', async () => {
+      const { service, prisma, scope, auditLogs, auditPage } = setup();
+      prisma.customer.findFirst.mockResolvedValue({ id: CUSTOMER_ID } as never);
+      const page = await service.auditLog(
+        CUSTOMER_ID.toUpperCase(),
+        { page: 2, pageSize: 5 },
+        STAFF_A,
+      );
+
+      expect(prisma.customer.findFirst).toHaveBeenCalledWith({
+        where: scope.customerWhere(STAFF_A, { id: CUSTOMER_ID }),
+        select: { id: true },
+      });
+      expect(auditLogs.list).toHaveBeenCalledWith({
+        page: 2,
+        pageSize: 5,
+        customerId: CUSTOMER_ID,
+      });
+      expect(page).toBe(auditPage);
+    });
+
+    it('answers 404 without reading the log when the customer is not in scope', async () => {
+      const { service, auditLogs } = setup();
+      const err = await errorOf(service.auditLog(CUSTOMER_ID, { page: 1, pageSize: 20 }, STAFF_A));
+      expect(err.code).toBe(ErrorCode.NOT_FOUND);
+      expect(auditLogs.list).not.toHaveBeenCalled();
+    });
   });
 });

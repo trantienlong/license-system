@@ -76,3 +76,4 @@ Người dùng xem lịch sử giao dịch của từng khách ở tab Giao dị
 - `GET /orders/:id` có trong architecture 7.1 nhưng không có trong tiêu chí của story nào: thêm ở story này nếu chưa có (cùng dữ liệu một dòng, phạm vi như trên).
 - Ảnh biên lai đọc qua `FileStorage` theo `receiptImageKey` (Story 2.9); đơn không có ảnh trả 404. Gửi kèm `Cache-Control: private, no-store` vì ảnh là dữ liệu khách.
 - Route `/orders` đang là trang giữ chỗ (`apps/admin/src/navigation.ts`, `PlaceholderPage`): thay bằng trang thật trong `apps/admin/src/pages/orders/`. Hook TanStack Query trong `apps/admin/src/api/` (ví dụ `useOrders`, `useCustomerOrders`); nút gọi lại hook và component của các story trước, không viết lại.
+- Từ Story 2.5: tab Giao dịch của trang chi tiết khách đang là khung (`Empty`, không gọi API) trong `PLACEHOLDER_TABS` của `apps/admin/src/pages/customers/customer-detail-page.tsx`; thay bằng bảng đơn.

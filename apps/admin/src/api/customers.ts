@@ -1,10 +1,20 @@
 import {
+  customerAuditQuerySchema,
   customerCreateSchema,
   customerListQuerySchema,
+  customerLockSchema,
+  customerUpdateSchema,
+  type AuditLogItem,
+  type CustomerAuditQueryInput,
   type CustomerCreateInput,
+  type CustomerDetail,
   type CustomerList,
   type CustomerListItem,
   type CustomerListQueryInput,
+  type CustomerLockInput,
+  type CustomerTempPassword,
+  type CustomerUpdateInput,
+  type Paginated,
 } from '@license-system/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http } from './http';
@@ -34,6 +44,64 @@ export async function createCustomer(input: CustomerCreateInput): Promise<Custom
   return data;
 }
 
+/** `GET /customers/:id`: chi tiết một khách trong phạm vi (ngoài phạm vi hoặc đã xóa: 404). */
+export async function fetchCustomer(id: string): Promise<CustomerDetail> {
+  const { data } = await http.get<CustomerDetail>(`/customers/${id}`);
+  return data;
+}
+
+/**
+ * `PATCH /customers/:id`: chỉ gửi các trường cần đổi. Body đi qua `customerUpdateSchema` (trim,
+ * username chữ thường, `''` thành null; khóa khác bị từ chối trước khi gửi).
+ */
+export async function updateCustomer(
+  id: string,
+  input: CustomerUpdateInput,
+): Promise<CustomerDetail> {
+  const { data } = await http.patch<CustomerDetail>(
+    `/customers/${id}`,
+    customerUpdateSchema.parse(input),
+  );
+  return data;
+}
+
+/** `POST /customers/:id/lock`: khóa với lý do (khóa lại thì đổi lý do). */
+export async function lockCustomer(id: string, input: CustomerLockInput): Promise<CustomerDetail> {
+  const { data } = await http.post<CustomerDetail>(
+    `/customers/${id}/lock`,
+    customerLockSchema.parse(input),
+  );
+  return data;
+}
+
+/** `POST /customers/:id/unlock`. */
+export async function unlockCustomer(id: string): Promise<CustomerDetail> {
+  const { data } = await http.post<CustomerDetail>(`/customers/${id}/unlock`);
+  return data;
+}
+
+/** `POST /customers/:id/reset-password`: mật khẩu tạm, chỉ trả một lần. */
+export async function resetCustomerPassword(id: string): Promise<CustomerTempPassword> {
+  const { data } = await http.post<CustomerTempPassword>(`/customers/${id}/reset-password`);
+  return data;
+}
+
+/** `DELETE /customers/:id` (xóa mềm). */
+export async function deleteCustomer(id: string): Promise<void> {
+  await http.delete(`/customers/${id}`);
+}
+
+/** `GET /customers/:id/audit`: nhật ký của một khách, mới nhất trước. */
+export async function fetchCustomerAudit(
+  id: string,
+  query: CustomerAuditQueryInput,
+): Promise<Paginated<AuditLogItem>> {
+  const { data } = await http.get<Paginated<AuditLogItem>>(`/customers/${id}/audit`, {
+    params: customerAuditQuerySchema.parse(query),
+  });
+  return data;
+}
+
 /** Một trang khách. Đổi trang hoặc bộ lọc thì bảng giữ dữ liệu cũ tới khi có dữ liệu mới. */
 export function useCustomers(query: CustomerListQueryInput) {
   return useQuery({
@@ -50,4 +118,77 @@ export function useCreateCustomer() {
     mutationFn: createCustomer,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [CUSTOMERS_KEY] }),
   });
+}
+
+/** Chi tiết một khách. */
+export function useCustomer(id: string) {
+  return useQuery({
+    queryKey: [CUSTOMERS_KEY, 'detail', id],
+    queryFn: () => fetchCustomer(id),
+  });
+}
+
+/** Một trang nhật ký của khách. Đổi trang thì bảng giữ dữ liệu cũ tới khi có dữ liệu mới. */
+export function useCustomerAudit(id: string, query: CustomerAuditQueryInput) {
+  return useQuery({
+    queryKey: [CUSTOMERS_KEY, 'audit', id, query],
+    queryFn: () => fetchCustomerAudit(id, query),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Sau mỗi thao tác ghi, tải lại mọi query khách (danh sách, số đếm, chi tiết, nhật ký). */
+function useInvalidateCustomers() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: [CUSTOMERS_KEY] });
+}
+
+export function useUpdateCustomer() {
+  const invalidate = useInvalidateCustomers();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: CustomerUpdateInput }) =>
+      updateCustomer(id, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useLockCustomer() {
+  const invalidate = useInvalidateCustomers();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: CustomerLockInput }) =>
+      lockCustomer(id, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUnlockCustomer() {
+  const invalidate = useInvalidateCustomers();
+  return useMutation({ mutationFn: unlockCustomer, onSuccess: invalidate });
+}
+
+/**
+ * Xóa khách; xong thì tải lại các query khách, trừ chi tiết và nhật ký của chính khách vừa xóa (giờ
+ * trả 404): trang chi tiết không nháy "Không tìm thấy" trước khi về danh sách.
+ */
+export function useDeleteCustomer() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deleteCustomer,
+    onSuccess: (_data, id) =>
+      queryClient.invalidateQueries({
+        queryKey: [CUSTOMERS_KEY],
+        // Khóa chi tiết `[customers, 'detail', id]`, nhật ký `[customers, 'audit', id, query]`.
+        predicate: (query) => query.queryKey[2] !== id,
+      }),
+  });
+}
+
+/**
+ * Reset mật khẩu khách. Mật khẩu tạm chỉ nằm trong kết quả của mutation (không vào cache query):
+ * nơi gọi `reset()` khi đóng modal để xóa nó.
+ */
+export function useResetCustomerPassword() {
+  const invalidate = useInvalidateCustomers();
+  // gcTime 0: sau `reset()`, mutation (giữ mật khẩu tạm) rời bộ nhớ ngay thay vì sau 5 phút.
+  return useMutation({ mutationFn: resetCustomerPassword, onSuccess: invalidate, gcTime: 0 });
 }

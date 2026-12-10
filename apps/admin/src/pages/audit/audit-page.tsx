@@ -3,7 +3,6 @@ import {
   AUDIT_ENTITY_TYPE_LABELS,
   DEFAULT_PAGE_SIZE,
   type AuditAction,
-  type AuditActor,
   type AuditEntityType,
   type AuditLogItem,
   type AuditLogQuery,
@@ -23,17 +22,17 @@ import {
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useAuditActors, useAuditLogs } from '../../api/audit-logs';
+import { AuditDiff } from '../../components/audit-diff';
 import { DateTimeText } from '../../components/date-time-text';
 import { apiErrorMessage } from '../../utils/api-error';
-import { AuditDiff } from './audit-diff';
+import { actorName, actorText } from '../../utils/audit-actor';
+import { labelOf } from '../../utils/label-of';
 
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
 
 const DATE_FORMAT = 'DD/MM/YYYY';
 const QUERY_DATE_FORMAT = 'YYYY-MM-DD';
-const SYSTEM_ACTOR = 'Hệ thống';
-const DELETED_ACTOR = 'Tài khoản đã xóa';
 const EMPTY_TEXT = 'Không có nhật ký nào khớp bộ lọc.';
 const EMPTY = '—';
 const ALL = 'Tất cả';
@@ -44,23 +43,6 @@ interface AuditFilterValues {
   action?: AuditAction;
   entityType?: AuditEntityType;
   range?: [Dayjs | null, Dayjs | null] | null;
-}
-
-function actorName(actor: AuditActor): string {
-  return `${actor.fullName} (${actor.username})`;
-}
-
-/** "Họ tên (username)"; không có người thực hiện là "Hệ thống"; user đã bị xóa hẳn thì báo đã xóa. */
-function actorText(item: AuditLogItem): string {
-  if (item.actor) {
-    return actorName(item.actor);
-  }
-  return item.actorId === null ? SYSTEM_ACTOR : DELETED_ACTOR;
-}
-
-/** Nhãn của mã có trong danh sách hằng số; mã lạ (dòng cũ) hiện nguyên mã. */
-function labelOf(labels: Readonly<Record<string, string>>, code: string): string {
-  return Object.hasOwn(labels, code) ? (labels[code] ?? code) : code;
 }
 
 const ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({

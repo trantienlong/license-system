@@ -123,3 +123,4 @@ Là Nhân viên, tôi bấm một nút sau khi thấy tiền về để khách d
 - Cột `creditedToId` và index có từ Story 1.10 (migration `20261208120000_order_credited_to`); `StaffService.stats` tính đơn `COMPLETED` theo `creditedToId` và `paidAt` trong tháng giờ VN.
 - Xác nhận một đơn chờ có sẵn (từ Modal QR, sau này từ tab Giao dịch) cũng phải hiện hạn trước → hạn sau và số tiền trước khi lưu (UX mục 1 nguyên tắc 1); hạn mới lấy từ server, không tự cộng ở web admin (Story 2.1 TCCN 3).
 - Kiểm tra thêm (risk high): kiểm thử đột biến: bỏ `FOR UPDATE` trên `Order` thì test TCCN 3 đỏ, bỏ trên `Customer` thì test TCCN 4 đỏ; chạy hai test này nhiều vòng liên tiếp. Ghi kết quả vào Dev Notes.
+- Từ Story 2.5: đầu trang chi tiết khách chưa có nút [Gia hạn]; đặt nút cạnh `<CustomerActions placement="header">` trong `apps/admin/src/pages/customers/customer-detail-page.tsx` (UX 3.5).

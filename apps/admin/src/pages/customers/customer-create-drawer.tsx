@@ -7,6 +7,7 @@ import {
 } from '@license-system/shared';
 import { App, Button, Drawer, Form, Input, InputNumber, Space } from 'antd';
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useCreateCustomer } from '../../api/customers';
 import { apiErrorCode, apiErrorMessage, apiFieldErrors } from '../../utils/api-error';
 import { generatePassword } from '../../utils/generate-password';
@@ -79,12 +80,15 @@ export interface CustomerCreateDrawerProps {
 
 /**
  * Drawer Tạo khách, phần Thông tin (UX 3.4 mục 1, 3). Kiểm tra từng ô bằng schema dùng chung với
- * API. Phần Kích hoạt do Story 2.7, 2.9, 2.10 thêm vào; tới lúc đó khách mới luôn chờ thanh toán.
+ * API. Tạo xong thì về trang chi tiết của khách mới (Story 2.8 đổi riêng trường hợp "Chờ thanh
+ * toán" sang mở Modal QR). Phần Kích hoạt do Story 2.7, 2.9, 2.10 thêm vào; tới lúc đó khách mới
+ * luôn chờ thanh toán.
  */
 export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProps) {
   const [form] = Form.useForm<CustomerFormValues>();
   const create = useCreateCustomer();
   const { message } = App.useApp();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (open) {
@@ -110,9 +114,10 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
 
   const submit = (values: CustomerFormValues) => {
     create.mutate(values, {
-      onSuccess: () => {
+      onSuccess: (created) => {
         void message.success(CREATED_MESSAGE);
         onClose();
+        navigate(`/customers/${created.id}`);
       },
       onError: showError,
     });

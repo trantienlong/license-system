@@ -17,9 +17,10 @@ import {
 import { PLAN_MAX_DEVICES_MAX, PLAN_MAX_DEVICES_MESSAGE } from './plans';
 
 /**
- * Khách hàng (Story 2.4, FR-20, FR-22, FR-23). Schema body và query của `/api/admin/customers`, dùng
- * chung cho Drawer Tạo khách và bộ lọc của trang Danh sách khách. `z.object` thường để form lấy
- * `.shape`. Khóa lạ bị bỏ. Username, họ tên, SĐT, email cùng quy tắc với nhân viên (`fields.ts`).
+ * Khách hàng (Story 2.4, 2.5, FR-20 đến FR-27). Schema body và query của `/api/admin/customers`, dùng
+ * chung cho Drawer Tạo / Sửa khách, Modal Khóa khách và bộ lọc của trang Danh sách khách. Schema là
+ * object để form lấy `.shape`. Khóa lạ bị bỏ, trừ body sửa khách (bị từ chối). Username, họ tên,
+ * SĐT, email cùng quy tắc với nhân viên (`fields.ts`).
  */
 
 export const CUSTOMER_FULL_NAME_MAX_LENGTH = 100;
@@ -47,13 +48,15 @@ export const customerPasswordSchema = z
     error: `Mật khẩu tối đa ${ADMIN_PASSWORD_MAX_LENGTH} ký tự.`,
   });
 
-/** Số máy tối đa. Ô trống (`undefined`, `null` của `InputNumber`) = theo `license.defaultMaxDevices`. */
-const maxDevices = z
+/** Số máy tối đa: số nguyên 1 đến 100. */
+const maxDevicesRequired = z
   .number({ error: PLAN_MAX_DEVICES_MESSAGE })
   .int({ error: PLAN_MAX_DEVICES_MESSAGE })
   .min(1, { error: PLAN_MAX_DEVICES_MESSAGE })
-  .max(PLAN_MAX_DEVICES_MAX, { error: PLAN_MAX_DEVICES_MESSAGE })
-  .nullish();
+  .max(PLAN_MAX_DEVICES_MAX, { error: PLAN_MAX_DEVICES_MESSAGE });
+
+/** Số máy tối đa khi tạo. Ô trống (`undefined`, `null` của `InputNumber`) = theo `license.defaultMaxDevices`. */
+const maxDevices = maxDevicesRequired.nullish();
 
 /**
  * Body của `POST /customers`: tạo khách chưa kích hoạt (chờ thanh toán, chưa có hạn). Thiếu SĐT,
@@ -72,6 +75,47 @@ export const customerCreateSchema = z.object({
 });
 export type CustomerCreateInput = z.input<typeof customerCreateSchema>;
 export type CustomerCreate = z.output<typeof customerCreateSchema>;
+
+/**
+ * Body của `PATCH /customers/:id` (Story 2.5, FR-24): chỉ các trường gửi lên mới đổi. `z.strictObject`:
+ * khóa khác (`code`, `createdById`, `ownerId`, `expiresAt`, `password`, …) bị từ chối thay vì bỏ qua,
+ * để request sửa trường không được phép nhận 400. Username đổi thì kiểm tra trùng như khi tạo. Số máy
+ * tối đa không để trống được (không có "theo cấu hình" sau khi tạo). Mật khẩu đổi bằng Reset mật khẩu.
+ */
+export const customerUpdateSchema = z.strictObject({
+  fullName: fullNameText(CUSTOMER_FULL_NAME_MAX_LENGTH).optional(),
+  username: customerUsernameSchema.optional(),
+  phone: optionalPhone(CUSTOMER_PHONE_MAX_LENGTH).optional(),
+  email: optionalEmail(CUSTOMER_EMAIL_MAX_LENGTH).optional(),
+  note: optionalText(trimmedText('Ghi chú', CUSTOMER_NOTE_MAX_LENGTH)).optional(),
+  maxDevices: maxDevicesRequired.optional(),
+});
+export type CustomerUpdateInput = z.input<typeof customerUpdateSchema>;
+export type CustomerUpdate = z.output<typeof customerUpdateSchema>;
+
+/** Độ dài tối đa của lý do khóa khách (sau khi trim). */
+export const CUSTOMER_LOCK_REASON_MAX_LENGTH = 500;
+
+/** Body của `POST /customers/:id/lock` (FR-25): lý do bắt buộc, trim, tối đa 500 ký tự. */
+export const customerLockSchema = z.object({
+  reason: z
+    .string({ error: 'Nhập lý do khóa.' })
+    .trim()
+    .min(1, { error: 'Nhập lý do khóa.' })
+    .max(CUSTOMER_LOCK_REASON_MAX_LENGTH, {
+      error: `Lý do tối đa ${CUSTOMER_LOCK_REASON_MAX_LENGTH} ký tự.`,
+    }),
+});
+export type CustomerLockInput = z.input<typeof customerLockSchema>;
+export type CustomerLock = z.output<typeof customerLockSchema>;
+
+/** Query của `GET /customers/:id/audit` (nhật ký của một khách). Số trang nhận chuỗi rồi đổi sang số. */
+export const customerAuditQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+});
+export type CustomerAuditQueryInput = z.input<typeof customerAuditQuerySchema>;
+export type CustomerAuditQuery = z.output<typeof customerAuditQuerySchema>;
 
 /**
  * Bộ lọc trạng thái của danh sách khách (thẻ lọc nhanh và ô Trạng thái), theo thứ tự hiển thị.
@@ -173,6 +217,25 @@ export interface CustomerListItem {
   createdAt: string;
   createdBy?: CustomerPerson;
   owner?: CustomerPerson;
+}
+
+/**
+ * Phản hồi của `GET /customers/:id` và các thao tác sửa, khóa, mở khóa (Story 2.5): dòng danh sách
+ * cộng ghi chú, ngày kích hoạt đầu tiên và thông tin khóa. STAFF không nhận khóa `createdBy`, `owner`.
+ */
+export interface CustomerDetail extends CustomerListItem {
+  note: string | null;
+  /** ISO 8601 (UTC); null khi chưa kích hoạt lần nào. */
+  firstActivatedAt: string | null;
+  /** Lý do khóa; null khi không bị khóa. */
+  lockedReason: string | null;
+  /** ISO 8601 (UTC); null khi không bị khóa. */
+  lockedAt: string | null;
+}
+
+/** Phản hồi của `POST /customers/:id/reset-password`: mật khẩu tạm, chỉ trả đúng một lần. */
+export interface CustomerTempPassword {
+  tempPassword: string;
 }
 
 /** Số khách trong phạm vi của từng thẻ lọc nhanh (không áp các bộ lọc khác). */

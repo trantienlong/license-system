@@ -14,11 +14,21 @@ function compareActors(a: AuditActor, b: AuditActor): number {
   );
 }
 
+/**
+ * Query của `list`: query của `GET /audit-logs` cộng `customerId` (chỉ dòng của một khách, cho
+ * `GET /customers/:id/audit`; API `/audit-logs` không nhận khóa này).
+ */
+export type AuditLogListQuery = AuditLogQuery & { customerId?: string };
+
 /** Điều kiện lọc. `from`, `to` là ngày VN, tính cả hai đầu: `[đầu ngày from, đầu ngày sau to)`. */
 export function auditLogWhere(
-  query: Pick<AuditLogQuery, 'actorId' | 'action' | 'entityType' | 'from' | 'to'>,
+  query: Pick<
+    AuditLogListQuery,
+    'actorId' | 'action' | 'entityType' | 'from' | 'to' | 'customerId'
+  >,
 ): Prisma.AuditLogWhereInput {
   const where: Prisma.AuditLogWhereInput = {};
+  if (query.customerId) where.customerId = query.customerId;
   if (query.actorId) where.actorId = query.actorId;
   if (query.action) where.action = query.action;
   if (query.entityType) where.entityType = query.entityType;
@@ -55,7 +65,7 @@ export class AuditLogsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Trang nhật ký khớp bộ lọc, mới nhất trước (`createdAt` rồi `id` giảm dần). */
-  async list(query: AuditLogQuery): Promise<Paginated<AuditLogItem>> {
+  async list(query: AuditLogListQuery): Promise<Paginated<AuditLogItem>> {
     const where = auditLogWhere(query);
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.auditLog.count({ where }),

@@ -41,6 +41,7 @@ import { useMe } from '../../hooks/use-me';
 import { useWarnDays } from '../../hooks/use-warn-days';
 import { apiErrorMessage } from '../../utils/api-error';
 import { formatVnDate } from '../../utils/vn-time';
+import { CustomerActions } from './customer-actions';
 import { CustomerCreateDrawer } from './customer-create-drawer';
 
 const { Title, Text } = Typography;
@@ -148,7 +149,8 @@ function OwnerSelect({ me, value, onChange }: OwnerSelectProps) {
 /**
  * Trang Danh sách khách (UX 3.3, FR-22, FR-23): tìm, lọc, sắp xếp và phân trang ở server; thẻ lọc
  * nhanh có số đếm do server tính theo phạm vi. ADMIN thấy thêm người tạo, người phụ trách và ô lọc
- * Người phụ trách. Drawer Tạo khách đóng tại chỗ sau khi tạo (trang chi tiết có ở Story 2.5).
+ * Người phụ trách. Cột Thao tác: [Xem] mở trang chi tiết, menu ⋯ dùng chung với trang chi tiết
+ * (`CustomerActions`). Tạo khách xong thì chuyển về trang chi tiết của khách mới.
  */
 export function CustomersPage() {
   const me = useMe();
@@ -267,7 +269,12 @@ export function CustomersPage() {
     {
       title: 'Thao tác',
       key: 'actions',
-      render: (_, item) => <Link to={`/customers/${item.id}`}>Xem</Link>,
+      render: (_, item) => (
+        <Space size={4}>
+          <Link to={`/customers/${item.id}`}>Xem</Link>
+          <CustomerActions customer={item} placement="row" />
+        </Space>
+      ),
     },
   ];
 
