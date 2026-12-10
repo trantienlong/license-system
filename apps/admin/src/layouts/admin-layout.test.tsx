@@ -109,6 +109,17 @@ describe('AdminLayout', () => {
     },
   );
 
+  it('blocks STAFF from /plans without requesting the plans', async () => {
+    const api = mockApi(() => ({ status: 200, data: [] }));
+    renderApp('/plans', { me: STAFF_ME });
+
+    expect(screen.getByText('Bạn không có quyền với dữ liệu này.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Gói & giá' })).not.toBeInTheDocument();
+    // Trang Gói & giá gọi `GET /plans` ngay khi render: chờ một nhịp để request (nếu có) tới adapter.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.callsTo('/plans')).toEqual([]);
+  });
+
   it.each([
     ['/trash', 'Thùng rác'],
     ['/stats/commission', 'Hoa hồng'],

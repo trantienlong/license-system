@@ -27,6 +27,22 @@ export const AuditAction = {
   STAFF_PASSWORD_RESET: 'STAFF_PASSWORD_RESET',
   /** Admin xóa mềm nhân viên. */
   STAFF_DELETE: 'STAFF_DELETE',
+  /**
+   * Admin tạo gói (Story 2.3). Các hành động `PLAN_*` có `entityType` `Plan`. Thao tác đặt cờ mặc
+   * định khi gia hạn cho gói P có thêm `before.defaultRenewalPlanId` (gói mặc định cũ hoặc null) và
+   * `after.defaultRenewalPlanId` (P).
+   */
+  PLAN_CREATE: 'PLAN_CREATE',
+  /** Admin sửa gói; `before` / `after` chỉ gồm các trường đổi. */
+  PLAN_UPDATE: 'PLAN_UPDATE',
+  PLAN_ACTIVATE: 'PLAN_ACTIVATE',
+  PLAN_DEACTIVATE: 'PLAN_DEACTIVATE',
+  /** Admin đặt gói mặc định khi gia hạn (gói cũ tự bỏ cờ). */
+  PLAN_SET_DEFAULT_RENEWAL: 'PLAN_SET_DEFAULT_RENEWAL',
+  /** Admin sắp xếp lại gói. `entityId` là `*`; `before` / `after` là `{ planIds }`. */
+  PLAN_REORDER: 'PLAN_REORDER',
+  /** Admin xóa mềm gói. */
+  PLAN_DELETE: 'PLAN_DELETE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -43,12 +59,20 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   STAFF_DEACTIVATE: 'Tắt nhân viên',
   STAFF_PASSWORD_RESET: 'Reset mật khẩu nhân viên',
   STAFF_DELETE: 'Xóa nhân viên',
+  PLAN_CREATE: 'Tạo gói',
+  PLAN_UPDATE: 'Sửa gói',
+  PLAN_ACTIVATE: 'Mở bán gói',
+  PLAN_DEACTIVATE: 'Ngừng bán gói',
+  PLAN_SET_DEFAULT_RENEWAL: 'Đặt gói mặc định khi gia hạn',
+  PLAN_REORDER: 'Sắp xếp gói',
+  PLAN_DELETE: 'Xóa gói',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
 export const AuditEntityType = {
   ADMIN_USER: 'AdminUser',
   SETTING: 'Setting',
+  PLAN: 'Plan',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
@@ -56,4 +80,5 @@ export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityT
 export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>> = Object.freeze({
   AdminUser: 'Tài khoản admin',
   Setting: 'Cấu hình',
+  Plan: 'Gói',
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Trường dùng chung cho các schema form (cấu hình, nhân viên). Nội bộ của `schemas/`: không
+ * Trường dùng chung cho các schema form (cấu hình, nhân viên, gói). Nội bộ của `schemas/`: không
  * re-export qua `index.ts`.
  */
 
@@ -11,6 +11,11 @@ export function trimmedText(label: string, max: number, min = 0) {
   return (min > 0 ? schema.min(min, { error: `Nhập ${label.toLowerCase()}.` }) : schema).max(max, {
     error: `${label} tối đa ${max} ký tự.`,
   });
+}
+
+/** Chuỗi tùy chọn: `''` hoặc `null` thành `null`. */
+export function optionalText<T extends z.ZodType<string, string>>(schema: T) {
+  return schema.nullable().transform((value) => (value === '' ? null : value));
 }
 
 /** Số điện thoại: chữ số, khoảng trắng và `+ ( ) . -`. Rỗng cũng khớp. */

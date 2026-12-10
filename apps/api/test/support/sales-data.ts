@@ -4,6 +4,7 @@ import {
   type Order,
   OrderStatus,
   OrderType,
+  type Plan,
 } from '../../src/generated/prisma/client';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -42,9 +43,42 @@ export async function createCustomer(
   });
 }
 
+export interface CreatePlanInput {
+  name?: string;
+  description?: string | null;
+  durationValue?: number;
+  durationUnit?: DurationUnit;
+  /** VND. */
+  price?: number;
+  maxDevices?: number;
+  sortOrder?: number;
+  isActive?: boolean;
+  isDefaultRenewal?: boolean;
+  deletedAt?: Date | null;
+}
+
+/** Tạo `Plan` hợp lệ (mặc định: 1 tháng, 100.000 ₫, đang bán, không mặc định, chưa xóa). */
+export async function createPlan(
+  prisma: PrismaService,
+  input: CreatePlanInput = {},
+): Promise<Plan> {
+  const n = next();
+  return prisma.plan.create({
+    data: {
+      name: `Gói ${n}`,
+      durationValue: 1,
+      durationUnit: DurationUnit.MONTH,
+      price: 100_000,
+      ...input,
+    },
+  });
+}
+
 export interface CreateOrderInput {
   customerId: string;
   createdById: string;
+  /** Gói của đơn (đơn chụp lại thời hạn, giá). Mặc định không có gói. */
+  planId?: string | null;
   creditedToId?: string | null;
   status?: OrderStatus;
   paidAt?: Date | null;
@@ -58,6 +92,7 @@ export async function createOrder(
   {
     customerId,
     createdById,
+    planId = null,
     creditedToId = null,
     status = OrderStatus.COMPLETED,
     paidAt = null,
@@ -71,6 +106,7 @@ export async function createOrder(
       transferCode: `E2E${String(n).padStart(6, '0')}`,
       customerId,
       type: OrderType.NEW,
+      planId,
       durationValue: 1,
       durationUnit: DurationUnit.MONTH,
       listPrice: amountDue,

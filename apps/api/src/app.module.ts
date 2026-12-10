@@ -14,6 +14,7 @@ import { ConfigModule } from './config/config.module';
 import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { HealthModule } from './modules/health/health.module';
+import { PlansModule } from './modules/plans/plans.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { StaffModule } from './modules/staff/staff.module';
 import { VietqrModule } from './modules/vietqr/vietqr.module';
@@ -36,6 +37,7 @@ import { PrismaModule } from './prisma/prisma.module';
     AdminAuthModule,
     AuditLogsModule,
     StaffModule,
+    PlansModule,
     VietqrModule,
   ],
   providers: [

@@ -46,6 +46,18 @@ describe('AuditAction', () => {
       STAFF_DELETE: 'Xóa nhân viên',
     });
   });
+
+  it('has the plan actions of Story 2.3', () => {
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      PLAN_CREATE: 'Tạo gói',
+      PLAN_UPDATE: 'Sửa gói',
+      PLAN_ACTIVATE: 'Mở bán gói',
+      PLAN_DEACTIVATE: 'Ngừng bán gói',
+      PLAN_SET_DEFAULT_RENEWAL: 'Đặt gói mặc định khi gia hạn',
+      PLAN_REORDER: 'Sắp xếp gói',
+      PLAN_DELETE: 'Xóa gói',
+    });
+  });
 });
 
 describe('AUDIT_ACTION_LABELS', () => {
@@ -63,8 +75,13 @@ describe('AUDIT_ACTION_LABELS', () => {
 
 describe('AuditEntityType', () => {
   it('uses Prisma model names', () => {
-    expect(AuditEntityType).toEqual({ ADMIN_USER: 'AdminUser', SETTING: 'Setting' });
+    expect(AuditEntityType).toEqual({
+      ADMIN_USER: 'AdminUser',
+      SETTING: 'Setting',
+      PLAN: 'Plan',
+    });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
+    expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');
   });
 });
 

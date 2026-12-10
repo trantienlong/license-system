@@ -5,7 +5,7 @@ import {
   ADMIN_USERNAME_MAX_LENGTH,
 } from './admin-auth';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './audit-logs';
-import { PHONE_PATTERN, PHONE_PATTERN_MESSAGE, trimmedText } from './fields';
+import { PHONE_PATTERN, PHONE_PATTERN_MESSAGE, optionalText, trimmedText } from './fields';
 
 /**
  * Nhân viên (Story 1.10, FR-10 đến FR-12, FR-14). Schema body của `/api/admin/staff`, dùng chung cho
@@ -23,11 +23,6 @@ export const STAFF_COMMISSION_RATE_MAX = 100;
 
 const COMMISSION_RATE_MESSAGE = 'Tỉ lệ hoa hồng phải từ 0 đến 100, tối đa 2 chữ số thập phân.';
 const emailSchema = z.email();
-
-/** Chuỗi tùy chọn: `''` hoặc `null` thành `null`. */
-function optionalText<T extends z.ZodType<string, string>>(schema: T) {
-  return schema.nullable().transform((value) => (value === '' ? null : value));
-}
 
 // Không dùng `trimmedText`: thiếu họ tên (ô trống của form là `undefined`) phải báo "Nhập họ tên.".
 const fullName = z

@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
 import { createTestApp } from './support/create-test-app';
-import { createCustomer } from './support/sales-data';
+import { createCustomer, createPlan } from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
 /*
@@ -43,6 +43,10 @@ interface Fixtures {
   customerA: string;
   /** Khách của nhân viên B. */
   customerB: string;
+  /** Gói đích của PATCH. */
+  plan: string;
+  /** Gói đích của DELETE. */
+  planToDelete: string;
 }
 
 type Body = object | ((fx: Fixtures) => object);
@@ -91,6 +95,28 @@ const ROWS: ScopeRow[] = [
     staffB: 403,
     admin: 200,
   }),
+
+  // Gói (Story 2.3): mọi người đọc (STAFF chỉ gói đang bán), chỉ ADMIN ghi. Gói không phải dữ liệu
+  // khách nên không có 404 ngoài phạm vi.
+  ...rows('GET', '/api/admin/plans', { staffA: 200, staffB: 200, admin: 200 }),
+  // Sắp xếp phải gửi đúng tập gói chưa xóa (khác thì 409), nên đứng trước các dòng tạo / xóa gói:
+  // lúc này chỉ có hai gói của fixture.
+  ...rows('POST', '/api/admin/plans/reorder', { staffA: 403, staffB: 403, admin: 200 }, (fx) => ({
+    ids: [fx.planToDelete, fx.plan],
+  })),
+  ...rows(
+    'PATCH',
+    '/api/admin/plans/:plan',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { name: 'Gói đã đổi tên' },
+  ),
+  ...rows(
+    'POST',
+    '/api/admin/plans',
+    { staffA: 403, staffB: 403, admin: 201 },
+    { name: 'Gói mới', durationValue: 1, durationUnit: 'MONTH', price: 100000 },
+  ),
+  ...rows('DELETE', '/api/admin/plans/:planToDelete', { staffA: 403, staffB: 403, admin: 204 }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -117,17 +143,21 @@ describe('Scope matrix (e2e)', () => {
     app = await createTestApp();
     const prisma = app.get(PrismaService);
     actors = await createScopeActors(app);
-    const [staff, staffToDelete, customerA, customerB] = await Promise.all([
+    const [staff, staffToDelete, customerA, customerB, plan, planToDelete] = await Promise.all([
       createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
       createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
       createCustomer(prisma, { ownerId: actors.staffA.id }),
       createCustomer(prisma, { ownerId: actors.staffB.id }),
+      createPlan(prisma, { name: 'Gói đích', sortOrder: 0 }),
+      createPlan(prisma, { name: 'Gói sẽ xóa', sortOrder: 1 }),
     ]);
     fx = {
       staff: staff.id,
       staffToDelete: staffToDelete.id,
       customerA: customerA.id,
       customerB: customerB.id,
+      plan: plan.id,
+      planToDelete: planToDelete.id,
     };
   });
 
