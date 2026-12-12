@@ -163,6 +163,25 @@ describe('AuditAction of Story 3.5', () => {
   });
 });
 
+describe('AuditAction of Story 3.7', () => {
+  it('has the device and session actions', () => {
+    expect(AuditAction).toMatchObject({
+      DEVICE_REVOKE: 'DEVICE_REVOKE',
+      SESSION_REVOKE: 'SESSION_REVOKE',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      DEVICE_REVOKE: 'Gỡ máy',
+      SESSION_REVOKE: 'Đá phiên',
+    });
+  });
+
+  it('has the device and client session entity types', () => {
+    expect(AuditEntityType).toMatchObject({ DEVICE: 'Device', CLIENT_SESSION: 'ClientSession' });
+    expect(AUDIT_ENTITY_TYPE_LABELS.Device).toBe('Thiết bị');
+    expect(AUDIT_ENTITY_TYPE_LABELS.ClientSession).toBe('Phiên phần mềm');
+  });
+});
+
 describe('AUDIT_ACTION_LABELS', () => {
   it('has a non-empty label for every action and nothing else', () => {
     expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());
@@ -187,6 +206,8 @@ describe('AuditEntityType', () => {
       ORDER: 'Order',
       APP_VERSION: 'AppVersion',
       ANNOUNCEMENT: 'Announcement',
+      DEVICE: 'Device',
+      CLIENT_SESSION: 'ClientSession',
     });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
     expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');

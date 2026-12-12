@@ -759,10 +759,11 @@ describe('CustomerDetailPage', () => {
   it('loads the audit tab only when opened, with Vietnamese action labels and a before / after table', async () => {
     const api = await renderLoaded();
 
-    // Các tab khung không gọi API (bỏ qua request của chuông thông báo trên header).
+    // Các tab khung còn lại (Lịch sử đăng nhập, Sử dụng) không gọi API (bỏ qua request của chuông
+    // thông báo trên header). Thiết bị, Phiên đăng nhập (Story 3.7): customer-devices-tab.test.tsx.
     const pageCalls = () => api.calls.filter((call) => !isNotificationRequest(call)).length;
     const before = pageCalls();
-    for (const label of ['Thiết bị', 'Phiên đăng nhập', 'Lịch sử đăng nhập', 'Sử dụng']) {
+    for (const label of ['Lịch sử đăng nhập', 'Sử dụng']) {
       fireEvent.click(screen.getByRole('tab', { name: label }));
       await waitFor(() =>
         expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true'),

@@ -13,6 +13,7 @@ export * from './schemas/app-versions';
 export * from './schemas/audit-logs';
 export * from './schemas/client-auth';
 export * from './schemas/client-license';
+export * from './schemas/customer-devices';
 export * from './schemas/customers';
 export * from './schemas/discount-codes';
 export * from './schemas/notifications';

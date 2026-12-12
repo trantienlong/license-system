@@ -83,7 +83,7 @@ describe('auditLogQuerySchema', () => {
     ['an empty actorId', { actorId: '' }, 'actorId'],
     ['an unknown action', { action: 'ORDER_HACK' }, 'action'],
     ['an action in lower case', { action: 'admin_seed' }, 'action'],
-    ['an unknown entityType', { entityType: 'Device' }, 'entityType'],
+    ['an unknown entityType', { entityType: 'UnknownEntity' }, 'entityType'],
     ['a date that does not exist', { from: '2026-02-30' }, 'from'],
     ['a date in another format', { to: '02/12/2026' }, 'to'],
     ['a repeated parameter (array)', { action: ['ADMIN_SEED', 'ADMIN_SEED'] }, 'action'],

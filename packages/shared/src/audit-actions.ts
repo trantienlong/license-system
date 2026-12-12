@@ -125,6 +125,20 @@ export const AuditAction = {
   ANNOUNCEMENT_DEACTIVATE: 'ANNOUNCEMENT_DEACTIVATE',
   /** Xóa mềm thông báo app (`deletedAt`). */
   ANNOUNCEMENT_DELETE: 'ANNOUNCEMENT_DELETE',
+  /**
+   * Gỡ máy của khách trên web admin (Story 3.7, FR-65): `entityType` `Device`, `customerId` là
+   * khách. `before` là `{ name, revokedAt: null, revokedById: null }`, `after` là `{ name,
+   * revokedAt, revokedById, endedSessions }` (số phiên đang mở trên máy bị kết thúc với
+   * `DEVICE_REVOKED`). Máy đã gỡ thì không có dòng nào.
+   */
+  DEVICE_REVOKE: 'DEVICE_REVOKE',
+  /**
+   * Đá một phiên phần mềm đang mở (Story 3.7, FR-65): `entityType` `ClientSession`, `customerId`
+   * là khách. `before` là `{ deviceId, endedAt: null, endReason: null }`, `after` là `{ deviceId,
+   * endedAt, endReason: REVOKED_BY_ADMIN }`. Không bao giờ ghi token hay `tokenHash`. Phiên đã kết
+   * thúc thì không có dòng nào.
+   */
+  SESSION_REVOKE: 'SESSION_REVOKE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -173,6 +187,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ANNOUNCEMENT_ACTIVATE: 'Bật thông báo app',
   ANNOUNCEMENT_DEACTIVATE: 'Tắt thông báo app',
   ANNOUNCEMENT_DELETE: 'Xóa thông báo app',
+  DEVICE_REVOKE: 'Gỡ máy',
+  SESSION_REVOKE: 'Đá phiên',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
@@ -185,6 +201,8 @@ export const AuditEntityType = {
   ORDER: 'Order',
   APP_VERSION: 'AppVersion',
   ANNOUNCEMENT: 'Announcement',
+  DEVICE: 'Device',
+  CLIENT_SESSION: 'ClientSession',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
@@ -198,4 +216,6 @@ export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>>
   Order: 'Đơn hàng',
   AppVersion: 'Phiên bản app',
   Announcement: 'Thông báo app',
+  Device: 'Thiết bị',
+  ClientSession: 'Phiên phần mềm',
 });

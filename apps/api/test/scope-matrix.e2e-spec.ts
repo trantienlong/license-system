@@ -11,7 +11,14 @@ import { createAnnouncement } from './support/announcements';
 import { createAppVersion } from './support/app-versions';
 import { createTestApp } from './support/create-test-app';
 import { rgbaPng } from './support/png-images';
-import { createCustomer, createDiscountCode, createOrder, createPlan } from './support/sales-data';
+import {
+  createClientSession,
+  createCustomer,
+  createDevice,
+  createDiscountCode,
+  createOrder,
+  createPlan,
+} from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
 /*
@@ -103,6 +110,23 @@ interface Fixtures {
   notificationA: string;
   notificationB: string;
   notificationAdmin: string;
+  /**
+   * Khách của nhân viên A cho thiết bị và phiên (Story 3.7). Không route nào khác chạm khách này
+   * (reset mật khẩu của `customerA` kết thúc phiên).
+   */
+  deviceCustomerA: string;
+  /** Máy đang dùng của `deviceCustomerA`: đích của gỡ máy bởi B (404, không đổi). */
+  deviceA: string;
+  /** Máy của `deviceCustomerA`, đích của gỡ máy bởi A. */
+  deviceToRevokeByA: string;
+  /** Máy của `deviceCustomerA`, đích của gỡ máy bởi admin. */
+  deviceToRevokeByAdmin: string;
+  /** Phiên đang mở trên `deviceA`: đích của đá phiên bởi B (404, không đổi). */
+  sessionA: string;
+  /** Phiên đang mở trên `deviceA`, đích của đá phiên bởi A. */
+  sessionToRevokeByA: string;
+  /** Phiên đang mở trên `deviceA`, đích của đá phiên bởi admin. */
+  sessionToRevokeByAdmin: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -500,6 +524,54 @@ const ROWS: ScopeRow[] = [
     role: 'admin',
     status: 204,
   },
+  // Thiết bị và phiên của khách (Story 3.7): theo phạm vi, STAFF ngoài phạm vi nhận 404. Gỡ máy và
+  // đá phiên thành công cho staffA và admin nên mỗi vai trò một dòng với đích riêng.
+  ...rows('GET', '/api/admin/customers/:deviceCustomerA/devices', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:deviceCustomerA/sessions', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:deviceCustomerA/devices/:deviceA',
+    role: 'staffB',
+    status: 404,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:deviceCustomerA/devices/:deviceToRevokeByA',
+    role: 'staffA',
+    status: 204,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:deviceCustomerA/devices/:deviceToRevokeByAdmin',
+    role: 'admin',
+    status: 204,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:deviceCustomerA/sessions/:sessionA',
+    role: 'staffB',
+    status: 404,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:deviceCustomerA/sessions/:sessionToRevokeByA',
+    role: 'staffA',
+    status: 204,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/customers/:deviceCustomerA/sessions/:sessionToRevokeByAdmin',
+    role: 'admin',
+    status: 204,
+  },
   // Thông báo web (Story 5.2): mọi người đã đăng nhập, chỉ thông báo của chính mình (kể cả ADMIN).
   // Đánh dấu đã đọc: mỗi vai trò 200 với thông báo của mình (lặp lại được), 404 với của người khác.
   ...rows('GET', '/api/admin/notifications', { staffA: 200, staffB: 200, admin: 200 }),
@@ -695,6 +767,16 @@ describe('Scope matrix (e2e)', () => {
     });
     const imageKey = 'receipts/scope-matrix.png';
     await app.get<FileStorage>(FILE_STORAGE).put(imageKey, rgbaPng());
+    // Thiết bị và phiên (Story 3.7): ba phiên đang mở cùng trên `deviceA` (không bao giờ bị gỡ).
+    const deviceCustomerA = await createCustomer(prisma, { ownerId: actors.staffA.id });
+    const [deviceA, deviceToRevokeByA, deviceToRevokeByAdmin] = await Promise.all(
+      [1, 2, 3].map(() => createDevice(prisma, { customerId: deviceCustomerA.id })),
+    );
+    const [sessionA, sessionToRevokeByA, sessionToRevokeByAdmin] = await Promise.all(
+      [1, 2, 3].map(() =>
+        createClientSession(prisma, { customerId: deviceCustomerA.id, deviceId: deviceA!.id }),
+      ),
+    );
     const orderWithImageA = await createOrder(prisma, {
       customerId: customerA.id,
       createdById: actors.staffA.id,
@@ -734,6 +816,13 @@ describe('Scope matrix (e2e)', () => {
       announcementAdmin: announcementAdmin.id,
       announcementToDeleteByA: announcementToDeleteByA.id,
       announcementToDeleteByAdmin: announcementToDeleteByAdmin.id,
+      deviceCustomerA: deviceCustomerA.id,
+      deviceA: deviceA!.id,
+      deviceToRevokeByA: deviceToRevokeByA!.id,
+      deviceToRevokeByAdmin: deviceToRevokeByAdmin!.id,
+      sessionA: sessionA!.id,
+      sessionToRevokeByA: sessionToRevokeByA!.id,
+      sessionToRevokeByAdmin: sessionToRevokeByAdmin!.id,
     };
   });
 

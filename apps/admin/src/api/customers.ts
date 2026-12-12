@@ -28,7 +28,8 @@ import { toFormData } from './form-data';
 import { http } from './http';
 import { STAFF_KEY } from './staff';
 
-const CUSTOMERS_KEY = 'customers';
+/** Tiền tố khóa của mọi query khách (danh sách, chi tiết, nhật ký, thiết bị, phiên). */
+export const CUSTOMERS_KEY = 'customers';
 
 /**
  * `GET /customers`: trang khách trong phạm vi kèm số đếm thẻ lọc nhanh. Query đi qua schema dùng
