@@ -43,6 +43,7 @@ import { apiErrorMessage } from '../../utils/api-error';
 import { formatVnDate } from '../../utils/vn-time';
 import { CustomerActions } from './customer-actions';
 import { CustomerCreateDrawer } from './customer-create-drawer';
+import { CustomerTransferModal } from './customer-transfer-modal';
 
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -150,7 +151,9 @@ function OwnerSelect({ me, value, onChange }: OwnerSelectProps) {
  * Trang Danh sách khách (UX 3.3, FR-22, FR-23): tìm, lọc, sắp xếp và phân trang ở server; thẻ lọc
  * nhanh có số đếm do server tính theo phạm vi. ADMIN thấy thêm người tạo, người phụ trách và ô lọc
  * Người phụ trách. Cột Thao tác: [Xem] mở trang chi tiết, menu ⋯ dùng chung với trang chi tiết
- * (`CustomerActions`). Tạo khách xong thì chuyển về trang chi tiết của khách mới.
+ * (`CustomerActions`). Tạo khách xong thì chuyển về trang chi tiết của khách mới. ADMIN chọn được
+ * nhiều dòng của trang hiện tại (Story 2.11) với thao tác hàng loạt "Chuyển người phụ trách"; đổi bộ
+ * lọc, trang, sắp xếp hoặc chuyển xong thì bỏ chọn.
  */
 export function CustomersPage() {
   const me = useMe();
@@ -161,12 +164,21 @@ export function CustomersPage() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [sort, setSort] = useState<CustomerSort>(DEFAULT_CUSTOMER_SORT);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [transferOpen, setTransferOpen] = useState(false);
   const customers = useCustomers(toQuery(filters, page, pageSize, sort));
   const plans = usePlans();
+  /** Các dòng đã chọn còn trên trang đang hiện. */
+  const selectedRows = (customers.data?.items ?? []).filter((item) =>
+    selectedIds.includes(item.id),
+  );
+
+  const clearSelection = () => setSelectedIds([]);
 
   const updateFilters = (patch: Partial<Filters>) => {
     setFilters((current) => ({ ...current, ...patch }));
     setPage(1);
+    clearSelection();
   };
 
   const openCreate = () => setDrawerOpen(true);
@@ -190,6 +202,7 @@ export function CustomersPage() {
     extra,
   ) => {
     if (extra.action === 'sort') {
+      clearSelection();
       const current = Array.isArray(sorter) ? sorter[0] : sorter;
       const field = current?.columnKey;
       setSort(
@@ -201,6 +214,7 @@ export function CustomersPage() {
       return;
     }
     if (extra.action === 'paginate') {
+      clearSelection();
       const nextPageSize = pagination.pageSize ?? pageSize;
       setPage(nextPageSize === pageSize ? (pagination.current ?? 1) : 1);
       setPageSize(nextPageSize);
@@ -351,6 +365,12 @@ export function CustomersPage() {
           style={{ marginBottom: 16 }}
         />
       )}
+      {isAdmin && selectedRows.length > 0 && (
+        <Flex align="center" gap={12} style={{ marginBottom: 16 }}>
+          <Text>{`Đã chọn ${selectedRows.length} khách`}</Text>
+          <Button onClick={() => setTransferOpen(true)}>Chuyển người phụ trách</Button>
+        </Flex>
+      )}
       {customers.isPending && <Skeleton active title={false} paragraph={{ rows: 8 }} />}
       {/* Lỗi khi chưa có dữ liệu: chỉ hiện Alert, không hiện bảng rỗng. */}
       {customers.data && (
@@ -361,6 +381,14 @@ export function CustomersPage() {
           loading={customers.isFetching}
           scroll={{ x: 'max-content' }}
           onChange={onTableChange}
+          rowSelection={
+            isAdmin
+              ? {
+                  selectedRowKeys: selectedIds,
+                  onChange: (keys) => setSelectedIds(keys.map(String)),
+                }
+              : undefined
+          }
           locale={{
             emptyText: filtered ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={NO_MATCH_TEXT} />
@@ -383,6 +411,13 @@ export function CustomersPage() {
         />
       )}
       <CustomerCreateDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      {transferOpen && (
+        <CustomerTransferModal
+          customers={selectedRows}
+          onClose={() => setTransferOpen(false)}
+          onTransferred={clearSelection}
+        />
+      )}
     </>
   );
 }

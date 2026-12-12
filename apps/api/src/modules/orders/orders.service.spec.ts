@@ -99,6 +99,9 @@ function orderRow(overrides: Record<string, unknown> = {}) {
     confirmedById: null,
     creditedToId: null,
     commissionRate: null,
+    voidedById: null,
+    voidedAt: null,
+    voidReason: null,
     ...overrides,
   };
 }
@@ -136,6 +139,8 @@ function setup({
   admins = [{ id: ADMIN.id }] as { id: string }[],
   commissionRate = 10 as unknown,
   planMaxDevices = 1,
+  /** Các đơn hoàn tất khác của khách mà void đọc (số phiếu thu). */
+  otherCompleted = [] as { receiptNo: string | null }[],
 } = {}) {
   const customerWrites = writes();
   const discountWrites = writes();
@@ -164,6 +169,7 @@ function setup({
         Promise.resolve(takenCodes.includes(args.where.transferCode) ? { id: 'other' } : null),
       ),
       findFirst: jest.fn(() => Promise.resolve(current)),
+      findMany: jest.fn(() => Promise.resolve(otherCompleted)),
       create: jest.fn((args: CreateArgs) =>
         Promise.resolve(
           orderRow({
@@ -1052,6 +1058,342 @@ describe('OrdersService.confirm', () => {
     expect(ctx.tx.order.update).not.toHaveBeenCalled();
     expect(ctx.tx.customer.update).not.toHaveBeenCalled();
     expect(ctx.storage.delete).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** 10/02/2027 23:59:59 giờ VN: hạn sau đơn hoàn tất mới nhất (Đ2), bằng hạn hiện tại của khách. */
+const FEB_10_END = new Date('2027-02-10T16:59:59.000Z');
+/** Khách trước khi xác nhận Đ2 (`prevState`): hạn 10/01, đang dùng thử, chưa có gói. */
+const PREV_STATE = {
+  expiresAt: EXPIRES_AT.toISOString(),
+  isTrial: true,
+  currentPlanId: null,
+  maxDevices: 3,
+  firstActivatedAt: '2026-06-01T03:00:00.000Z',
+};
+/** Khách sau khi xác nhận Đ2. */
+const VOID_CUSTOMER = {
+  expiresAt: FEB_10_END,
+  isTrial: false,
+  currentPlanId: PLAN_ID,
+  maxDevices: 5,
+  firstActivatedAt: new Date('2026-06-01T03:00:00.000Z'),
+};
+const VOID_INPUT = { reason: 'Khách hoàn tiền' };
+
+/** Đơn hoàn tất mới nhất của khách (`newExpiresAt` bằng hạn của khách), có mã giảm giá. */
+function completedRow(overrides: Record<string, unknown> = {}) {
+  return orderRow({
+    type: OrderType.RENEWAL,
+    status: OrderStatus.COMPLETED,
+    discountCodeId: DISCOUNT_ID,
+    discountAmount: 50_000,
+    amountDue: 450_000,
+    amountReceived: 450_000,
+    paymentMethod: 'BANK_TRANSFER',
+    paidAt: NOW,
+    receiptNo: 'PT-202701-0001',
+    prevExpiresAt: EXPIRES_AT,
+    newExpiresAt: FEB_10_END,
+    prevState: PREV_STATE,
+    confirmedById: STAFF_A.id,
+    creditedToId: STAFF_A.id,
+    commissionRate: 10,
+    ...overrides,
+  });
+}
+
+function voidSetup(overrides: Parameters<typeof setup>[0] = {}) {
+  return setup({ customer: VOID_CUSTOMER, current: completedRow(), ...overrides });
+}
+
+/** Không có lệnh ghi nào: khách, mã giảm giá, đơn, nhật ký. */
+function expectNothingWritten(ctx: Setup): void {
+  expectNoCustomerOrDiscountWrite(ctx);
+  expect(ctx.tx.$executeRaw).not.toHaveBeenCalled();
+  expect(ctx.tx.order.update).not.toHaveBeenCalled();
+  expect(ctx.audit.log).not.toHaveBeenCalled();
+}
+
+describe('OrdersService.void (Story 2.11)', () => {
+  it('answers 404 for a malformed id without touching the DB', async () => {
+    const ctx = voidSetup();
+    const err = await errorOf(ctx.service.void('khong-phai-uuid', VOID_INPUT, ADMIN));
+
+    expect(err.getStatus()).toBe(404);
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('locks Order, then Customer, then gives the discount use back, reading each in scope after its lock', async () => {
+    const ctx = voidSetup();
+    await ctx.service.void(ORDER_ID.toUpperCase(), VOID_INPUT, ADMIN);
+
+    expect(ctx.sqlOf()).toEqual([
+      'SELECT "id" FROM "Order" WHERE "id" = ?::uuid FOR UPDATE',
+      'SELECT "id" FROM "Customer" WHERE "id" = ?::uuid FOR UPDATE',
+      'UPDATE "DiscountCode" SET "usedCount" = "usedCount" - 1 WHERE "id" = ?::uuid AND "usedCount" > 0',
+    ]);
+    const [, orderId] = ctx.tx.$queryRaw.mock.calls[0] as unknown as [unknown, string];
+    expect(orderId).toBe(ORDER_ID);
+    const [, customerId] = ctx.tx.$queryRaw.mock.calls[1] as unknown as [unknown, string];
+    expect(customerId).toBe(CUSTOMER_ID);
+    const [, discountId] = ctx.tx.$executeRaw.mock.calls[0] as unknown as [unknown, string];
+    expect(discountId).toBe(DISCOUNT_ID);
+    expect(ctx.tx.order.findFirst).toHaveBeenCalledWith({
+      where: { AND: [{ customer: { AND: [{ deletedAt: null }, {}] } }, { id: ORDER_ID }] },
+      select: {
+        id: true,
+        customerId: true,
+        status: true,
+        newExpiresAt: true,
+        prevState: true,
+        discountCodeId: true,
+        receiptNo: true,
+      },
+    });
+    expect(ctx.tx.customer.findFirst).toHaveBeenCalledWith({
+      where: { AND: [{ deletedAt: null }, { id: CUSTOMER_ID }] },
+      select: {
+        expiresAt: true,
+        isTrial: true,
+        currentPlanId: true,
+        maxDevices: true,
+        firstActivatedAt: true,
+      },
+    });
+    expect(ctx.tx.order.findFirst.mock.invocationCallOrder[0]).toBeGreaterThan(
+      ctx.tx.$queryRaw.mock.invocationCallOrder[0]!,
+    );
+    expect(ctx.tx.customer.findFirst.mock.invocationCallOrder[0]).toBeGreaterThan(
+      ctx.tx.$queryRaw.mock.invocationCallOrder[1]!,
+    );
+    // Lượt mã trả lại trước khi ghi khách và đơn.
+    expect(ctx.tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      ctx.customerWrites.update.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('restores the five fields of prevState and voids the order at clock.now(), keeping the receipt (TCCN 4)', async () => {
+    const ctx = voidSetup();
+    const item = await ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN);
+
+    expect(ctx.customerWrites.update).toHaveBeenCalledTimes(1);
+    expect(ctx.customerWrites.update).toHaveBeenCalledWith({
+      where: { id: CUSTOMER_ID },
+      data: {
+        expiresAt: EXPIRES_AT,
+        isTrial: true,
+        currentPlanId: null,
+        maxDevices: 3,
+        firstActivatedAt: new Date('2026-06-01T03:00:00.000Z'),
+      },
+      select: { id: true },
+    });
+    expect(ctx.tx.order.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: ORDER_ID },
+        data: {
+          status: OrderStatus.VOIDED,
+          voidedById: ADMIN.id,
+          voidedAt: NOW,
+          voidReason: 'Khách hoàn tiền',
+        },
+      }),
+    );
+    expect(item).toMatchObject({
+      id: ORDER_ID,
+      status: 'VOIDED',
+      voidedById: ADMIN.id,
+      voidedAt: NOW.toISOString(),
+      voidReason: 'Khách hoàn tiền',
+      receiptNo: 'PT-202701-0001',
+      amountReceived: 450_000,
+      prevExpiresAt: EXPIRES_AT.toISOString(),
+      newExpiresAt: FEB_10_END.toISOString(),
+      confirmedById: STAFF_A.id,
+    });
+  });
+
+  it('brings a customer activated by the order back to never activated, with no expiry', async () => {
+    const ctx = voidSetup({
+      current: completedRow({
+        discountCodeId: null,
+        prevState: {
+          expiresAt: null,
+          isTrial: false,
+          currentPlanId: null,
+          maxDevices: 1,
+          firstActivatedAt: null,
+        },
+      }),
+    });
+    await ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN);
+
+    expect(ctx.customerWrites.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          expiresAt: null,
+          isTrial: false,
+          currentPlanId: null,
+          maxDevices: 1,
+          firstActivatedAt: null,
+        },
+      }),
+    );
+    // Đơn không có mã: không đụng DiscountCode.
+    expect(ctx.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('audits ORDER_VOID with the customer before and after, without credit or commission', async () => {
+    const ctx = voidSetup();
+    await ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN);
+
+    expect(ctx.audit.log).toHaveBeenCalledTimes(1);
+    const [entry, db] = ctx.audit.log.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      unknown,
+    ];
+    expect(db).toBe(ctx.tx);
+    expect(entry).toEqual({
+      action: AuditAction.ORDER_VOID,
+      entityType: AuditEntityType.ORDER,
+      entityId: ORDER_ID,
+      customerId: CUSTOMER_ID,
+      before: {
+        status: OrderStatus.COMPLETED,
+        customer: {
+          expiresAt: FEB_10_END.toISOString(),
+          isTrial: false,
+          currentPlanId: PLAN_ID,
+          maxDevices: 5,
+          firstActivatedAt: '2026-06-01T03:00:00.000Z',
+        },
+      },
+      after: {
+        status: OrderStatus.VOIDED,
+        voidedById: ADMIN.id,
+        voidedAt: NOW,
+        voidReason: 'Khách hoàn tiền',
+        customer: PREV_STATE,
+      },
+    });
+    const json = JSON.stringify(entry);
+    expect(json).not.toContain('creditedToId');
+    expect(json).not.toContain('commissionRate');
+  });
+
+  it.each([OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.VOIDED])(
+    'answers 409 VOID_NOT_LATEST for a %s order before locking the customer',
+    async (status) => {
+      const ctx = voidSetup({ current: completedRow({ status }) });
+      const err = await errorOf(ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN));
+
+      expect(err.getStatus()).toBe(409);
+      expect(err.code).toBe(ErrorCode.VOID_NOT_LATEST);
+      expect(ctx.tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(ctx.tx.customer.findFirst).not.toHaveBeenCalled();
+      expectNothingWritten(ctx);
+    },
+  );
+
+  it.each([
+    [
+      'an earlier order (a later one moved the expiry)',
+      { expiresAt: new Date('2027-03-10T16:59:59.000Z') },
+    ],
+    [
+      'a customer whose expiry was set by hand on the same day',
+      { expiresAt: new Date('2027-02-10T16:59:58.000Z') },
+    ],
+    ['a customer with no expiry', { expiresAt: null }],
+  ])('answers 409 VOID_NOT_LATEST for %s, writing nothing', async (_name, patch) => {
+    const ctx = voidSetup({ customer: { ...VOID_CUSTOMER, ...patch } });
+    const err = await errorOf(ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN));
+
+    expect(err.getStatus()).toBe(409);
+    expect(err.code).toBe(ErrorCode.VOID_NOT_LATEST);
+    expect(ctx.tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expectNothingWritten(ctx);
+  });
+
+  it.each([
+    ['later in the same month', 'PT-202701-0002'],
+    ['in a later month', 'PT-202702-0001'],
+    ['with a five-digit number', 'PT-202701-10000'],
+  ])(
+    'answers 409 VOID_NOT_LATEST when another completed order with the same expiry was confirmed %s',
+    async (_name, receiptNo) => {
+      const ctx = voidSetup({
+        otherCompleted: [{ receiptNo: 'PT-202612-0007' }, { receiptNo }],
+      });
+      const err = await errorOf(ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN));
+
+      expect(err.getStatus()).toBe(409);
+      expect(err.code).toBe(ErrorCode.VOID_NOT_LATEST);
+      expect(ctx.tx.order.findMany).toHaveBeenCalledWith({
+        where: { customerId: CUSTOMER_ID, status: OrderStatus.COMPLETED, id: { not: ORDER_ID } },
+        select: { receiptNo: true },
+      });
+      // Đọc các đơn khác sau khi đã khóa khách.
+      expect(ctx.tx.order.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(
+        ctx.tx.$queryRaw.mock.invocationCallOrder[1]!,
+      );
+      expectNothingWritten(ctx);
+    },
+  );
+
+  it('voids when every other completed order was confirmed before it', async () => {
+    const ctx = voidSetup({
+      current: completedRow({ receiptNo: 'PT-202701-0010' }),
+      otherCompleted: [{ receiptNo: 'PT-202612-9999' }, { receiptNo: 'PT-202701-0009' }],
+    });
+    const item = await ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN);
+
+    expect(item.status).toBe('VOIDED');
+    expect(ctx.customerWrites.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 409 VOID_NOT_LATEST for a completed order without newExpiresAt', async () => {
+    const ctx = voidSetup({ current: completedRow({ newExpiresAt: null }) });
+    const err = await errorOf(ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN));
+
+    expect(err.code).toBe(ErrorCode.VOID_NOT_LATEST);
+    expectNothingWritten(ctx);
+  });
+
+  it.each([
+    ['the order', { current: null }],
+    ['the customer', { customer: null }],
+  ])(
+    'answers 404 when %s is out of scope or deleted, writing nothing',
+    async (_name, overrides) => {
+      const ctx = voidSetup(overrides);
+      const err = await errorOf(ctx.service.void(ORDER_ID, VOID_INPUT, STAFF_A));
+
+      expect(err.getStatus()).toBe(404);
+      expectNothingWritten(ctx);
+    },
+  );
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['an array', [PREV_STATE]],
+    ['missing a field', { ...PREV_STATE, maxDevices: undefined }],
+    ['a device count as text', { ...PREV_STATE, maxDevices: '3' }],
+    ['a broken date', { ...PREV_STATE, expiresAt: 'hôm qua' }],
+    ['a trial flag as text', { ...PREV_STATE, isTrial: 'true' }],
+    ['a numeric plan id', { ...PREV_STATE, currentPlanId: 7 }],
+  ])('fails without writing for a prevState that is %s', async (_name, prevState) => {
+    const ctx = voidSetup({ current: completedRow({ prevState }) });
+    const err = await ctx.service.void(ORDER_ID, VOID_INPUT, ADMIN).then(
+      () => null,
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(AppException);
+    expectNothingWritten(ctx);
   });
 });
 

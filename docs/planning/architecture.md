@@ -672,14 +672,14 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Nhân viên | `GET/POST /staff` · `GET/PATCH/DELETE /staff/:id` · `POST /staff/:id/reset-password` (chỉ tài khoản STAFF; Admin tạo bằng CLI) | ADMIN |
 | Khách | `GET/POST /customers` (`POST` nhận `activation` `PENDING` / `ACTIVATE_NOW` / `TRIAL`; `TRIAL` không gửi `order`, `payment`) · `GET /customers/trial-days` (trả đúng `{ trialDays }` cho nhãn "Dùng thử N ngày" của Drawer Tạo khách; `/settings/public` giữ nguyên) · `GET/PATCH/DELETE /customers/:id` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/lock` · `/unlock` · `/reset-password` | ADMIN, STAFF (phạm vi) |
-| | `POST /customers/:id/set-expiry` {expiryDate (`YYYY-MM-DD`), reason} | ADMIN |
-| | `POST /customers/transfer-owner` {customerIds[], toStaffId} | ADMIN |
+| | `POST /customers/:id/set-expiry` {expiryDate (`YYYY-MM-DD`), reason} (hạn mới 23:59:59 giờ VN của ngày đó, được chọn ngày đã qua; trả 200 `CustomerDetail`) | ADMIN |
+| | `POST /customers/transfer-owner` {customerIds[] (1 đến 100, id lặp được gộp), toStaffId} (nhân viên nhận phải là STAFF đang hoạt động, chưa xóa, khác thì 400 ở `toStaffId`; một khách không có hoặc đã xóa: 404, không khách nào đổi; chỉ đổi người phụ trách, người tạo giữ nguyên; trả 200 `{ transferred }`, không tính khách đã thuộc nhân viên nhận) | ADMIN |
 | | `GET /customers/:id/devices` · `DELETE /customers/:id/devices/:deviceId` | ADMIN, STAFF (phạm vi) |
 | | `GET /customers/:id/sessions` · `DELETE /customers/:id/sessions/:sessionId` | ADMIN, STAFF (phạm vi) |
 | | `GET /customers/:id/logins` · `/usage?days=30` · `/audit` · `/orders` | ADMIN, STAFF (phạm vi) |
 | Đơn | `POST /orders/quote` · `GET/POST /orders` · `POST /orders?confirm=true` (Gia hạn nhanh: tạo và xác nhận đã thu trong một transaction; body thêm `payment` {`amountReceived`, `paidAt?`, `paymentMethod`}, JSON hoặc multipart `payment[amountReceived]`… + `receiptImage?`; trả 201 đơn `COMPLETED`) · `GET /orders/:id` | ADMIN, STAFF (phạm vi) |
 | | `GET /orders/:id/qr.png` · `GET /orders/:id/payment-info` (ngân hàng nhận, số phải trả, mã chuyển khoản cho Modal QR; đơn không chờ: 409 `ORDER_NOT_PENDING`, chưa cấu hình ngân hàng: 409 `BANK_NOT_CONFIGURED`, cả hai route) · `GET /orders/:id/confirm-preview` (khách, gói, tiền, `prevExpiresAt` → `newExpiresAt` nếu xác nhận ngay; chỉ đọc; đơn không chờ: 409 `ORDER_NOT_PENDING`) · `POST /orders/:id/confirm` (JSON hoặc multipart phẳng `amountReceived`, `paidAt?`, `paymentMethod`, `receiptImage?` JPEG / PNG / WebP ≤ 5 MB; trả 200 đơn `COMPLETED`) · `POST /orders/:id/cancel` | ADMIN, STAFF (phạm vi) |
-| | `POST /orders/:id/void` {reason} | ADMIN |
+| | `POST /orders/:id/void` {reason} (chỉ đơn `COMPLETED` có `newExpiresAt` bằng hạn hiện tại của khách, khác thì 409 `VOID_NOT_LATEST`; trả 200 `OrderItem` `VOIDED` có `voidedById`, `voidedAt`, `voidReason`, giữ `receiptNo`) | ADMIN |
 | | `GET /orders/:id/receipt.pdf` · `GET /orders/:id/receipt-image` | ADMIN, STAFF (phạm vi) |
 | Gói | `GET /plans` (mọi người) · `POST /plans` · `PATCH/DELETE /plans/:id` · `POST /plans/reorder` | ADMIN để sửa |
 | Giảm giá | `POST /discount-codes/validate` {code, planId, listPrice} | ADMIN, STAFF |

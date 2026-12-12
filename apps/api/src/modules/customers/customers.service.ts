@@ -5,6 +5,7 @@ import {
   AuditAction,
   AuditEntityType,
   type AuditLogItem,
+  CUSTOMER_TRANSFER_TARGET_MESSAGE,
   type CustomerAuditQuery,
   CustomerActivation,
   type CustomerCounts,
@@ -15,9 +16,12 @@ import {
   type CustomerListItem,
   type CustomerListQuery,
   type CustomerLock,
+  type CustomerSetExpiry,
   type CustomerSort,
   CustomerStatusFilter,
   type CustomerTempPassword,
+  type CustomerTransferOwner,
+  type CustomerTransferOwnerResult,
   type CustomerTrialDays,
   type CustomerUpdate,
   DurationUnit,
@@ -34,6 +38,7 @@ import { CLOCK, type Clock } from '../../common/time/clock';
 import {
   computeNewExpiry,
   daysLeft,
+  endOfVnDay,
   startOfVnDate,
   vnStartOfDayAfter,
 } from '../../common/time/vnTime';
@@ -276,12 +281,13 @@ function toDetail(row: CustomerDetailRow, now: Date, warnDays: number): Customer
 }
 
 /**
- * Khách hàng (FR-20 đến FR-27). Mọi truy vấn khách đi qua `CustomerScopeService.customerWhere`
- * (STAFF chỉ thấy khách mình phụ trách); bộ lọc truyền qua tham số `extra`. Trạng thái và số ngày
- * còn lại tính bằng `customerStatus()` / `daysLeft()`; lọc và đếm theo trạng thái bằng điều kiện SQL
- * tương đương (`customerStatusWhere`). Thao tác ghi lên một khách (sửa, khóa, mở khóa, reset mật
- * khẩu, xóa) khóa dòng khách (`SELECT … FOR UPDATE`) rồi đọc lại trong phạm vi, ghi và ghi đúng một
- * dòng nhật ký có `customerId` trong cùng transaction. Ngoài phạm vi thì 404, không ghi gì.
+ * Khách hàng (FR-13, FR-20 đến FR-27, FR-47). Mọi truy vấn khách đi qua
+ * `CustomerScopeService.customerWhere` (STAFF chỉ thấy khách mình phụ trách); bộ lọc truyền qua tham
+ * số `extra`. Trạng thái và số ngày còn lại tính bằng `customerStatus()` / `daysLeft()`; lọc và đếm
+ * theo trạng thái bằng điều kiện SQL tương đương (`customerStatusWhere`). Thao tác ghi lên một khách
+ * (sửa, khóa, mở khóa, reset mật khẩu, xóa, đặt hạn tùy chỉnh) khóa dòng khách (`SELECT … FOR
+ * UPDATE`) rồi đọc lại trong phạm vi, ghi và ghi đúng một dòng nhật ký có `customerId` trong cùng
+ * transaction. Ngoài phạm vi thì 404, không ghi gì.
  */
 @Injectable()
 export class CustomersService {
@@ -617,6 +623,100 @@ export class CustomersService {
       return updated;
     });
     return toDetail(row, this.clock.now(), warnDays);
+  }
+
+  /**
+   * Đặt hạn tùy chỉnh (Story 2.11, FR-47, chỉ ADMIN; architecture 6.4): `expiresAt = endOfVnDay(
+   * expiryDate)` (23:59:59 giờ VN), được chọn ngày đã qua (khách thành `EXPIRED` ngay). Luôn ghi, kể
+   * cả khi cùng ngày với hạn hiện tại. Chỉ đổi `expiresAt`: không đổi `firstActivatedAt`, `isTrial`,
+   * gói hiện tại, số máy (khách chờ thanh toán có hạn mà vẫn chưa kích hoạt lần nào). Khóa dòng
+   * khách rồi đọc lại trong phạm vi; nhật ký `CUSTOMER_SET_EXPIRY` kèm lý do.
+   */
+  async setExpiry(rawId: string, input: CustomerSetExpiry, user: AdminMe): Promise<CustomerDetail> {
+    const id = parseCustomerId(rawId);
+    const { warnDays } = await this.settings.get('license');
+    // Schema đã kiểm `YYYY-MM-DD` có thật trên lịch: endOfVnDay không ném ở đây.
+    const expiresAt = endOfVnDay(input.expiryDate);
+    const row = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockInScope(tx, user, id);
+      const updated = await tx.customer.update({
+        where: { id },
+        data: { expiresAt },
+        select: detailSelect(user),
+      });
+      await this.audit.log(
+        {
+          action: AuditAction.CUSTOMER_SET_EXPIRY,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: id,
+          customerId: id,
+          before: { expiresAt: current.expiresAt },
+          after: { expiresAt, reason: input.reason },
+        },
+        tx,
+      );
+      return updated;
+    });
+    return toDetail(row, this.clock.now(), warnDays);
+  }
+
+  /**
+   * Chuyển người phụ trách (Story 2.11, FR-13, chỉ ADMIN) trong một transaction. Nhân viên nhận phải
+   * là STAFF đang hoạt động, chưa xóa (không khóa dòng `AdminUser`, architecture 6.4), ngược lại 400
+   * ở `toStaffId`. Khóa các dòng khách theo id tăng dần (id lặp gộp một) rồi đọc lại trong phạm vi:
+   * một khách không có hoặc đã xóa thì 404, không khách nào đổi. Chỉ đổi `ownerId` (người tạo giữ
+   * nguyên); khách đã thuộc nhân viên nhận thì không ghi, không có nhật ký. Mỗi khách đổi một dòng
+   * `CUSTOMER_TRANSFER_OWNER`.
+   */
+  async transferOwner(
+    input: CustomerTransferOwner,
+    user: AdminMe,
+  ): Promise<CustomerTransferOwnerResult> {
+    const ids = [...new Set(input.customerIds)].sort();
+    return this.prisma.$transaction(async (tx) => {
+      const target = await tx.adminUser.findFirst({
+        where: { id: input.toStaffId, role: AdminRole.STAFF, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      if (!target) {
+        throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
+          fields: [{ field: 'toStaffId', message: CUSTOMER_TRANSFER_TARGET_MESSAGE }],
+        });
+      }
+      // Từng dòng theo id tăng dần: hai lần chuyển chồng nhau không khóa chéo (deadlock).
+      for (const id of ids) {
+        await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      }
+      const rows = await tx.customer.findMany({
+        where: this.scope.customerWhere(user, { id: { in: ids } }),
+        select: { id: true, ownerId: true },
+        orderBy: { id: 'asc' },
+      });
+      if (rows.length !== ids.length) {
+        throw notFound();
+      }
+      const moving = rows.filter((row) => row.ownerId !== target.id);
+      if (moving.length > 0) {
+        await tx.customer.updateMany({
+          where: { id: { in: moving.map((row) => row.id) } },
+          data: { ownerId: target.id },
+        });
+      }
+      for (const row of moving) {
+        await this.audit.log(
+          {
+            action: AuditAction.CUSTOMER_TRANSFER_OWNER,
+            entityType: AuditEntityType.CUSTOMER,
+            entityId: row.id,
+            customerId: row.id,
+            before: { ownerId: row.ownerId },
+            after: { ownerId: target.id },
+          },
+          tx,
+        );
+      }
+      return { transferred: moving.length };
+    });
   }
 
   /**

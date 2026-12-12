@@ -431,6 +431,9 @@ describe('/api/admin/customers (e2e)', () => {
         confirmedById: null,
         creditedToId: null,
         commissionRate: null,
+        voidedById: null,
+        voidedAt: null,
+        voidReason: null,
       });
       expect(created.order).toMatchObject(
         (({ listPrice, discountAmount, amountDue }: OrderQuoteResult) => ({

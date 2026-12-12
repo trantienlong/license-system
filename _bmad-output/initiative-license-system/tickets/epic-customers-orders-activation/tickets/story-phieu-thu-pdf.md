@@ -78,3 +78,4 @@ risk: medium
 - Test trích chữ từ PDF cần một thư viện đọc PDF làm devDependency (ví dụ `pdfjs-dist` hoặc `pdf-parse`): ngoài architecture mục 3, ghi lý do vào Dev Notes.
 - Mã lỗi `ORDER_NOT_COMPLETED` thêm vào `packages/shared/src/error-codes.ts` và `messages.vi.ts`. Tải PDF không đổi dữ liệu nên không ghi audit.
 - Từ Story 2.9: đơn hoàn tất có `receiptNo` `PT-YYYYMM-NNNN` (tháng giờ VN, `Counter` key `receipt:YYYYMM`), `paidAt`, `paymentMethod` (`BANK_TRANSFER` / `CASH`, nhãn `PAYMENT_METHOD_LABELS`), `amountReceived`.
+- Từ Story 2.11: đơn VOIDED giữ nguyên receiptNo và các cột đã thu (amountReceived, paidAt, paymentMethod); OrderItem có voidedAt, voidReason, voidedById để in dấu ĐÃ HỦY và lý do.

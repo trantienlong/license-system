@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  AdminRole,
   type AdminMe,
   type OrderConfirmPreview,
   type OrderItem,
@@ -25,6 +26,7 @@ import {
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
+import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import type { MemoryFile } from '../files/uploaded-file';
 import {
@@ -32,6 +34,7 @@ import {
   OrderCreateDto,
   OrderCreateQueryDto,
   OrderQuoteDto,
+  OrderVoidDto,
 } from './dto/order.dto';
 import { OrderPaymentService } from './order-payment.service';
 import { OrdersService } from './orders.service';
@@ -46,8 +49,9 @@ const ReceiptImageInterceptor = FileInterceptor('receiptImage', {
 
 /**
  * Đơn hàng (`/api/admin/orders`, architecture 7.1): ADMIN và STAFF, dữ liệu theo phạm vi
- * (`CustomerScopeService`). Không có `@Roles`: mọi người đã đăng nhập đều gọi được. Khách hoặc đơn
- * ngoài phạm vi, đã xóa, không tồn tại hoặc id sai dạng: 404 `NOT_FOUND`.
+ * (`CustomerScopeService`). Class không có `@Roles`: mọi người đã đăng nhập đều gọi được, trừ hủy
+ * giao dịch (`@Roles(ADMIN)`, STAFF nhận 403). Khách hoặc đơn ngoài phạm vi, đã xóa, không tồn tại
+ * hoặc id sai dạng: 404 `NOT_FOUND`.
  */
 @Controller('admin/orders')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -136,5 +140,21 @@ export class OrdersController {
   @HttpCode(HttpStatus.OK)
   cancel(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<OrderItem> {
     return this.orders.cancel(id, me);
+  }
+
+  /**
+   * Hủy giao dịch (void) đơn hoàn tất mới nhất của khách (Story 2.11, FR-48): khách về đúng trạng thái
+   * trước khi xác nhận đơn, đơn thành `VOIDED` (giữ số phiếu thu). Đơn không hoàn tất hoặc không phải
+   * đơn hoàn tất mới nhất: 409 `VOID_NOT_LATEST`.
+   */
+  @Post(':id/void')
+  @HttpCode(HttpStatus.OK)
+  @Roles(AdminRole.ADMIN)
+  voidOrder(
+    @Param('id') id: string,
+    @Body() body: OrderVoidDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<OrderItem> {
+    return this.orders.void(id, body, me);
   }
 }

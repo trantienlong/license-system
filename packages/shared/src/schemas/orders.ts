@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DurationUnit, type OrderStatus, type OrderType, PaymentMethod } from '../enums';
 import { DISCOUNT_CODE_MAX_LENGTH } from './discount-codes';
-import { intInRange, optionalText, trimmedText } from './fields';
+import { intInRange, optionalText, reasonText, trimmedText } from './fields';
 import {
   PLAN_DURATION_VALUE_MAX,
   PLAN_DURATION_VALUE_MESSAGE,
@@ -201,9 +201,19 @@ export type OrderCreateQueryInput = z.input<typeof orderCreateQuerySchema>;
 export type OrderCreateQuery = z.output<typeof orderCreateQuerySchema>;
 
 /**
- * Một đơn như API trả về (tạo, hủy, xác nhận, đơn kèm khách vừa tạo). Thời điểm là ISO 8601 (UTC),
- * null khi chưa có. Tiền là số nguyên VND. Các trường xác nhận (Story 2.9) là null khi đơn chưa hoàn
- * tất. Không trả khóa ảnh biên lai hay ảnh chụp khách trước khi xác nhận.
+ * Body của `POST /orders/:id/void` (Story 2.11, FR-48, chỉ ADMIN): hủy giao dịch hoàn tất mới nhất
+ * của khách, lý do bắt buộc.
+ */
+export const orderVoidSchema = z.object({ reason: reasonText('Nhập lý do hủy giao dịch.') });
+export type OrderVoidInput = z.input<typeof orderVoidSchema>;
+export type OrderVoid = z.output<typeof orderVoidSchema>;
+
+/**
+ * Một đơn như API trả về (tạo, hủy, xác nhận, hủy giao dịch, đơn kèm khách vừa tạo). Thời điểm là
+ * ISO 8601 (UTC), null khi chưa có. Tiền là số nguyên VND. Các trường xác nhận (Story 2.9) là null
+ * khi đơn chưa hoàn tất; các trường hủy giao dịch (Story 2.11) là null khi đơn chưa bị void (đơn
+ * `VOIDED` giữ nguyên số phiếu thu và các trường đã thu). Không trả khóa ảnh biên lai hay ảnh chụp
+ * khách trước khi xác nhận.
  */
 export interface OrderItem {
   id: string;
@@ -242,6 +252,12 @@ export interface OrderItem {
   creditedToId: string | null;
   /** % hoa hồng của người được tính doanh số, chốt lúc xác nhận. */
   commissionRate: number | null;
+  /** Admin đã hủy giao dịch (void); null khi đơn chưa bị void. */
+  voidedById: string | null;
+  /** Thời điểm hủy giao dịch (ISO UTC). */
+  voidedAt: string | null;
+  /** Lý do hủy giao dịch. */
+  voidReason: string | null;
 }
 
 /**

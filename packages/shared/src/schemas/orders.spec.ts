@@ -15,6 +15,7 @@ import {
   orderPaymentSchema,
   orderQuoteSchema,
   orderTermsSchema,
+  orderVoidSchema,
 } from '../index';
 
 const PLAN_ID = '6f1c0000-0000-4000-8000-00000000000a';
@@ -269,5 +270,25 @@ describe('orderCreateQuerySchema', () => {
       expect(fields(result)).toEqual(['confirm']);
       expect(messages(result)).toEqual(['confirm chỉ nhận true hoặc false.']);
     }
+  });
+});
+
+describe('orderVoidSchema (Story 2.11)', () => {
+  it('trims the reason and drops unknown keys', () => {
+    expect(orderVoidSchema.parse({ reason: '  Khách hoàn tiền  ', status: 'PENDING' })).toEqual({
+      reason: 'Khách hoàn tiền',
+    });
+  });
+
+  it('asks for a reason when missing, empty or only spaces, and caps it at 500 characters', () => {
+    for (const input of [{}, { reason: '' }, { reason: '   ' }, { reason: null }, { reason: 5 }]) {
+      const result = orderVoidSchema.safeParse(input);
+      expect(fields(result)).toEqual(['reason']);
+      expect(messages(result)).toEqual(['Nhập lý do hủy giao dịch.']);
+    }
+    expect(orderVoidSchema.safeParse({ reason: 'a'.repeat(500) }).success).toBe(true);
+    const long = orderVoidSchema.safeParse({ reason: 'a'.repeat(501) });
+    expect(fields(long)).toEqual(['reason']);
+    expect(messages(long)).toEqual(['Lý do tối đa 500 ký tự.']);
   });
 });

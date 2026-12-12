@@ -75,6 +75,9 @@ const ORDER_ITEM: OrderItem = {
   confirmedById: null,
   creditedToId: null,
   commissionRate: null,
+  voidedById: null,
+  voidedAt: null,
+  voidReason: null,
 };
 
 /** Đơn đã hoàn tất mà `OrdersService.confirmInTx` (giả) trả về. */
@@ -173,13 +176,21 @@ function setup({
   confirmError = null as unknown,
   now = NOW,
   license = {} as Partial<typeof SETTING_DEFAULTS.license>,
+  target = { id: STAFF_B_ID } as { id: string } | null,
+  transferRows = [] as { id: string; ownerId: string }[],
 } = {}) {
   const tx = {
     $queryRaw: jest.fn(() => Promise.resolve([{ n: nextval }])),
     clientSession: {
       updateMany: jest.fn(() => Promise.resolve({ count: endedSessions })),
     },
+    // Nhân viên nhận khi chuyển người phụ trách (Story 2.11).
+    adminUser: { findFirst: jest.fn(() => Promise.resolve(target)) },
     customer: {
+      findMany: jest.fn(() => Promise.resolve(transferRows)),
+      updateMany: jest.fn((args: { where: { id: { in: string[] } } }) =>
+        Promise.resolve({ count: args.where.id.in.length }),
+      ),
       // Lần đọc trong phạm vi (sau khi khóa dòng) trả `current`; lần kiểm tra username trả `taken`.
       findFirst: jest.fn((args: FindFirstArgs) => {
         if ('username' in args.where) {
@@ -1233,6 +1244,236 @@ describe('CustomersService write operations', () => {
       expect(err.code).toBe(ErrorCode.NOT_FOUND);
       expect(auditLogs.list).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('CustomersService.setExpiry (Story 2.11)', () => {
+  const INPUT = { expiryDate: '2027-03-15', reason: 'Bù lỗi' };
+  /** 15/03/2027 23:59:59 giờ VN. */
+  const MARCH_15_END = new Date('2027-03-15T16:59:59.000Z');
+
+  it('answers 404 for a malformed id before touching the DB', async () => {
+    const { service, prisma, tx, audit } = setup();
+    for (const id of ['abc', '', `${CUSTOMER_ID}x`]) {
+      const err = await errorOf(service.setExpiry(id, INPUT, ADMIN));
+      expect(err.getStatus()).toBe(404);
+      expect(err.code).toBe(ErrorCode.NOT_FOUND);
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('locks the row, reads it back in scope and answers 404 without writing when gone', async () => {
+    const { service, tx, audit, scope } = setup({ current: null });
+    const err = await errorOf(service.setExpiry(CUSTOMER_ID.toUpperCase(), INPUT, ADMIN));
+    expect(err.code).toBe(ErrorCode.NOT_FOUND);
+
+    const [strings, id] = tx.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, string];
+    expect(strings.join('?')).toBe('SELECT "id" FROM "Customer" WHERE "id" = ?::uuid FOR UPDATE');
+    expect(id).toBe(CUSTOMER_ID);
+    const [args] = tx.customer.findFirst.mock.calls[0] as unknown as [FindFirstArgs];
+    expect(args.where).toEqual(scope.customerWhere(ADMIN, { id: CUSTOMER_ID }));
+    expect(tx.customer.update).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('sets 23:59:59 VN of the date, writing only expiresAt, and audits before / after with the reason', async () => {
+    const { service, tx, audit } = setup();
+    const detail = await service.setExpiry(CUSTOMER_ID, INPUT, ADMIN);
+
+    expect(updateCalls(tx)).toEqual([
+      {
+        where: { id: CUSTOMER_ID },
+        data: { expiresAt: MARCH_15_END },
+        select: expect.objectContaining({ createdBy: PEOPLE_SELECT }) as object,
+      },
+    ]);
+    expect(detail).toMatchObject({
+      expiresAt: '2027-03-15T16:59:59.000Z',
+      status: CustomerStatus.ACTIVE,
+      isTrial: false,
+      firstActivatedAt: '2026-12-02T03:00:00.000Z',
+      createdBy: PEOPLE.createdBy,
+      owner: PEOPLE.owner,
+    });
+    const [[entry, db]] = auditEntries(audit);
+    expect(db).toBe(tx);
+    expect(entry).toEqual({
+      action: AuditAction.CUSTOMER_SET_EXPIRY,
+      entityType: AuditEntityType.CUSTOMER,
+      entityId: CUSTOMER_ID,
+      customerId: CUSTOMER_ID,
+      before: { expiresAt: new Date('2026-12-20T16:59:59.000Z') },
+      after: { expiresAt: MARCH_15_END, reason: 'Bù lỗi' },
+    });
+  });
+
+  it('still writes and audits when the date is the current expiry day', async () => {
+    const { service, tx, audit } = setup({ current: detailRow({ expiresAt: MARCH_15_END }) });
+    await service.setExpiry(CUSTOMER_ID, INPUT, ADMIN);
+
+    expect(updateCalls(tx)).toHaveLength(1);
+    expect(auditEntries(audit)[0]![0]).toMatchObject({
+      before: { expiresAt: MARCH_15_END },
+      after: { expiresAt: MARCH_15_END, reason: 'Bù lỗi' },
+    });
+  });
+
+  it('expires the customer at once for a past date (status at clock.now())', async () => {
+    const { service, tx } = setup();
+    // NOW là 15/12/2026; 14/12/2026 23:59:59 giờ VN đã qua.
+    const detail = await service.setExpiry(
+      CUSTOMER_ID,
+      { expiryDate: '2026-12-14', reason: 'Thu hồi' },
+      ADMIN,
+    );
+
+    expect(updateCalls(tx)[0]!.data).toEqual({ expiresAt: new Date('2026-12-14T16:59:59.000Z') });
+    expect(detail).toMatchObject({ status: CustomerStatus.EXPIRED, daysLeft: -1 });
+  });
+
+  it('keeps firstActivatedAt null and isTrial, touching nothing but expiresAt', async () => {
+    for (const current of [
+      detailRow({ expiresAt: null, firstActivatedAt: null, plan: null }),
+      detailRow({ isTrial: true, firstActivatedAt: null, plan: null }),
+    ]) {
+      const { service, tx } = setup({ current });
+      const detail = await service.setExpiry(CUSTOMER_ID, INPUT, ADMIN);
+
+      expect(Object.keys(updateCalls(tx)[0]!.data)).toEqual(['expiresAt']);
+      expect(detail).toMatchObject({
+        expiresAt: '2027-03-15T16:59:59.000Z',
+        firstActivatedAt: null,
+        isTrial: current.isTrial,
+        status: current.isTrial ? CustomerStatus.TRIAL : CustomerStatus.ACTIVE,
+      });
+    }
+  });
+});
+
+describe('CustomersService.transferOwner (Story 2.11)', () => {
+  const K1 = '7a2d0000-0000-4000-8000-000000000011';
+  const K2 = '7a2d0000-0000-4000-8000-000000000012';
+  const K3 = '7a2d0000-0000-4000-8000-000000000013';
+
+  type Ctx = ReturnType<typeof setup>;
+
+  function lockedIds(tx: Ctx['tx']): string[] {
+    return (tx.$queryRaw.mock.calls as unknown as [TemplateStringsArray, string][]).map(
+      ([strings, id]) => {
+        expect(strings.join('?')).toBe(
+          'SELECT "id" FROM "Customer" WHERE "id" = ?::uuid FOR UPDATE',
+        );
+        return id;
+      },
+    );
+  }
+
+  it('checks the target is an active, live STAFF before locking, answering 400 on toStaffId', async () => {
+    const { service, tx, audit } = setup({ target: null });
+    const err = await errorOf(
+      service.transferOwner({ customerIds: [K1], toStaffId: STAFF_B_ID }, ADMIN),
+    );
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.code).toBe(ErrorCode.VALIDATION_ERROR);
+    expect(err.details).toEqual({
+      fields: [{ field: 'toStaffId', message: 'Nhân viên nhận không tồn tại hoặc đã bị tắt.' }],
+    });
+    expect(tx.adminUser.findFirst).toHaveBeenCalledWith({
+      where: { id: STAFF_B_ID, role: 'STAFF', isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.customer.findMany).not.toHaveBeenCalled();
+    expect(tx.customer.updateMany).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('locks each customer once in ascending id order, then reads them back in scope', async () => {
+    const { service, tx, scope } = setup({
+      transferRows: [K1, K2, K3].map((id) => ({ id, ownerId: STAFF_A.id })),
+    });
+    await service.transferOwner({ customerIds: [K3, K1, K3, K2], toStaffId: STAFF_B_ID }, ADMIN);
+
+    expect(lockedIds(tx)).toEqual([K1, K2, K3]);
+    expect(tx.adminUser.findFirst.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.$queryRaw.mock.invocationCallOrder[0]!,
+    );
+    expect(tx.customer.findMany).toHaveBeenCalledWith({
+      where: scope.customerWhere(ADMIN, { id: { in: [K1, K2, K3] } }),
+      select: { id: true, ownerId: true },
+      orderBy: { id: 'asc' },
+    });
+    expect(tx.customer.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(
+      tx.$queryRaw.mock.invocationCallOrder[2]!,
+    );
+  });
+
+  it('answers 404 without updating anything when a customer is missing or deleted', async () => {
+    const { service, tx, audit } = setup({
+      transferRows: [K1, K2].map((id) => ({ id, ownerId: STAFF_A.id })),
+    });
+    const err = await errorOf(
+      service.transferOwner({ customerIds: [K1, K2, K3], toStaffId: STAFF_B_ID }, ADMIN),
+    );
+
+    expect(err.getStatus()).toBe(404);
+    expect(err.code).toBe(ErrorCode.NOT_FOUND);
+    expect(tx.customer.updateMany).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('moves only the owner of customers not yet with the target, auditing each one', async () => {
+    const { service, tx, audit } = setup({
+      transferRows: [
+        { id: K1, ownerId: STAFF_A.id },
+        { id: K2, ownerId: STAFF_B_ID },
+        { id: K3, ownerId: ADMIN.id },
+      ],
+    });
+    const result = await service.transferOwner(
+      { customerIds: [K1, K2, K3], toStaffId: STAFF_B_ID },
+      ADMIN,
+    );
+
+    expect(result).toStrictEqual({ transferred: 2 });
+    // Chỉ đổi người phụ trách: không có createdById.
+    expect(tx.customer.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.customer.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: [K1, K3] } },
+      data: { ownerId: STAFF_B_ID },
+    });
+    expect(tx.customer.update).not.toHaveBeenCalled();
+    const entries = auditEntries(audit);
+    expect(entries.map(([, db]) => db)).toEqual([tx, tx]);
+    expect(entries.map(([entry]) => entry)).toEqual(
+      [
+        [K1, STAFF_A.id],
+        [K3, ADMIN.id],
+      ].map(([id, ownerId]) => ({
+        action: AuditAction.CUSTOMER_TRANSFER_OWNER,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: id,
+        customerId: id,
+        before: { ownerId },
+        after: { ownerId: STAFF_B_ID },
+      })),
+    );
+  });
+
+  it('writes nothing and answers 0 when every customer already belongs to the target', async () => {
+    const { service, tx, audit } = setup({ transferRows: [{ id: K1, ownerId: STAFF_B_ID }] });
+    const result = await service.transferOwner(
+      { customerIds: [K1, K1], toStaffId: STAFF_B_ID },
+      ADMIN,
+    );
+
+    expect(result).toStrictEqual({ transferred: 0 });
+    expect(lockedIds(tx)).toEqual([K1]);
+    expect(tx.customer.updateMany).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
   });
 });
 

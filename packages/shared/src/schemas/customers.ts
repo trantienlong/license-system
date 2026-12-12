@@ -7,10 +7,12 @@ import {
 } from './admin-auth';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, type Paginated, isCalendarDate } from './audit-logs';
 import {
+  REASON_MAX_LENGTH,
   fullNameText,
   optionalEmail,
   optionalPhone,
   optionalText,
+  reasonText,
   trimmedText,
   usernameText,
 } from './fields';
@@ -161,21 +163,64 @@ export const customerUpdateSchema = z.strictObject({
 export type CustomerUpdateInput = z.input<typeof customerUpdateSchema>;
 export type CustomerUpdate = z.output<typeof customerUpdateSchema>;
 
+/**
+ * Độ dài tối đa của lý do (khóa khách, đặt hạn tùy chỉnh, hủy giao dịch), sau khi trim. Cho ô Lý do
+ * của các modal (`maxLength`).
+ */
+export { REASON_MAX_LENGTH };
+
 /** Độ dài tối đa của lý do khóa khách (sau khi trim). */
-export const CUSTOMER_LOCK_REASON_MAX_LENGTH = 500;
+export const CUSTOMER_LOCK_REASON_MAX_LENGTH = REASON_MAX_LENGTH;
 
 /** Body của `POST /customers/:id/lock` (FR-25): lý do bắt buộc, trim, tối đa 500 ký tự. */
 export const customerLockSchema = z.object({
-  reason: z
-    .string({ error: 'Nhập lý do khóa.' })
-    .trim()
-    .min(1, { error: 'Nhập lý do khóa.' })
-    .max(CUSTOMER_LOCK_REASON_MAX_LENGTH, {
-      error: `Lý do tối đa ${CUSTOMER_LOCK_REASON_MAX_LENGTH} ký tự.`,
-    }),
+  reason: reasonText('Nhập lý do khóa.'),
 });
 export type CustomerLockInput = z.input<typeof customerLockSchema>;
 export type CustomerLock = z.output<typeof customerLockSchema>;
+
+/**
+ * Body của `POST /customers/:id/set-expiry` (Story 2.11, FR-47, chỉ ADMIN): ngày hết hạn mới dạng
+ * `YYYY-MM-DD` (ngày có thật trên lịch, không có giờ; server đặt 23:59:59 giờ VN của ngày đó, được
+ * chọn ngày đã qua) và lý do bắt buộc.
+ */
+export const customerSetExpirySchema = z.object({
+  expiryDate: z
+    .string({ error: 'Chọn ngày hết hạn.' })
+    .refine(isCalendarDate, { error: 'Ngày không hợp lệ, cần dạng YYYY-MM-DD.' }),
+  reason: reasonText('Nhập lý do.'),
+});
+export type CustomerSetExpiryInput = z.input<typeof customerSetExpirySchema>;
+export type CustomerSetExpiry = z.output<typeof customerSetExpirySchema>;
+
+/** Số khách tối đa của một lần chuyển người phụ trách (= một trang danh sách tối đa). */
+export const CUSTOMER_TRANSFER_MAX = 100;
+/** Server báo ở trường `toStaffId` khi nhân viên nhận không phải STAFF đang hoạt động, chưa xóa. */
+export const CUSTOMER_TRANSFER_TARGET_MESSAGE = 'Nhân viên nhận không tồn tại hoặc đã bị tắt.';
+
+/**
+ * Body của `POST /customers/transfer-owner` (Story 2.11, FR-13, chỉ ADMIN): 1 đến 100 id khách (id
+ * lặp được gộp ở server) và nhân viên nhận. id đổi về chữ thường như trong DB.
+ */
+export const customerTransferOwnerSchema = z.object({
+  customerIds: z
+    .array(z.uuid({ error: 'Khách không hợp lệ.' }).toLowerCase(), {
+      error: 'Chọn khách cần chuyển.',
+    })
+    .min(1, { error: 'Chọn khách cần chuyển.' })
+    .max(CUSTOMER_TRANSFER_MAX, {
+      error: `Chuyển tối đa ${CUSTOMER_TRANSFER_MAX} khách mỗi lần.`,
+    }),
+  toStaffId: z.uuid({ error: 'Chọn nhân viên nhận.' }).toLowerCase(),
+});
+export type CustomerTransferOwnerInput = z.input<typeof customerTransferOwnerSchema>;
+export type CustomerTransferOwner = z.output<typeof customerTransferOwnerSchema>;
+
+/** Phản hồi của `POST /customers/transfer-owner`: số khách đã đổi người phụ trách. */
+export interface CustomerTransferOwnerResult {
+  /** Không tính khách đã thuộc nhân viên nhận (không ghi gì cho khách đó). */
+  transferred: number;
+}
 
 /** Query của `GET /customers/:id/audit` (nhật ký của một khách). Số trang nhận chuỗi rồi đổi sang số. */
 export const customerAuditQuerySchema = z.object({
@@ -288,8 +333,9 @@ export interface CustomerListItem {
 }
 
 /**
- * Phản hồi của `GET /customers/:id` và các thao tác sửa, khóa, mở khóa (Story 2.5): dòng danh sách
- * cộng ghi chú, ngày kích hoạt đầu tiên và thông tin khóa. STAFF không nhận khóa `createdBy`, `owner`.
+ * Phản hồi của `GET /customers/:id` và các thao tác sửa, khóa, mở khóa (Story 2.5), đặt hạn tùy chỉnh
+ * (Story 2.11): dòng danh sách cộng ghi chú, ngày kích hoạt đầu tiên và thông tin khóa. STAFF không
+ * nhận khóa `createdBy`, `owner`.
  */
 export interface CustomerDetail extends CustomerListItem {
   note: string | null;

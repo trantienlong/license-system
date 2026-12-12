@@ -92,6 +92,13 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.DISCOUNT_EXHAUSTED).toBe('Mã giảm giá đã hết lượt.');
   });
 
+  it('has the void message of Story 2.11', () => {
+    expect(ErrorCode.VOID_NOT_LATEST).toBe('VOID_NOT_LATEST');
+    expect(ERROR_MESSAGES.VOID_NOT_LATEST).toBe(
+      'Chỉ hủy được giao dịch hoàn tất mới nhất của khách.',
+    );
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

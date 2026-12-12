@@ -70,6 +70,12 @@ interface Fixtures {
   orderToConfirmByA: string;
   /** Đơn chờ của khách B, đích của xác nhận đã thu bởi admin. */
   orderToConfirmByAdmin: string;
+  /** Khách của nhân viên B, đích của chuyển người phụ trách sang `staff` bởi admin (Story 2.11). */
+  customerToTransfer: string;
+  /** Khách của nhân viên B có hạn bằng hạn mới của `orderToVoid` (Story 2.11). */
+  customerWithVoid: string;
+  /** Đơn hoàn tất mới nhất của `customerWithVoid`, đích của hủy giao dịch bởi admin. */
+  orderToVoid: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -77,6 +83,9 @@ const DISCOUNT_CODE = 'SCOPE10';
 
 /** Thông tin đã thu khi xác nhận đơn (Story 2.9). */
 const CONFIRM_BODY = { amountReceived: 100_000, paymentMethod: 'BANK_TRANSFER' };
+
+/** Hạn của `customerWithVoid`, bằng `newExpiresAt` của `orderToVoid` (Story 2.11). */
+const VOID_EXPIRES_AT = new Date('2030-06-30T16:59:59.000Z');
 
 type Body = object | ((fx: Fixtures) => object);
 
@@ -225,6 +234,20 @@ const ROWS: ScopeRow[] = [
     role: 'admin',
     status: 204,
   },
+  // Công cụ Admin trên khách (Story 2.11): chỉ ADMIN, STAFF nhận 403 trước cả phạm vi. Đặt hạn tùy
+  // chỉnh lặp lại được trên khách của A; chuyển người phụ trách chỉ admin thành công một lần.
+  ...rows(
+    'POST',
+    '/api/admin/customers/:customerA/set-expiry',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { expiryDate: '2030-01-01', reason: 'Kiểm tra phạm vi' },
+  ),
+  ...rows(
+    'POST',
+    '/api/admin/customers/transfer-owner',
+    { staffA: 403, staffB: 403, admin: 200 },
+    (fx) => ({ customerIds: [fx.customerToTransfer], toStaffId: fx.staff }),
+  ),
   // Mã giảm giá (Story 2.6): CRUD chỉ ADMIN, mọi người kiểm tra mã (người tạo đơn). Mã không phải
   // dữ liệu khách nên không có 404 ngoài phạm vi.
   ...rows('GET', '/api/admin/discount-codes', { staffA: 403, staffB: 403, admin: 200 }),
@@ -325,6 +348,13 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+  // Hủy giao dịch (Story 2.11): chỉ ADMIN; admin void đơn hoàn tất mới nhất của khách B một lần.
+  ...rows(
+    'POST',
+    '/api/admin/orders/:orderToVoid/void',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { reason: 'Kiểm tra phạm vi' },
+  ),
   ...rows('GET', '/api/admin/vietqr/preview.png?bin=970436&accountNo=0123456789', {
     staffA: 403,
     staffB: 403,
@@ -367,6 +397,8 @@ describe('Scope matrix (e2e)', () => {
       planToDelete,
       discountCode,
       discountCodeToDelete,
+      customerToTransfer,
+      customerWithVoid,
     ] = await Promise.all([
       createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
       createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
@@ -378,6 +410,12 @@ describe('Scope matrix (e2e)', () => {
       createPlan(prisma, { name: 'Gói sẽ xóa', sortOrder: 1 }),
       createDiscountCode(prisma, { code: DISCOUNT_CODE }),
       createDiscountCode(prisma, { code: 'SCOPE-DELETE' }),
+      createCustomer(prisma, { ownerId: actors.staffB.id }),
+      createCustomer(prisma, {
+        ownerId: actors.staffB.id,
+        expiresAt: VOID_EXPIRES_AT,
+        firstActivatedAt: VOID_EXPIRES_AT,
+      }),
       // Ngân hàng nhận tiền, để route QR của đơn trả 200 (chưa cấu hình thì 409).
       prisma.setting.create({
         data: {
@@ -406,6 +444,19 @@ describe('Scope matrix (e2e)', () => {
         }),
       ),
     );
+    const orderToVoid = await createOrder(prisma, {
+      customerId: customerWithVoid.id,
+      createdById: customerWithVoid.ownerId,
+      status: OrderStatus.COMPLETED,
+      newExpiresAt: VOID_EXPIRES_AT,
+      prevState: {
+        expiresAt: null,
+        isTrial: false,
+        currentPlanId: null,
+        maxDevices: 1,
+        firstActivatedAt: null,
+      },
+    });
     fx = {
       staff: staff.id,
       staffToDelete: staffToDelete.id,
@@ -422,6 +473,9 @@ describe('Scope matrix (e2e)', () => {
       orderToCancelByAdmin: orderToCancelByAdmin.id,
       orderToConfirmByA: orderToConfirmByA.id,
       orderToConfirmByAdmin: orderToConfirmByAdmin.id,
+      customerToTransfer: customerToTransfer.id,
+      customerWithVoid: customerWithVoid.id,
+      orderToVoid: orderToVoid.id,
     };
   });
 

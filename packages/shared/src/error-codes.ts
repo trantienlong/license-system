@@ -39,6 +39,9 @@ export const ErrorCode = {
   // (`license.requireReceiptImage`), mã giảm giá của đơn đã hết lượt lúc xác nhận.
   RECEIPT_REQUIRED: 'RECEIPT_REQUIRED',
   DISCOUNT_EXHAUSTED: 'DISCOUNT_EXHAUSTED',
+  // Hủy giao dịch (Story 2.11, 409): đơn không hoàn tất, hoặc không phải đơn hoàn tất mới nhất của
+  // khách (`newExpiresAt` khác hạn hiện tại của khách).
+  VOID_NOT_LATEST: 'VOID_NOT_LATEST',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

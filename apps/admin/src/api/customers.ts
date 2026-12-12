@@ -4,6 +4,8 @@ import {
   customerCreateSchema,
   customerListQuerySchema,
   customerLockSchema,
+  customerSetExpirySchema,
+  customerTransferOwnerSchema,
   customerUpdateSchema,
   type AuditLogItem,
   type CustomerAuditQueryInput,
@@ -13,7 +15,10 @@ import {
   type CustomerList,
   type CustomerListQueryInput,
   type CustomerLockInput,
+  type CustomerSetExpiryInput,
   type CustomerTempPassword,
+  type CustomerTransferOwnerInput,
+  type CustomerTransferOwnerResult,
   type CustomerTrialDays,
   type CustomerUpdateInput,
   type Paginated,
@@ -21,6 +26,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toFormData } from './form-data';
 import { http } from './http';
+import { STAFF_KEY } from './staff';
 
 const CUSTOMERS_KEY = 'customers';
 
@@ -111,6 +117,35 @@ export async function resetCustomerPassword(id: string): Promise<CustomerTempPas
   return data;
 }
 
+/**
+ * `POST /customers/:id/set-expiry` (ADMIN, Story 2.11): hạn mới là 23:59:59 giờ VN của `expiryDate`
+ * (`YYYY-MM-DD`), kèm lý do. Body đi qua `customerSetExpirySchema` (lý do được trim).
+ */
+export async function setCustomerExpiry(
+  id: string,
+  input: CustomerSetExpiryInput,
+): Promise<CustomerDetail> {
+  const { data } = await http.post<CustomerDetail>(
+    `/customers/${id}/set-expiry`,
+    customerSetExpirySchema.parse(input),
+  );
+  return data;
+}
+
+/**
+ * `POST /customers/transfer-owner` (ADMIN, Story 2.11): chuyển người phụ trách của các khách sang một
+ * nhân viên. Body đi qua `customerTransferOwnerSchema` (id chữ thường).
+ */
+export async function transferCustomerOwner(
+  input: CustomerTransferOwnerInput,
+): Promise<CustomerTransferOwnerResult> {
+  const { data } = await http.post<CustomerTransferOwnerResult>(
+    '/customers/transfer-owner',
+    customerTransferOwnerSchema.parse(input),
+  );
+  return data;
+}
+
 /** `DELETE /customers/:id` (xóa mềm). */
 export async function deleteCustomer(id: string): Promise<void> {
   await http.delete(`/customers/${id}`);
@@ -195,6 +230,32 @@ export function useLockCustomer() {
 export function useUnlockCustomer() {
   const invalidate = useInvalidateCustomers();
   return useMutation({ mutationFn: unlockCustomer, onSuccess: invalidate });
+}
+
+/** Đặt hạn tùy chỉnh (ADMIN); xong thì tải lại mọi query khách (chi tiết hiện hạn mới). */
+export function useSetCustomerExpiry() {
+  const invalidate = useInvalidateCustomers();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: CustomerSetExpiryInput }) =>
+      setCustomerExpiry(id, input),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Chuyển người phụ trách (ADMIN); xong thì tải lại mọi query khách và nhân viên (số khách phụ trách
+ * của từng nhân viên đổi).
+ */
+export function useTransferCustomerOwner() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: transferCustomerOwner,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: [CUSTOMERS_KEY] }),
+        queryClient.invalidateQueries({ queryKey: [STAFF_KEY] }),
+      ]),
+  });
 }
 
 /**

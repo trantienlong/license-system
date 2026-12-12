@@ -63,6 +63,9 @@ const COMPLETED: OrderItem = {
   confirmedById: '11111111-1111-4111-8111-111111111111',
   creditedToId: '11111111-1111-4111-8111-111111111111',
   commissionRate: 0,
+  voidedById: null,
+  voidedAt: null,
+  voidReason: null,
 };
 
 type Overrides = Partial<Record<string, FakeHandler>>;
