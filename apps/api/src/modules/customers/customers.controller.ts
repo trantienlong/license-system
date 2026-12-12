@@ -22,6 +22,7 @@ import {
   type CustomerDetail,
   type CustomerList,
   type CustomerTempPassword,
+  type CustomerTrialDays,
   type Paginated,
 } from '@license-system/shared';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
@@ -57,6 +58,8 @@ export class CustomersController {
    * `order`: tạo cùng một đơn chờ thanh toán và trả đơn đó trong `order`. `activation: ACTIVATE_NOW`
    * kèm `order`, `payment` (multipart khi có ảnh biên lai `receiptImage`, tối đa 5 MB): tạo khách,
    * đơn và xác nhận đã thu trong một transaction, trả khách đã kích hoạt và đơn đã hoàn tất.
+   * `activation: TRIAL` (không `order`, `payment`): tạo khách dùng thử `license.trialDays` ngày,
+   * không có đơn.
    */
   @Post()
   @UseInterceptors(
@@ -68,6 +71,15 @@ export class CustomersController {
     @CurrentUser() me: AdminMe,
   ): Promise<CustomerCreateResult> {
     return this.customers.create(body, me, file);
+  }
+
+  /**
+   * `{ trialDays }` của cấu hình License, cho nhãn "Dùng thử N ngày" của Drawer Tạo khách (Story
+   * 2.10). Route tĩnh: phải khai báo trước `:id`.
+   */
+  @Get('trial-days')
+  trialDays(): Promise<CustomerTrialDays> {
+    return this.customers.trialDays();
   }
 
   @Get(':id')

@@ -11,7 +11,7 @@ import {
 import { App, Button, Divider, Drawer, Form, Input, InputNumber, Radio, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useCreateCustomer, type CreateCustomerVariables } from '../../api/customers';
+import { useCreateCustomer, useTrialDays, type CreateCustomerVariables } from '../../api/customers';
 import { PaymentFields } from '../../components/payment-fields';
 import { QrModal } from '../../components/qr-modal';
 import { apiErrorCode, apiErrorMessage, apiFieldErrors } from '../../utils/api-error';
@@ -37,13 +37,19 @@ const MAX_DEVICES_HELP = 'Để trống để dùng số máy mặc định tron
 const COPY_FAILED_MESSAGE = 'Không sao chép được. Chọn mật khẩu rồi sao chép thủ công.';
 
 /**
- * Chế độ kích hoạt của phần 2 (FR-21, UX 3.4): "Chờ thanh toán" (Story 2.7), "Kích hoạt ngay"
- * (Story 2.9); "Dùng thử" (Story 2.10) thêm vào đây.
+ * Chế độ kích hoạt có đơn của phần 2 (FR-21, UX 3.4): "Chờ thanh toán" (Story 2.7), "Kích hoạt
+ * ngay" (Story 2.9). Lựa chọn thứ ba "Dùng thử {trialDays} ngày" (Story 2.10) dựng trong Drawer vì
+ * nhãn theo `GET /customers/trial-days`.
  */
-const ACTIVATION_OPTIONS = [
+const ORDER_ACTIVATION_OPTIONS = [
   { value: CustomerActivation.PENDING, label: 'Chờ thanh toán' },
   { value: CustomerActivation.ACTIVATE_NOW, label: 'Kích hoạt ngay' },
 ];
+
+/** Nhãn lựa chọn dùng thử: "Dùng thử 3 ngày"; chưa tải được số ngày thì "Dùng thử". */
+function trialLabel(trialDays: number | undefined): string {
+  return trialDays === undefined ? 'Dùng thử' : `Dùng thử ${trialDays} ngày`;
+}
 
 /**
  * Giá trị của form: như body tạo khách (ô trống của antd là `undefined` hoặc `null`), riêng các ô
@@ -105,11 +111,12 @@ export interface CustomerCreateDrawerProps {
 /**
  * Drawer Tạo khách (UX 3.4): phần 1 Thông tin, phần 2 Kích hoạt ("Chờ thanh toán" / "Kích hoạt
  * ngay": gói hoặc tự nhập thời hạn, mã giảm giá, dòng tổng theo báo giá; "Kích hoạt ngay" thêm các ô
- * đã thu, số tiền điền sẵn bằng số phải trả). Kiểm tra từng ô bằng schema dùng chung với API; luôn
- * gửi `activation` + `order` ("Kích hoạt ngay" thêm `payment`, gửi multipart kèm ảnh biên lai), API
- * tạo khách, đơn (và xác nhận) trong một transaction. Tạo xong: có đơn chờ ("Chờ thanh toán") thì
- * đóng Drawer, mở Modal QR của đơn và ở lại trang đang mở (UX 3.4 bước 3); đơn đã thu hoặc không có
- * đơn thì về trang chi tiết của khách mới.
+ * đã thu, số tiền điền sẵn bằng số phải trả; "Dùng thử N ngày": không có ô đơn nào). Kiểm tra từng ô
+ * bằng schema dùng chung với API; gửi `activation` + `order` ("Kích hoạt ngay" thêm `payment`, gửi
+ * multipart kèm ảnh biên lai; "Dùng thử" chỉ gửi `activation`, JSON), API tạo khách, đơn (và xác
+ * nhận) trong một transaction. Tạo xong: có đơn chờ ("Chờ thanh toán") thì đóng Drawer, mở Modal QR
+ * của đơn và ở lại trang đang mở (UX 3.4 bước 3); đơn đã thu hoặc không có đơn (dùng thử) thì về
+ * trang chi tiết của khách mới.
  */
 export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProps) {
   const [form] = Form.useForm<CustomerFormValues>();
@@ -120,6 +127,11 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
   const [qrOrderId, setQrOrderId] = useState<string | null>(null);
   const [quote, setQuote] = useState<OrderQuoteResult | undefined>();
   const activation = Form.useWatch('activation', form);
+  const trialDays = useTrialDays().data?.trialDays;
+  const activationOptions = [
+    ...ORDER_ACTIVATION_OPTIONS,
+    { value: CustomerActivation.TRIAL, label: trialLabel(trialDays) },
+  ];
   // Chặn lần gửi thứ hai khi lần đầu chưa xong (bấm đúp).
   const sending = useRef(false);
 
@@ -164,6 +176,10 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
     if (values.activation === CustomerActivation.ACTIVATE_NOW) {
       const { payment, receiptImage } = paymentFromForm(values);
       variables = { input: { ...values, payment }, receiptImage };
+    }
+    // Dùng thử không có đơn: bỏ điều khoản đơn còn giữ trong form từ lựa chọn trước.
+    if (values.activation === CustomerActivation.TRIAL) {
+      variables = { input: { ...values, order: undefined, payment: undefined } };
     }
     create.mutate(variables, {
       onSettled: () => {
@@ -239,9 +255,9 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
             initialValue={CustomerActivation.PENDING}
             rules={[zodRule(shape.activation)]}
           >
-            <Radio.Group optionType="button" options={ACTIVATION_OPTIONS} />
+            <Radio.Group optionType="button" options={activationOptions} />
           </Form.Item>
-          <OrderTermsFields onQuoteChange={setQuote} />
+          {activation !== CustomerActivation.TRIAL && <OrderTermsFields onQuoteChange={setQuote} />}
           {activation === CustomerActivation.ACTIVATE_NOW && (
             <PaymentFields defaultAmount={quote?.amountDue} />
           )}

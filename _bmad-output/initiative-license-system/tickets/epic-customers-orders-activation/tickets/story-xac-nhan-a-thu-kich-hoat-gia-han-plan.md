@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-license-system/tickets/epic-customers-orders-activation/tickets/story-xac-nhan-a-thu-kich-hoat-gia-han.md'
   - '{project-root}/docs/planning/ux-design.md'
@@ -124,6 +124,7 @@ deferred: []
 - `create` / `confirm` của `OrdersService` và `CustomersService.create` đọc `settings.get('license')` ngoài transaction, ảnh ghi qua `ReceiptImageService.run` trước transaction và bị xóa khi bất kỳ bước nào lỗi (kể cả P2002 → `USERNAME_TAKEN`).
 - Cập nhật đơn lúc xác nhận chỉ `where: { id }`, không thêm guard `status = 'PENDING'`: an toàn đồng thời nằm ở `SELECT … FOR UPDATE`.
 
+- Sau review lượt 2: nhật ký `ORDER_CONFIRM` ghi `after` = đơn bỏ `creditedToId`, `commissionRate` (`auditedOrder`) vì `GET /customers/:id/audit` mở cho STAFF phụ trách (FR-106); hai giá trị vẫn trên dòng đơn. Thay cho `after { ...item, … }` ở Design Notes.
 - Sau review: mốc chặn `paidAt` là `paidAt >= vnStartOfDayAfter(now, 1)` (00:00 VN ngày mai), không dùng `endOfVnDay` (23:59:59.000) để mili giây cuối của ngày và xác nhận không gửi `paidAt` trong giây cuối vẫn được nhận; đọc lại khách sau "Kích hoạt ngay" đi qua `scope.customerWhere`.
 
 **Quyết định nhỏ (admin):**
@@ -136,6 +137,7 @@ deferred: []
 - `useOrderConfirmPreview` đặt `gcTime: 0`: mở lại hộp thì tính lại hạn sau theo lúc mở.
 - RenewModal nhánh chờ thanh toán hiện toast "Đã tạo đơn chờ thanh toán." trước khi mở Modal QR.
 - Sau review: hook mutation đơn không trả promise tải lại trong `onSuccess` (toast, đóng hộp chạy ngay, không hiện lỗi 409 của query đơn vừa hoàn tất); ô Ngày nhận chặn theo ngày VN (`vnDay`); RenewModal tắt nút "Xác nhận đã thu …" khi chưa có báo giá hiện tại (đang báo giá lại); `PaymentFields` điền sẵn số tiền bằng `setFields` (không đánh dấu đã chạm như `setFieldValue`) để báo giá mới vẫn điền lại khi người dùng chưa sửa ô.
+- Sau review lượt 2: ô Số tiền thực nhận chỉ dùng `zodRule(shape.amountReceived)` (câu ô trống lấy từ shared), bỏ rule `required` chép tay; prop `required` giữ dấu *, như `plan-form-drawer.tsx`.
 - Không thêm thư viện.
 
 **Kiểm tra đột biến (2026-12-12, `license_test_s29`):**
@@ -170,6 +172,14 @@ deferred: []
   - `[medium]` `[patch]` RenewModal cho gửi "Gia hạn nhanh" khi khối tóm tắt đang ẩn (đang báo giá lại sau khi nhập mã), gửi mã mới với số tiền thực nhận cũ chưa giảm, trái UX 3.6 — đã sửa: nút chính tắt và `submit` dừng khi ở nhánh xác nhận mà chưa có báo giá hiện tại hoặc nhãn gói; thêm test "keeps the quick renewal disabled while the quote reloads"; kèm sửa phát hiện khi viết test: `PaymentFields` điền sẵn bằng `form.setFields` (không đánh dấu ô đã chạm như `setFieldValue`) để báo giá mới vẫn điền lại số tiền.
   - `[low]` `[patch]` `CustomersService.create` nhánh "Kích hoạt ngay" đọc lại khách bằng `findUniqueOrThrow` không qua `CustomerScopeService` (AGENTS.md quy tắc 1, chú thích của chính service) — đã sửa: `tx.customer.findFirstOrThrow({ where: this.scope.customerWhere(user, { id: created.id }), select })`, spec assert `where` theo scope.
   - `[false]` `[reject]` `OrderItem` lộ `commissionRate` của người được tính doanh số khác cho STAFF — hiện không route nào trả cho STAFF một đơn tính cho người khác: confirm, `?confirm=true`, "Kích hoạt ngay" do STAFF gọi đều tính cho chính họ, `cancel` chỉ áp cho đơn `PENDING` (hai trường null); đã ghi chú cho ticket 12 (liệt kê đơn) ẩn hai trường khi `creditedToId` khác người gọi.
+
+### 2026-12-12 — Review pass
+- verdicts: 4 findings — high 0, medium 1, low 2, false 1, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Nhật ký `ORDER_CONFIRM` (`orders.service.ts` `confirmInTx`) lưu `after: { ...item }` gồm `creditedToId`, `commissionRate`; `GET /customers/:id/audit` trả nguyên `after` cho STAFF phụ trách, nên STAFF thấy tỉ lệ hoa hồng của người khác (hôm nay: ADMIN tạo và xác nhận đơn cho khách của STAFF; sau khi chuyển người phụ trách ở Story 2.11: của nhân viên khác), trái FR-106 — đã sửa: hàm `auditedOrder(item)` bỏ hai trường khỏi `after` (dòng đơn vẫn giữ); spec unit so `after` không có hai trường; e2e mới "keeps the credited person and rate out of the customer audit STAFF reads (FR-106)" đọc qua `GET /api/admin/customers/:id/audit` của STAFF A, đỏ khi hoàn lại `...item`.
+  - `[low]` `[reject]` `CustomersService.create` đổi mọi P2002 thành `USERNAME_TAKEN`, kể cả `Order.receiptNo` trùng do `confirmInTx` — chỉ xảy ra khi dòng `Counter` của tháng bị mất hoặc tụt so với số phiếu đã cấp (không gặp khi dùng thường: `Counter` tăng nguyên tử trong cùng DB); sửa phải thêm nhánh đọc tên ràng buộc từ lỗi Prisma (meta khác nhau qua `@prisma/adapter-pg`), không đáng.
+  - `[low]` `[patch]` `payment-fields.tsx` ô Số tiền thực nhận có rule `required` chép tay câu 'Nhập số tiền thực nhận.' của `orderPaymentSchema` cạnh `zodRule` vốn đã báo câu đó khi ô trống; shared đổi câu thì hai rule lệch nhau — đã sửa: xóa rule chép tay, giữ prop `required`, như `plan-form-drawer.tsx`. Phần 'Chọn ngày nhận.' giữ ở admin: API nhận `paidAt` vắng, câu chỉ thuộc form (cùng kiểu câu bắt buộc của trang đăng nhập, đổi mật khẩu), đã ghi ở Implementation Notes.
+  - `[false]` `[reject]` Drawer "Kích hoạt ngay" gọi `POST /customers` `ACTIVATE_NOW` thay vì `POST /orders?confirm=true` như TCCN 5 — Notes của ticket nêu đúng câu hỏi này và chốt phương án (a) `POST /customers` với `activation: "ACTIVATE_NOW"` cho build không người giám sát; hai đường dùng chung `confirmInTx`, một transaction.
 
 ## Design Notes
 
@@ -254,16 +264,24 @@ Status: built
 - `docs/planning/architecture.md` 7.1 -- route và dạng body mới.
 - Ticket 10, 11, 12, 13 -- ghi chú bàn giao.
 
-**Review (quick, 1 lượt):** 6 phát hiện. Đã sửa 5: medium 2 (hook mutation chờ tải lại làm hiện lỗi 409 trước khi đóng hộp; RenewModal cho gửi khi khối tóm tắt ẩn), low 3 (mốc `paidAt` giây cuối ngày VN; ô Ngày nhận theo ngày VN; đọc lại khách qua scope). Hoãn: 0. Bác bỏ 1 (`false`): `OrderItem` lộ `commissionRate`, hiện không route nào trả cho STAFF đơn tính cho người khác, đã ghi chú cho ticket 12.
+**Review lượt 1 (quick):** 6 phát hiện. Đã sửa 5: medium 2 (hook mutation chờ tải lại làm hiện lỗi 409 trước khi đóng hộp; RenewModal cho gửi khi khối tóm tắt ẩn), low 3 (mốc `paidAt` giây cuối ngày VN; ô Ngày nhận theo ngày VN; đọc lại khách qua scope). Hoãn: 0. Bác bỏ 1 (`false`): `OrderItem` lộ `commissionRate`, hiện không route nào trả cho STAFF đơn tính cho người khác, đã ghi chú cho ticket 12.
 
-**Đề xuất review tiếp:** `true`. Đã sửa 2 medium, 0 high. Rủi ro chưa kiểm: hai sửa medium là sửa thời điểm ở giao diện, chỉ kiểm trong jsdom. Gồm: không còn chớp lỗi 409 sau khi xác nhận ở OrderConfirmModal, Modal QR, RenewModal; RenewModal khóa nút khi báo giá lại. Sửa thêm `PaymentFields` điền lại bằng `setFields` chưa qua reviewer.
+**Review lượt 2 (quick, lượt theo dõi):** 4 phát hiện. Đã sửa 2:
+- medium 1: nhật ký `ORDER_CONFIRM` không còn lưu `creditedToId`, `commissionRate` (tab Nhật ký của khách mở cho STAFF, FR-106). Có thêm test unit và e2e qua `GET /customers/:id/audit`.
+- low 1: ô Số tiền thực nhận bỏ rule `required` chép tay câu của shared.
 
-**Kiểm thử:**
-- `pnpm lint && pnpm typecheck && pnpm test`: xanh sau khi sửa (shared 410, api 732, admin 382 test).
-- `TEST_DATABASE_URL=…/license_test_s29 pnpm --filter api test:e2e`: 30 suite, 626 test xanh, trước và sau khi sửa.
+Hoãn: 0. Bác bỏ 2:
+- low: P2002 của `receiptNo` thành `USERNAME_TAKEN`. Chỉ xảy ra khi `Counter` bị mất hoặc tụt; muốn sửa phải thêm nhánh đọc tên ràng buộc.
+- `false`: Drawer gọi `POST /customers` `ACTIVATE_NOW`. Notes của ticket đã chốt phương án (a).
+
+**Đề xuất review tiếp:** `false`. Đây là lượt theo dõi, không sửa phát hiện `high` nào (đã sửa medium 1, low 1); công việc đã hội tụ.
+
+**Kiểm thử (sau lượt 2):**
+- `pnpm lint && pnpm typecheck && pnpm test`: xanh (shared 410, api 732 / 40 suite, admin 382 / 33 file).
+- `TEST_DATABASE_URL=…/license_test_s29 pnpm --filter api test:e2e`: 30 suite, 627 test xanh (`orders-confirm` 40 test).
+- Test e2e mới đỏ khi tạm hoàn lại `...item` trong nhật ký, xanh sau khi khôi phục (`cmp` giống hệt bản sao).
 - `pnpm --filter @license-system/shared build && pnpm --filter api build`: được.
-- Kiểm tra đột biến khóa dòng (`Order`, `Customer`): test TCCN 3, 4 đỏ 3/3 lượt khi bỏ `FOR UPDATE`.
-- Ma trận I/O: mỗi dòng có test e2e đã chạy và xanh.
+- Kiểm tra đột biến khóa dòng (`Order`, `Customer`) ở lượt 1: test TCCN 3, 4 đỏ 3/3 lượt khi bỏ `FOR UPDATE`.
 - `git status`: không có `uploads/`, không chạm `.claude/worktrees/`.
 
 **Rủi ro còn lại:**

@@ -171,6 +171,8 @@ function setup({
   endedSessions = 2,
   orderError = null as unknown,
   confirmError = null as unknown,
+  now = NOW,
+  license = {} as Partial<typeof SETTING_DEFAULTS.license>,
 } = {}) {
   const tx = {
     $queryRaw: jest.fn(() => Promise.resolve([{ n: nextval }])),
@@ -209,7 +211,9 @@ function setup({
             phone: args.data.phone,
             email: args.data.email,
             maxDevices: args.data.maxDevices,
-            expiresAt: null,
+            // Khách thử (Story 2.10) có hạn và cờ thử ngay khi tạo; còn lại chưa kích hoạt.
+            expiresAt: args.data.expiresAt ?? null,
+            isTrial: args.data.isTrial ?? false,
             lastLoginAt: null,
             plan: null,
             _count: { devices: 0 },
@@ -254,6 +258,7 @@ function setup({
         ...SETTING_DEFAULTS.license,
         warnDays: WARN_DAYS,
         defaultMaxDevices: DEFAULT_MAX_DEVICES,
+        ...license,
       }),
     ),
   };
@@ -282,7 +287,7 @@ function setup({
     auditLogs as unknown as AuditLogsService,
     orders as unknown as OrdersService,
     receipts,
-    { now: () => NOW },
+    { now: () => now },
   );
   return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage, orders, storage };
 }
@@ -613,12 +618,96 @@ describe('CustomersService.create', () => {
     expect(json).not.toContain('$argon2');
   });
 
+  it.each([
+    ['without activation', {}, null],
+    ['with PENDING', { activation: 'PENDING' as const, order: { planId: PLAN_ID } }, 'PENDING'],
+    [
+      'with ACTIVATE_NOW',
+      { activation: 'ACTIVATE_NOW' as const, order: { planId: PLAN_ID }, payment: PAYMENT },
+      'ACTIVATE_NOW',
+    ],
+    ['with TRIAL', { activation: 'TRIAL' as const }, 'TRIAL'],
+  ])('audits the activation mode of a customer created %s', async (_name, extra, activation) => {
+    const { service, audit } = setup();
+    await service.create({ ...CREATE, ...extra }, STAFF_A);
+
+    expect(audit.log).toHaveBeenCalledTimes(1);
+    const [entry] = audit.log.mock.calls[0] as unknown as [{ after: Record<string, unknown> }];
+    expect(entry.after.activation).toBe(activation);
+    expect(entry.after).not.toHaveProperty('password');
+    expect(entry.after).not.toHaveProperty('passwordHash');
+  });
+
   it('creates no order and returns no order key without activation', async () => {
     const { service, orders } = setup();
     const item = await service.create(CREATE, STAFF_A);
 
     expect(orders.createForCustomer).not.toHaveBeenCalled();
     expect(item).not.toHaveProperty('order');
+  });
+
+  describe('with activation TRIAL (Story 2.10)', () => {
+    /** 08/01/2027 00:30 giờ VN: ngày VN đã sang 08/01 trong khi ngày UTC vẫn là 07/01. */
+    const JAN_8_EARLY = new Date('2027-01-07T17:30:00.000Z');
+
+    it.each([
+      [3, '2027-01-11T16:59:59.000Z'],
+      [5, '2027-01-13T16:59:59.000Z'],
+    ])(
+      'writes a trial of license.trialDays %s days ending %s, without an order',
+      async (trialDays, expiresAt) => {
+        const { service, tx, audit, orders, storage, settings } = setup({
+          now: JAN_8_EARLY,
+          license: { trialDays },
+        });
+        const item = await service.create({ ...CREATE, activation: 'TRIAL' }, STAFF_A);
+
+        expect(settings.get).toHaveBeenCalledWith('license');
+        const { data } = (tx.customer.create.mock.calls[0] as unknown as [CreateArgs])[0];
+        expect(data).toEqual({
+          code: 'KH000001',
+          username: 'khach.mot',
+          passwordHash: expect.stringMatching(/^\$argon2id\$/) as string,
+          fullName: CREATE.fullName,
+          phone: CREATE.phone,
+          email: CREATE.email,
+          note: CREATE.note,
+          maxDevices: DEFAULT_MAX_DEVICES,
+          createdById: STAFF_A.id,
+          ownerId: STAFF_A.id,
+          isTrial: true,
+          expiresAt: new Date(expiresAt),
+        });
+        expect(data).not.toHaveProperty('firstActivatedAt');
+        expect(data).not.toHaveProperty('currentPlanId');
+        expect(orders.createForCustomer).not.toHaveBeenCalled();
+        expect(orders.confirmInTx).not.toHaveBeenCalled();
+        expect(storage.put).not.toHaveBeenCalled();
+        expect(item).toMatchObject({
+          status: CustomerStatus.TRIAL,
+          isTrial: true,
+          expiresAt,
+          daysLeft: trialDays,
+          plan: null,
+        });
+        expect(item).not.toHaveProperty('order');
+        const [entry] = audit.log.mock.calls[0] as unknown as [{ after: Record<string, unknown> }];
+        expect(entry.after).toMatchObject({
+          activation: 'TRIAL',
+          isTrial: true,
+          expiresAt: new Date(expiresAt),
+          currentPlanId: null,
+        });
+      },
+    );
+
+    it('keeps the device count sent for a trial', async () => {
+      const { service, tx } = setup();
+      await service.create({ ...CREATE, activation: 'TRIAL', maxDevices: 4 }, ADMIN);
+
+      const { data } = (tx.customer.create.mock.calls[0] as unknown as [CreateArgs])[0];
+      expect(data).toMatchObject({ maxDevices: 4, isTrial: true });
+    });
   });
 
   it('creates the pending order of activation PENDING in the same transaction and returns it', async () => {
@@ -728,6 +817,7 @@ describe('CustomersService.create', () => {
   it.each([
     ['without activation', {}],
     ['with PENDING', { activation: 'PENDING' as const, order: { planId: PLAN_ID } }],
+    ['with TRIAL', { activation: 'TRIAL' as const }],
   ])('answers 400 on receiptImage for a file %s before touching the DB', async (_name, extra) => {
     const { service, prisma, tx, storage, orders } = setup();
     const err = await errorOf(
@@ -1143,5 +1233,16 @@ describe('CustomersService write operations', () => {
       expect(err.code).toBe(ErrorCode.NOT_FOUND);
       expect(auditLogs.list).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('CustomersService.trialDays', () => {
+  it('answers exactly the trialDays of the license settings', async () => {
+    const { service, settings, prisma } = setup({ license: { trialDays: 5 } });
+
+    await expect(service.trialDays()).resolves.toStrictEqual({ trialDays: 5 });
+    expect(settings.get).toHaveBeenCalledWith('license');
+    expect(prisma.customer.findFirst).not.toHaveBeenCalled();
+    expect(prisma.customer.findMany).not.toHaveBeenCalled();
   });
 });

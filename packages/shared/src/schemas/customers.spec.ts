@@ -174,17 +174,39 @@ describe('customerCreateSchema', () => {
       order: { planId: UUID },
       payment: { ...PAYMENT, paidAt: '2027-01-08T05:00:00.000Z' },
     });
-    expect(CustomerActivation).toEqual({ PENDING: 'PENDING', ACTIVATE_NOW: 'ACTIVATE_NOW' });
-    for (const activation of ['TRIAL', null, '']) {
-      const result = customerCreateSchema.safeParse({
-        ...CREATE,
-        activation,
-        order: { planId: UUID },
-      });
+    expect(CustomerActivation).toEqual({
+      PENDING: 'PENDING',
+      ACTIVATE_NOW: 'ACTIVATE_NOW',
+      TRIAL: 'TRIAL',
+    });
+    for (const activation of ['BOGUS', null, '']) {
+      const result = customerCreateSchema.safeParse({ ...CREATE, activation });
       expect(fields(result)).toEqual(['activation']);
       expect(messages(result)).toEqual([CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE]);
     }
+    expect(CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE).toBe(
+      'Chọn Chờ thanh toán, Kích hoạt ngay hoặc Dùng thử.',
+    );
     expect(customerCreateSchema.safeParse({ ...CREATE, activation: undefined }).success).toBe(true);
+  });
+
+  it('accepts TRIAL without order or payment, and refuses them on their own field', () => {
+    const parsed = customerCreateSchema.parse({ ...CREATE, activation: 'TRIAL', maxDevices: 2 });
+    expect(parsed).toMatchObject({ activation: CustomerActivation.TRIAL, maxDevices: 2 });
+    expect(parsed).not.toHaveProperty('order');
+    expect(parsed).not.toHaveProperty('payment');
+
+    let result = customerCreateSchema.safeParse({
+      ...CREATE,
+      activation: 'TRIAL',
+      order: { planId: UUID },
+    });
+    expect(fields(result)).toEqual(['order']);
+    expect(messages(result)).toEqual([CUSTOMER_ORDER_UNEXPECTED_MESSAGE]);
+
+    result = customerCreateSchema.safeParse({ ...CREATE, activation: 'TRIAL', payment: PAYMENT });
+    expect(fields(result)).toEqual(['payment']);
+    expect(messages(result)).toEqual([CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE]);
   });
 
   it('asks for order terms with PENDING or ACTIVATE_NOW and refuses them without, on order', () => {

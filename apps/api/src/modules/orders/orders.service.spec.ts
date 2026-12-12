@@ -911,6 +911,9 @@ describe('OrdersService.confirm', () => {
   it('audits ORDER_CONFIRM with the customer before and after, in the transaction', async () => {
     const ctx = confirmSetup();
     const item = await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+    // Nhật ký không lưu người được tính doanh số, tỉ lệ hoa hồng (tab Nhật ký mở cho STAFF, FR-106).
+    const { creditedToId, commissionRate, ...audited } = item;
+    expect([creditedToId, commissionRate]).toEqual([STAFF_A.id, 10]);
 
     expect(ctx.audit.log).toHaveBeenCalledTimes(1);
     const [entry, db] = ctx.audit.log.mock.calls[0] as unknown as [
@@ -934,7 +937,7 @@ describe('OrdersService.confirm', () => {
         },
       },
       after: {
-        ...item,
+        ...audited,
         customer: {
           expiresAt: '2027-02-10T16:59:59.000Z',
           isTrial: false,

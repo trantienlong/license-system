@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   AuditAction,
   AuditEntityType,
+  type AuditLogItem,
   ERROR_MESSAGES,
   formatVnd,
   type OrderConfirmPreview,
@@ -128,8 +129,8 @@ describe('Order confirmation (e2e)', () => {
     await prisma.auditLog.deleteMany();
     await prisma.setting.deleteMany();
     await prisma.counter.deleteMany();
-    await prisma.adminUser.update({
-      where: { id: actors.staffA.id },
+    await prisma.adminUser.updateMany({
+      where: { id: { in: [actors.staffA.id, actors.admin.id] } },
       data: { commissionRate: 0 },
     });
     await rm(join(uploadDir, 'receipts'), { recursive: true, force: true });
@@ -640,6 +641,25 @@ describe('Order confirmation (e2e)', () => {
         (item) => item.id === actors.staffA.id,
       );
       expect(a).toMatchObject({ commissionRate: 15, monthOrderCount: 2, monthRevenue: 950_000 });
+    });
+
+    it('keeps the credited person and rate out of the customer audit STAFF reads (FR-106)', async () => {
+      await prisma.adminUser.update({
+        where: { id: actors.admin.id },
+        data: { commissionRate: 7 },
+      });
+      const customer = await renewingCustomer();
+      // ADMIN tạo và xác nhận: đơn tính cho ADMIN, khách vẫn của A.
+      const order = await pendingOrder(asAdmin(), customer);
+      const item = await confirmOk(asAdmin(), order.id);
+      expect(item).toMatchObject({ creditedToId: actors.admin.id, commissionRate: 7 });
+
+      const res = await asA().get(`/api/admin/customers/${customer.id}/audit`).expect(200);
+      const logs = (res.body as { items: AuditLogItem[] }).items;
+      const confirmed = logs.find((log) => log.action === AuditAction.ORDER_CONFIRM);
+      expect(confirmed?.after).toMatchObject({ status: 'COMPLETED', receiptNo: 'PT-202701-0001' });
+      expect(confirmed?.after).not.toHaveProperty('creditedToId');
+      expect(confirmed?.after).not.toHaveProperty('commissionRate');
     });
 
     it('rolls back and keeps no file when the code has no use left (TCCN 10)', async () => {

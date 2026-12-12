@@ -188,6 +188,18 @@ function toOrderItem(row: OrderRow): OrderItem {
 }
 
 /**
+ * Đơn ghi vào nhật ký `ORDER_CONFIRM`: bỏ người được tính doanh số và tỉ lệ hoa hồng. Tab Nhật ký của
+ * khách mở cho STAFF phụ trách, kể cả khi đơn tính cho người khác (FR-106: nhân viên chỉ xem hoa
+ * hồng của mình). Hai giá trị vẫn nằm trên dòng đơn.
+ */
+function auditedOrder(item: OrderItem): Partial<OrderItem> {
+  const audited: Partial<OrderItem> = { ...item };
+  delete audited.creditedToId;
+  delete audited.commissionRate;
+  return audited;
+}
+
+/**
  * Đơn hàng (FR-40 đến FR-46, FR-50, FR-94). Một nơi tính tiền (`price`) cho báo giá, tạo đơn và tạo
  * khách "Chờ thanh toán". Mọi truy vấn khách, đơn đi qua `CustomerScopeService`; ngoài phạm vi thì
  * 404, không ghi gì. Chỉ xác nhận đã thu (`confirmInTx`, architecture 6.4) đổi hạn dùng,
@@ -545,7 +557,7 @@ export class OrdersService {
         customerId: order.customerId,
         before: { status: OrderStatus.PENDING, customer: prevState },
         after: {
-          ...item,
+          ...auditedOrder(item),
           customer: {
             expiresAt: nextCustomer.expiresAt.toISOString(),
             isTrial: nextCustomer.isTrial,

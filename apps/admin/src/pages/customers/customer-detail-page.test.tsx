@@ -326,6 +326,38 @@ describe('CustomerDetailPage', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it.each<[string, Partial<CustomerDetail>, [string, string][]]>([
+    [
+      'a trial with 3 days left: blue Dùng thử (TCCN 3)',
+      { status: 'TRIAL', daysLeft: 3 },
+      [['Dùng thử', 'ant-tag-blue']],
+    ],
+    [
+      'a trial with 1 day left: orange Sắp hết hạn and blue Dùng thử (TCCN 4)',
+      { status: 'EXPIRING_SOON', daysLeft: 1 },
+      [
+        ['Sắp hết hạn', 'ant-tag-orange'],
+        ['Dùng thử', 'ant-tag-blue'],
+      ],
+    ],
+  ])('tags the header of %s', async (_name, patch, expected) => {
+    const trial: CustomerDetail = {
+      ...MOT,
+      plan: null,
+      isTrial: true,
+      firstActivatedAt: null,
+      ...patch,
+    };
+    await renderLoaded(detailApi({ [`get ${DETAIL_URL}`]: () => ({ status: 200, data: trial }) }));
+
+    const header = screen
+      .getByRole('heading', { name: MOT.fullName })
+      .closest<HTMLElement>('.ant-flex')!.parentElement!;
+    const tags = [...header.querySelectorAll<HTMLElement>('.ant-tag')];
+    expect(tags.map((tag) => tag.textContent)).toEqual(expected.map(([text]) => text));
+    tags.forEach((tag, i) => expect(tag).toHaveClass(expected[i]![1]));
+  });
+
   it('shows "Không tìm thấy khách hàng." on 404 with a button back to the list', async () => {
     detailApi({ [`get ${DETAIL_URL}`]: () => apiError(404, ErrorCode.NOT_FOUND) });
     renderApp(DETAIL_URL, { me: ADMIN_ME });

@@ -391,4 +391,28 @@ describe('RenewModal', () => {
       screen.getByRole('button', { name: `Xác nhận đã thu ${formatVnd(500_000)} & kích hoạt` }),
     ).toBeInTheDocument();
   });
+
+  it('says kích hoạt for a trial customer: it has an expiry but its first paid order is NEW', async () => {
+    const trial: CustomerDetail = {
+      ...KHACH_B,
+      daysLeft: 3,
+      status: 'TRIAL',
+      isTrial: true,
+      firstActivatedAt: null,
+    };
+    await openRenew(renewApi({ [`get ${DETAIL_URL}`]: () => ({ status: 200, data: trial }) }));
+    fireEvent.click(
+      within(renewModal()).getByRole('radio', { name: 'Đã nhận tiền, gia hạn ngay' }),
+    );
+
+    expect(
+      await within(renewModal()).findByText('Hạn hiện tại: 10/01/2027 → Hạn mới: 10/02/2027'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: `Xác nhận đã thu ${formatVnd(500_000)} & kích hoạt` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: `Xác nhận đã thu ${formatVnd(500_000)} & gia hạn` }),
+    ).not.toBeInTheDocument();
+  });
 });

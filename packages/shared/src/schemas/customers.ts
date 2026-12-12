@@ -35,10 +35,12 @@ export const CUSTOMER_EMAIL_MAX_LENGTH = 254;
 export const CUSTOMER_NOTE_MAX_LENGTH = 1000;
 /** Độ dài tối đa của chuỗi tìm kiếm `q`. */
 export const CUSTOMER_SEARCH_MAX_LENGTH = 100;
-export const CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE = 'Chưa hỗ trợ kích hoạt khi tạo khách.';
+/** Giá trị `activation` không thuộc `CustomerActivation`. */
+export const CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE =
+  'Chọn Chờ thanh toán, Kích hoạt ngay hoặc Dùng thử.';
 /** `activation: PENDING` hoặc `ACTIVATE_NOW` mà không gửi `order`. */
 export const CUSTOMER_ORDER_REQUIRED_MESSAGE = 'Chọn gói hoặc tự nhập thời hạn.';
-/** Gửi `order` mà không chọn `activation: PENDING` hoặc `ACTIVATE_NOW`. */
+/** Gửi `order` mà không chọn `activation: PENDING` hoặc `ACTIVATE_NOW` (kể cả `TRIAL`). */
 export const CUSTOMER_ORDER_UNEXPECTED_MESSAGE =
   'Chỉ gửi đơn khi chọn Chờ thanh toán hoặc Kích hoạt ngay.';
 /** Gửi `payment` mà không chọn `activation: ACTIVATE_NOW`. */
@@ -48,10 +50,15 @@ export const CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE =
 /**
  * Chế độ kích hoạt khi tạo khách (FR-21, UX 3.4 phần 2). `PENDING` ("Chờ thanh toán", Story 2.7):
  * tạo khách chưa kích hoạt cùng một đơn chờ thanh toán. `ACTIVATE_NOW` ("Kích hoạt ngay", Story
- * 2.9): tạo khách, đơn và xác nhận đã thu (kèm `payment`) trong một transaction. Story 2.10 thêm
- * `TRIAL`.
+ * 2.9): tạo khách, đơn và xác nhận đã thu (kèm `payment`) trong một transaction. `TRIAL` ("Dùng thử
+ * N ngày", Story 2.10, FR-55): tạo khách dùng thử `license.trialDays` ngày, không có đơn (không gửi
+ * `order`, `payment`).
  */
-export const CustomerActivation = { PENDING: 'PENDING', ACTIVATE_NOW: 'ACTIVATE_NOW' } as const;
+export const CustomerActivation = {
+  PENDING: 'PENDING',
+  ACTIVATE_NOW: 'ACTIVATE_NOW',
+  TRIAL: 'TRIAL',
+} as const;
 export type CustomerActivation = (typeof CustomerActivation)[keyof typeof CustomerActivation];
 
 /** Username của khách: trim, chữ thường, chữ không dấu, số và `. _ -`; duy nhất trong khách chưa xóa. */
@@ -81,7 +88,7 @@ const maxDevicesRequired = z
 /** Số máy tối đa khi tạo. Ô trống (`undefined`, `null` của `InputNumber`) = theo `license.defaultMaxDevices`. */
 const maxDevices = maxDevicesRequired.nullish();
 
-/** Chế độ kích hoạt có đơn đi kèm (`order` bắt buộc). */
+/** Chế độ kích hoạt có đơn đi kèm (`order` bắt buộc). `TRIAL` không có đơn. */
 function withOrder(activation: CustomerActivation | undefined): boolean {
   return (
     activation === CustomerActivation.PENDING || activation === CustomerActivation.ACTIVATE_NOW
@@ -89,14 +96,15 @@ function withOrder(activation: CustomerActivation | undefined): boolean {
 }
 
 /**
- * Body của `POST /customers`: tạo khách chưa kích hoạt (chưa có hạn). Thiếu SĐT, email, ghi chú thì
- * là `null`. Không có `activation`: chỉ tạo khách (Story 2.4). `activation: PENDING` kèm `order`
+ * Body của `POST /customers`: tạo khách. Thiếu SĐT, email, ghi chú thì là `null`. Không có
+ * `activation`: chỉ tạo khách chưa kích hoạt, chưa có hạn (Story 2.4). `activation: PENDING` kèm `order`
  * (điều khoản đơn, `orderTermsSchema`): tạo khách và đơn chờ thanh toán trong một transaction
  * (Story 2.7). `activation: ACTIVATE_NOW` kèm `order` và `payment` (`orderPaymentSchema`): tạo
  * khách, đơn và xác nhận đã thu trong một transaction (Story 2.9; multipart khi có ảnh biên lai).
- * Giá trị `activation` khác bị từ chối cho tới Story 2.10 (`TRIAL`). Thiếu `order` khi có đơn, hoặc
- * `order` khi không có đơn: lỗi ở trường `order`; thiếu `payment` với `ACTIVATE_NOW`, hoặc `payment`
- * với chế độ khác: lỗi ở trường `payment`.
+ * `activation: TRIAL` (Story 2.10): tạo khách dùng thử, không có đơn, không gửi `order`, `payment`.
+ * Giá trị `activation` khác: lỗi ở trường `activation`. Thiếu `order` khi có đơn, hoặc `order` khi
+ * không có đơn (kể cả `TRIAL`): lỗi ở trường `order`; thiếu `payment` với `ACTIVATE_NOW`, hoặc
+ * `payment` với chế độ khác: lỗi ở trường `payment`.
  */
 export const customerCreateSchema = z
   .object({
@@ -296,9 +304,18 @@ export interface CustomerDetail extends CustomerListItem {
 /**
  * Phản hồi của `POST /customers`: dòng danh sách của khách mới; tạo ở chế độ "Chờ thanh toán" thì
  * có thêm đơn chờ vừa tạo (`order`), "Kích hoạt ngay" thì có đơn đã hoàn tất (khách đã kích hoạt).
- * Không có `activation` thì không có khóa `order`.
+ * Không có `activation` hoặc "Dùng thử" (khách thử, có hạn, không đơn) thì không có khóa `order`.
  */
 export type CustomerCreateResult = CustomerListItem & { order?: OrderItem };
+
+/**
+ * Phản hồi của `GET /customers/trial-days` (Story 2.10): số ngày dùng thử đang cấu hình
+ * (`license.trialDays`), cho nhãn "Dùng thử N ngày" của Drawer Tạo khách. Mọi người đã đăng nhập
+ * đọc được (`GET /settings/license` chỉ ADMIN, `GET /settings/public` không có `trialDays`).
+ */
+export interface CustomerTrialDays {
+  trialDays: number;
+}
 
 /** Phản hồi của `POST /customers/:id/reset-password`: mật khẩu tạm, chỉ trả đúng một lần. */
 export interface CustomerTempPassword {

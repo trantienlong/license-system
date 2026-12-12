@@ -244,7 +244,7 @@ describe('/api/admin/customers (e2e)', () => {
       expect(await customerCount()).toBe(before + 1);
     });
 
-    it('creates without activation and rejects TRIAL, order terms or payment without their activation', async () => {
+    it('creates without activation and rejects an unknown activation, order terms or payment without their activation', async () => {
       const plan = await createPlan(prisma);
       const created = await asA().post(CUSTOMERS_URL).send(body()).expect(201);
       expect(created.body).not.toHaveProperty('order');
@@ -253,12 +253,13 @@ describe('/api/admin/customers (e2e)', () => {
       const payment = { amountReceived: 100_000, paymentMethod: 'CASH' };
 
       const cases: [Record<string, unknown>, string, string][] = [
+        // TRIAL (Story 2.10) không có đơn: gửi order thì lỗi ở order.
         [
           { activation: 'TRIAL', order: { planId: plan.id } },
-          'activation',
-          CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
+          'order',
+          CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
         ],
-        [{ activation: 'TRIAL' }, 'activation', CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE],
+        [{ activation: 'BOGUS' }, 'activation', CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE],
         [{ activation: 'PENDING' }, 'order', CUSTOMER_ORDER_REQUIRED_MESSAGE],
         [{ order: { planId: plan.id } }, 'order', CUSTOMER_ORDER_UNEXPECTED_MESSAGE],
         [
