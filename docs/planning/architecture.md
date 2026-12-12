@@ -92,6 +92,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | jsqr · pngjs · @types/pngjs (Story 2.8, devDependency của api; ngoài danh sách mục này: giải mã ảnh QR PNG trong test để so với chuỗi EMVCo) | 1.4.0 · 7.0.0 · 6.0.5 | – |
 | autocannon · @types/autocannon (Story 3.3, devDependency của api; ngoài danh sách: đo tải check / heartbeat NFR-02, chạy bằng `pnpm --filter api test:load`, không nằm trong `pnpm test`) | 9.0.0 · 7.12.7 | – |
 | semver · @types/semver (Story 3.4, api; ngoài danh sách: so sánh semver cho UPDATE_REQUIRED, FR-71) | 7.8.6 · 7.8.0 | – |
+| @noble/ed25519 · @noble/hashes (Story 4.1, `client-sdk/reference-ts`; ngoài danh sách: xác minh Ed25519, SHA-512 và SHA-256 của dấu vân tay chạy được cả ngoài Node) | 3.3.0 · 2.5.0 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
