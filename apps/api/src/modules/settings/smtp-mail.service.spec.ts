@@ -192,6 +192,20 @@ describe('SmtpMailService', () => {
       expect(err.code).toBe(ErrorCode.SMTP_NOT_CONFIGURED);
       expect(createTransportMock).not.toHaveBeenCalled();
     });
+
+    it('answers 400 SMTP_NOT_CONFIGURED before decrypting, even when the password cannot be decrypted', async () => {
+      const { service, settings } = setup({
+        smtp: { ...SMTP, host: '' },
+        decryptError: new Error('Chuỗi mã hóa sai định dạng'),
+      });
+
+      const err = await errorOf(service.send(MESSAGE));
+
+      expect(err.getStatus()).toBe(400);
+      expect(err.code).toBe(ErrorCode.SMTP_NOT_CONFIGURED);
+      expect(settings.getSmtpWithPassword).not.toHaveBeenCalled();
+      expect(createTransportMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('sendTest', () => {
@@ -230,8 +244,14 @@ describe('SmtpMailService', () => {
       expect(JSON.stringify([err, err.details, logger.warn.mock.calls])).not.toContain(PASSWORD);
     });
 
-    it('lets SMTP_NOT_CONFIGURED through as 400 without logging', async () => {
-      const { service, logger } = setup({ smtp: { ...SMTP, host: '' } });
+    it.each([
+      ['the host is empty', {}],
+      [
+        'the host is empty and the password cannot be decrypted',
+        { decryptError: new Error('bad') },
+      ],
+    ])('lets SMTP_NOT_CONFIGURED through as 400 without logging when %s', async (_n, opts) => {
+      const { service, logger } = setup({ smtp: { ...SMTP, host: '' }, ...opts });
 
       const err = await errorOf(service.sendTest('nhan@example.com'));
 

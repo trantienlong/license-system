@@ -173,6 +173,19 @@ describe('POST /api/admin/settings/smtp/test (e2e)', () => {
     expect(smtp.messages).toHaveLength(0);
   });
 
+  it('answers 400 SMTP_NOT_CONFIGURED when the host is empty and the stored password cannot be decrypted', async () => {
+    await configureSmtp({ host: '' });
+    const row = await prisma.setting.findUniqueOrThrow({ where: { key: 'smtp' } });
+    await prisma.setting.update({
+      where: { key: 'smtp' },
+      data: { value: { ...(row.value as object), pass: 'khong-phai-ban-ma-hoa' } },
+    });
+
+    await sendTest({ to: RECIPIENT }).expect(400, SMTP_NOT_CONFIGURED);
+
+    expect(smtp.messages).toHaveLength(0);
+  });
+
   it.each([
     ['nothing is saved', null],
     ['the host is empty', { host: '' }],
