@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { DurationUnit, OrderStatus, type OrderType, PaymentMethod } from '../enums';
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, isCalendarDate } from './audit-logs';
+import { isCalendarDate } from './audit-logs';
 import { DISCOUNT_CODE_MAX_LENGTH } from './discount-codes';
 import { intInRange, optionalText, reasonText, trimmedText } from './fields';
+import { PAGING_FIELDS, checkJsonPageSize } from './paging';
 import {
   PLAN_DURATION_VALUE_MAX,
   PLAN_DURATION_VALUE_MESSAGE,
@@ -337,12 +338,12 @@ const calendarDate = z
  * Query của `GET /orders` (Story 2.12, FR-53), dùng chung cho bộ lọc trang Đơn hàng. Số trang nhận
  * chuỗi (query string) rồi đổi sang số. `from`, `to` là ngày theo giờ VN, tính cả hai đầu, so theo
  * `dateField` (mặc định ngày tạo; đơn chưa thu không khớp khi lọc theo ngày thu). `createdById` chỉ có
- * tác dụng với ADMIN (STAFF luôn chỉ thấy đơn của khách mình phụ trách). Khóa lạ bị bỏ.
+ * tác dụng với ADMIN (STAFF luôn chỉ thấy đơn của khách mình phụ trách). `format=xlsx` tải file Excel
+ * cùng bộ lọc (Story 6.1, `paging.ts`). Khóa lạ bị bỏ.
  */
 export const orderListQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1).default(1),
-    pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+    ...PAGING_FIELDS,
     status: z.enum(OrderStatus).optional(),
     planId: z.uuid().toLowerCase().optional(),
     createdById: z.uuid().toLowerCase().optional(),
@@ -353,15 +354,16 @@ export const orderListQuerySchema = z
   .refine((query) => !query.from || !query.to || query.from <= query.to, {
     path: ['to'],
     error: 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.',
-  });
+  })
+  .superRefine(checkJsonPageSize);
 export type OrderListQueryInput = z.input<typeof orderListQuerySchema>;
 export type OrderListQuery = z.output<typeof orderListQuerySchema>;
 
-/** Query của `GET /customers/:id/orders` (lịch sử giao dịch của một khách): chỉ phân trang. */
-export const customerOrdersQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-});
+/**
+ * Query của `GET /customers/:id/orders` (lịch sử giao dịch của một khách): chỉ phân trang và
+ * `format=xlsx` (Story 6.1, `paging.ts`).
+ */
+export const customerOrdersQuerySchema = z.object(PAGING_FIELDS).superRefine(checkJsonPageSize);
 export type CustomerOrdersQueryInput = z.input<typeof customerOrdersQuerySchema>;
 export type CustomerOrdersQuery = z.output<typeof customerOrdersQuerySchema>;
 

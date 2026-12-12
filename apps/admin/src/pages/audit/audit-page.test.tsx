@@ -7,11 +7,12 @@ import {
 } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ADMIN_ME,
   STAFF_ME,
   apiError,
+  captureDownloads,
   mockApi,
   renderApp,
   type FakeApi,
@@ -300,6 +301,61 @@ describe('AuditPage', () => {
         to: '2026-12-02',
       }),
     );
+  });
+
+  describe('Xuất Excel (Story 6.1)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('exports the chosen action and range without paging (TCCN 6)', async () => {
+      const saved = captureDownloads();
+      const api = await renderLoaded(
+        auditApi((config) =>
+          (config.params as { format?: string }).format === 'xlsx'
+            ? {
+                status: 200,
+                data: new Blob(['PK']),
+                headers: {
+                  'content-disposition': 'attachment; filename="nhat-ky_2026-12-04.xlsx"',
+                },
+              }
+            : listOk(config),
+        ),
+      );
+
+      await choose('Hành động', 'Tạo nhân viên');
+      const from = screen.getByPlaceholderText('Từ ngày');
+      fireEvent.mouseDown(from);
+      fireEvent.focus(from);
+      fireEvent.change(from, { target: { value: '01/12/2026' } });
+      fireEvent.keyDown(from, { key: 'Enter', code: 'Enter' });
+      const to = screen.getByPlaceholderText('Đến ngày');
+      await waitFor(() => expect(to).toHaveFocus());
+      fireEvent.change(to, { target: { value: '02/12/2026' } });
+      fireEvent.keyDown(to, { key: 'Enter', code: 'Enter' });
+      await waitFor(() =>
+        expect(lastListParams(api)).toMatchObject({
+          action: 'STAFF_CREATE',
+          from: '2026-12-01',
+          to: '2026-12-02',
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }));
+
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]!.fileName).toBe('nhat-ky_2026-12-04.xlsx');
+      const exports = api.callsTo('/audit-logs').filter((call) => call.responseType === 'blob');
+      expect(exports).toHaveLength(1);
+      expect(exports[0]!.params).toEqual({
+        action: 'STAFF_CREATE',
+        from: '2026-12-01',
+        to: '2026-12-02',
+        format: 'xlsx',
+      });
+      expect(exports[0]!.params).not.toHaveProperty('page');
+      expect(exports[0]!.params).not.toHaveProperty('pageSize');
+    });
   });
 
   it('keeps the current rows on screen while the next page loads', async () => {

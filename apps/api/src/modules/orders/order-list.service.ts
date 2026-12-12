@@ -2,18 +2,24 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   AdminRole,
   type CustomerOrdersQuery,
+  EXPORT_MAX_ROWS,
   ErrorCode,
+  ORDER_STATUS_LABELS,
+  ORDER_TYPE_LABELS,
   type OrderListItem,
   type OrderListQuery,
   type OrderPerson,
   type Paginated,
+  formatDuration,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService, type ScopeUser } from '../../common/scope/customer-scope.service';
 import { startOfVnDate, vnStartOfDayAfter } from '../../common/time/vnTime';
 import { parseUuid } from '../../common/validation/uuid';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { type ExportColumn, ExportService, rowsInIdOrder } from '../exports/export.service';
 import { ORDER_SELECT, toOrderItem } from './orders.service';
 import { type ReceiptImage, ReceiptImageService } from './receipt-image.service';
 
@@ -31,6 +37,29 @@ type ListRow = Prisma.OrderGetPayload<{ select: typeof LIST_SELECT }>;
 const ORDER_BY: Prisma.OrderOrderByWithRelationInput[] = [{ createdAt: 'desc' }, { id: 'desc' }];
 
 const PERSON_SELECT = { id: true, fullName: true } as const satisfies Prisma.AdminUserSelect;
+
+function dateOrNull(iso: string | null): Date | null {
+  return iso === null ? null : new Date(iso);
+}
+
+/** Cột của file `don-hang` (UX 3.8), cho `GET /orders` và `GET /customers/:id/orders`. */
+const EXPORT_COLUMNS: readonly ExportColumn<OrderListItem>[] = [
+  { header: 'Mã CK', width: 14, value: (item) => item.transferCode },
+  { header: 'Mã khách', width: 12, value: (item) => item.customer.code },
+  { header: 'Khách', width: 28, value: (item) => item.customer.fullName },
+  { header: 'Loại', width: 10, value: (item) => ORDER_TYPE_LABELS[item.type] },
+  {
+    header: 'Gói / thời hạn',
+    width: 20,
+    value: (item) => item.planName ?? formatDuration(item.durationValue, item.durationUnit),
+  },
+  { header: 'Thực thu', width: 14, type: 'money', value: (item) => item.amountReceived },
+  { header: 'Trạng thái', width: 18, value: (item) => ORDER_STATUS_LABELS[item.status] },
+  { header: 'Người tạo', width: 24, value: (item) => item.createdBy?.fullName ?? null },
+  { header: 'Người xác nhận', width: 24, value: (item) => item.confirmedBy?.fullName ?? null },
+  { header: 'Ngày tạo', width: 18, type: 'datetime', value: (item) => new Date(item.createdAt) },
+  { header: 'Ngày thu', width: 18, type: 'datetime', value: (item) => dateOrNull(item.paidAt) },
+];
 
 /** Paging của query: trang (từ 1) và số dòng mỗi trang. */
 type PageQuery = Pick<CustomerOrdersQuery, 'page' | 'pageSize'>;
@@ -106,6 +135,7 @@ export class OrderListService {
     private readonly prisma: PrismaService,
     private readonly scope: CustomerScopeService,
     private readonly receipts: ReceiptImageService,
+    private readonly exports: ExportService,
   ) {}
 
   /** `GET /orders`: đơn trong phạm vi khớp mọi bộ lọc, mới nhất trước, có phân trang. */
@@ -128,6 +158,27 @@ export class OrderListService {
   ): Promise<Paginated<OrderListItem>> {
     const customer = await this.scope.findCustomerOrThrow(user, rawId);
     return this.page(this.scope.orderWhere(user, { customerId: customer.id }), query, user);
+  }
+
+  /**
+   * `GET /orders?format=xlsx` (Story 6.1, FR-53): file `don-hang` của mọi đơn khớp đúng bộ lọc và phạm
+   * vi của `list`, mới nhất trước (bỏ qua `page`, `pageSize`).
+   */
+  exportList(query: OrderListQuery, user: ScopeUser, res: Response): Promise<void> {
+    return this.exportWhere(
+      this.scope.orderWhere(user, { AND: orderListFilters(query, user) }),
+      user,
+      res,
+    );
+  }
+
+  /**
+   * `GET /customers/:id/orders?format=xlsx` (Story 6.1): file `don-hang` của lịch sử giao dịch một
+   * khách. Khách ngoài phạm vi, đã xóa, không tồn tại hoặc id sai dạng: 404 trước khi gửi byte nào.
+   */
+  async exportForCustomer(rawId: string, user: ScopeUser, res: Response): Promise<void> {
+    const customer = await this.scope.findCustomerOrThrow(user, rawId);
+    await this.exportWhere(this.scope.orderWhere(user, { customerId: customer.id }), user, res);
   }
 
   /** `GET /orders/:id`: một đơn trong phạm vi, cùng dạng dòng của danh sách. */
@@ -185,6 +236,42 @@ export class OrderListService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  /**
+   * File của `where` (đã gồm phạm vi): chụp danh sách id theo thứ tự của danh sách (tối đa
+   * `EXPORT_MAX_ROWS` + 1: vượt thì 413 trước khi gửi byte nào), rồi đọc chi tiết theo lô trong phạm
+   * vi, dòng dựng bằng `toItems` như danh sách JSON.
+   */
+  private async exportWhere(
+    where: Prisma.OrderWhereInput,
+    user: ScopeUser,
+    res: Response,
+  ): Promise<void> {
+    const snapshot = await this.prisma.order.findMany({
+      where,
+      orderBy: ORDER_BY,
+      select: { id: true },
+      take: EXPORT_MAX_ROWS + 1,
+    });
+    this.exports.assertWithinLimit(snapshot.length);
+    await this.exports.stream(res, {
+      fileName: 'don-hang',
+      sheetName: 'Đơn hàng',
+      columns: EXPORT_COLUMNS,
+      rowsIterator: rowsInIdOrder(
+        snapshot.map((row) => row.id),
+        async (chunk) =>
+          this.toItems(
+            await this.prisma.order.findMany({
+              where: this.scope.orderWhere(user, { id: { in: chunk } }),
+              select: LIST_SELECT,
+            }),
+            user,
+          ),
+        (item) => item.id,
+      ),
+    });
   }
 
   /**

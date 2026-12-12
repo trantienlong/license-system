@@ -34,6 +34,7 @@ import { usePlans } from '../../api/plans';
 import { CUSTOMER_STATUS_LABELS } from '../../components/customer-color';
 import { DateTimeText } from '../../components/date-time-text';
 import { DaysLeftTag } from '../../components/days-left-tag';
+import { ExportButton } from '../../components/export-button';
 import { StaffSelect } from '../../components/staff-select';
 import { StatusTag } from '../../components/status-tag';
 import { useMe } from '../../hooks/use-me';
@@ -91,16 +92,10 @@ function hasFilters(filters: Filters): boolean {
   );
 }
 
-function toQuery(
-  filters: Filters,
-  page: number,
-  pageSize: number,
-  sort: CustomerSort,
-): CustomerListQueryInput {
+/** Bộ lọc và cách sắp xếp đang áp dụng, không có phân trang (dùng chung cho danh sách và Xuất Excel). */
+function filterQuery(filters: Filters, sort: CustomerSort) {
   const [from, to] = filters.expires ?? [];
   return {
-    page,
-    pageSize,
     sort,
     q: filters.q,
     status: filters.status,
@@ -108,7 +103,16 @@ function toQuery(
     ownerId: filters.ownerId,
     expiresFrom: from?.format(QUERY_DATE_FORMAT),
     expiresTo: to?.format(QUERY_DATE_FORMAT),
-  };
+  } satisfies CustomerListQueryInput;
+}
+
+function toQuery(
+  filters: Filters,
+  page: number,
+  pageSize: number,
+  sort: CustomerSort,
+): CustomerListQueryInput {
+  return { page, pageSize, ...filterQuery(filters, sort) };
 }
 
 function quickFilterLabel(filter: QuickFilter, counts: CustomerCounts | undefined): string {
@@ -121,8 +125,10 @@ function quickFilterLabel(filter: QuickFilter, counts: CustomerCounts | undefine
  * nhanh có số đếm do server tính theo phạm vi. ADMIN thấy thêm người tạo, người phụ trách và ô lọc
  * Người phụ trách. Cột Thao tác: [Xem] mở trang chi tiết, menu ⋯ dùng chung với trang chi tiết
  * (`CustomerActions`). Tạo khách xong thì chuyển về trang chi tiết của khách mới. ADMIN chọn được
- * nhiều dòng của trang hiện tại (Story 2.11) với thao tác hàng loạt "Chuyển người phụ trách"; đổi bộ
- * lọc, trang, sắp xếp hoặc chuyển xong thì bỏ chọn.
+ * nhiều dòng của trang hiện tại (Story 2.11) với thao tác hàng loạt "Chuyển người phụ trách" và "Xuất
+ * Excel" (các khách đã chọn, theo thứ tự đang hiển thị); đổi bộ lọc, trang, sắp xếp hoặc chuyển xong
+ * thì bỏ chọn. [Xuất Excel] ở tiêu đề tải mọi khách khớp bộ lọc và cách sắp xếp đang áp dụng (Story
+ * 6.1).
  */
 export function CustomersPage() {
   const me = useMe();
@@ -269,9 +275,12 @@ export function CustomersPage() {
         <Title level={3} style={{ margin: 0 }}>
           Khách hàng
         </Title>
-        <Button type="primary" onClick={openCreate}>
-          {CREATE_BUTTON}
-        </Button>
+        <Space>
+          <ExportButton path="/customers" params={filterQuery(filters, sort)} />
+          <Button type="primary" onClick={openCreate}>
+            {CREATE_BUTTON}
+          </Button>
+        </Space>
       </Flex>
       <Flex wrap gap={12} style={{ marginBottom: 16 }}>
         <Input.Search
@@ -339,6 +348,10 @@ export function CustomersPage() {
         <Flex align="center" gap={12} style={{ marginBottom: 16 }}>
           <Text>{`Đã chọn ${selectedRows.length} khách`}</Text>
           <Button onClick={() => setTransferOpen(true)}>Chuyển người phụ trách</Button>
+          <ExportButton
+            path="/customers"
+            params={{ ids: selectedRows.map((row) => row.id).join(','), sort }}
+          />
         </Flex>
       )}
       {customers.isPending && <Skeleton active title={false} paragraph={{ rows: 8 }} />}

@@ -61,6 +61,9 @@ export const ErrorCode = {
   // bản mới nhất hoặc tối thiểu (`PUT /settings/app`).
   APP_VERSION_TAKEN: 'APP_VERSION_TAKEN',
   APP_VERSION_IN_USE: 'APP_VERSION_IN_USE',
+  // Xuất Excel (Story 6.1, 413): bộ lọc khớp quá `EXPORT_MAX_ROWS` dòng, `details: { limit }`. Khác
+  // `PAYLOAD_TOO_LARGE` (dữ liệu gửi lên quá lớn).
+  EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

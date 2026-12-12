@@ -326,11 +326,22 @@ describe('orderListQuerySchema (Story 2.12)', () => {
       pageSize: 20,
       dateField: 'createdAt',
     });
-    expect(orderListQuerySchema.parse({ format: 'xlsx', customerId: CUSTOMER_ID })).toEqual({
+    expect(orderListQuerySchema.parse({ customerId: CUSTOMER_ID })).toEqual({
       page: 1,
       pageSize: 20,
       dateField: 'createdAt',
     });
+  });
+
+  it('keeps format=xlsx and lifts the page size cap only for it (Story 6.1)', () => {
+    expect(orderListQuerySchema.parse({ format: 'xlsx', pageSize: '500' })).toEqual({
+      page: 1,
+      pageSize: 500,
+      dateField: 'createdAt',
+      format: 'xlsx',
+    });
+    expect(fields(orderListQuerySchema.safeParse({ pageSize: '500' }))).toEqual(['pageSize']);
+    expect(fields(orderListQuerySchema.safeParse({ format: 'csv' }))).toEqual(['format']);
   });
 
   it('coerces paging and keeps every filter, lower-casing ids', () => {
@@ -394,6 +405,15 @@ describe('customerOrdersQuerySchema (Story 2.12)', () => {
     expect(
       customerOrdersQuerySchema.parse({ page: '2', pageSize: '5', status: 'PENDING' }),
     ).toEqual({ page: 2, pageSize: 5 });
+  });
+
+  it('keeps format=xlsx without a page size cap (Story 6.1)', () => {
+    expect(customerOrdersQuerySchema.parse({ format: 'xlsx', pageSize: '1000' })).toEqual({
+      page: 1,
+      pageSize: 1000,
+      format: 'xlsx',
+    });
+    expect(fields(customerOrdersQuerySchema.safeParse({ format: 'XLSX' }))).toEqual(['format']);
   });
 
   it('caps pageSize at 100 and rejects page 0', () => {

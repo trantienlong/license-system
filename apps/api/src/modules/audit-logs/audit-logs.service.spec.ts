@@ -1,4 +1,6 @@
-import { AdminRole } from '@license-system/shared';
+import { AdminRole, ErrorCode } from '@license-system/shared';
+import { exportStub } from '../../../test/support/export-stub';
+import { AppException } from '../../common/errors/app.exception';
 import type { AuditLog } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogsService, auditLogWhere } from './audit-logs.service';
@@ -77,7 +79,15 @@ describe('AuditLogsService', () => {
       adminUser: { findMany: findUsers },
       $transaction: jest.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
     } as unknown as PrismaService;
-    return { service: new AuditLogsService(prisma), count, findMany, groupBy, findUsers };
+    const exported = exportStub();
+    return {
+      service: new AuditLogsService(prisma, exported.exports),
+      count,
+      findMany,
+      groupBy,
+      findUsers,
+      exported,
+    };
   }
 
   it('lists a page, newest first, with string ids, ISO dates and actor names', async () => {
@@ -176,5 +186,124 @@ describe('AuditLogsService', () => {
 
     await expect(service.actors()).resolves.toEqual([]);
     expect(findUsers).not.toHaveBeenCalled();
+  });
+
+  describe('export (Story 6.1)', () => {
+    const RES = { fake: 'response' };
+
+    it('snapshots the ids of the filters, newest first, then writes the nhat-ky file', async () => {
+      const userA = { id: ACTOR_A, username: 'an', fullName: 'Trần Văn An' };
+      const rows = [
+        row({
+          id: 9007199254740993n,
+          actorId: ACTOR_A,
+          action: 'STAFF_CREATE',
+          entityType: 'AdminUser',
+          entityId: 'staff-1',
+          ip: '1.2.3.4',
+          before: null,
+          after: { username: 'an', nested: { a: 1 } },
+          createdAt: new Date('2026-12-02T16:30:00.000Z'),
+        }),
+        row({ id: 7n, actorId: ACTOR_GONE, action: 'OLD_ACTION', entityType: 'Legacy' }),
+        row({ id: 5n }),
+      ];
+      const { service, findMany, findUsers, exported } = makeService(rows, [userA]);
+      findMany.mockResolvedValueOnce(rows.map((r) => ({ id: r.id })));
+
+      await service.export({ action: 'STAFF_CREATE', from: '2026-12-02' }, RES as never);
+
+      expect(findMany).toHaveBeenNthCalledWith(1, {
+        where: {
+          action: 'STAFF_CREATE',
+          createdAt: { gte: new Date('2026-12-01T17:00:00.000Z') },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+        take: 50_001,
+      });
+      expect(findMany).toHaveBeenNthCalledWith(2, {
+        where: { id: { in: [9007199254740993n, 7n, 5n] } },
+      });
+      expect(findUsers).toHaveBeenCalledTimes(1);
+      expect(exported.captured).toEqual([
+        {
+          res: RES,
+          fileName: 'nhat-ky',
+          sheetName: 'Nhật ký',
+          headers: [
+            'ID',
+            'Thời gian',
+            'Người thực hiện',
+            'Hành động',
+            'Đối tượng',
+            'Mã đối tượng',
+            'IP',
+            'Trước',
+            'Sau',
+          ],
+          rows: [
+            [
+              '9007199254740993',
+              new Date('2026-12-02T16:30:00.000Z'),
+              'Trần Văn An (an)',
+              'Tạo nhân viên',
+              'Tài khoản admin',
+              'staff-1',
+              '1.2.3.4',
+              null,
+              '{"username":"an","nested":{"a":1}}',
+            ],
+            [
+              '7',
+              new Date('2026-12-02T01:00:00.000Z'),
+              'Tài khoản đã xóa',
+              'OLD_ACTION',
+              'Legacy',
+              'e1',
+              null,
+              null,
+              null,
+            ],
+            [
+              '5',
+              new Date('2026-12-02T01:00:00.000Z'),
+              'Hệ thống',
+              'Tạo Admin đầu tiên',
+              'Tài khoản admin',
+              'e1',
+              null,
+              null,
+              null,
+            ],
+          ],
+        },
+      ]);
+    });
+
+    it('exports only the rows of one customer when customerId is given', async () => {
+      const customerId = '7a2d0000-0000-4000-8000-000000000001';
+      const { service, findMany } = makeService([], []);
+
+      await service.export({ customerId }, RES as never);
+
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { customerId }, take: 50_001 }),
+      );
+    });
+
+    it('answers 413 EXPORT_TOO_LARGE before streaming when over 50.000 rows match', async () => {
+      const { service, findMany, exported } = makeService([], []);
+      findMany.mockResolvedValueOnce(Array.from({ length: 50_001 }, (_, i) => ({ id: BigInt(i) })));
+
+      const err = await service.export({}, RES as never).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(AppException);
+      expect((err as AppException).getStatus()).toBe(413);
+      expect((err as AppException).code).toBe(ErrorCode.EXPORT_TOO_LARGE);
+      expect((err as AppException).details).toEqual({ limit: 50_000 });
+      expect(exported.stub.stream).not.toHaveBeenCalled();
+      expect(findMany).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -27,6 +27,15 @@ describe('notificationListQuerySchema', () => {
     ).toEqual({ page: 2, pageSize: 10 });
   });
 
+  it('keeps format=xlsx without a page size cap (Story 6.1)', () => {
+    expect(notificationListQuerySchema.parse({ format: 'xlsx', pageSize: '101' })).toEqual({
+      page: 1,
+      pageSize: 101,
+      format: 'xlsx',
+    });
+    expect(issuePaths({ format: 'pdf' })).toEqual(['format']);
+  });
+
   it('accepts the largest page size', () => {
     expect(notificationListQuerySchema.parse({ pageSize: String(MAX_PAGE_SIZE) }).pageSize).toBe(
       MAX_PAGE_SIZE,

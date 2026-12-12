@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -28,6 +29,7 @@ import {
   type OrderListItem,
   type Paginated,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
@@ -51,6 +53,8 @@ import { CustomersService } from './customers.service';
  * (`CustomerScopeService`). Class không có `@Roles`: mọi người đã đăng nhập đều gọi được, trừ các
  * route có `@Roles(ADMIN)` riêng (đặt hạn tùy chỉnh, chuyển người phụ trách; STAFF nhận 403 trước khi
  * body được kiểm). Khách ngoài phạm vi, đã xóa, không tồn tại hoặc id sai dạng: 404 `NOT_FOUND`.
+ * Các danh sách nhận `format=xlsx` (Story 6.1): cùng bộ lọc, phạm vi và lỗi, trả file Excel thay cho
+ * JSON (ghi thẳng vào response, `@Res({ passthrough: true })`).
  */
 @Controller('admin/customers')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -60,9 +64,16 @@ export class CustomersController {
     private readonly orderList: OrderListService,
   ) {}
 
+  /** Danh sách khách; `format=xlsx`: file `khach-hang` (kèm `ids` để xuất các khách đã chọn). */
   @Get()
-  list(@Query() query: CustomerListQueryDto, @CurrentUser() me: AdminMe): Promise<CustomerList> {
-    return this.customers.list(query, me);
+  list(
+    @Query() query: CustomerListQueryDto,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<CustomerList | void> {
+    return query.format === 'xlsx'
+      ? this.customers.export(query, me, res)
+      : this.customers.list(query, me);
   }
 
   /**
@@ -172,26 +183,35 @@ export class CustomersController {
     return this.customers.resetPassword(id, me);
   }
 
-  /** Nhật ký của khách (dòng có `customerId` của khách), mới nhất trước. */
+  /**
+   * Nhật ký của khách (dòng có `customerId` của khách), mới nhất trước; `format=xlsx`: file
+   * `nhat-ky`.
+   */
   @Get(':id/audit')
   audit(
     @Param('id') id: string,
     @Query() query: CustomerAuditQueryDto,
     @CurrentUser() me: AdminMe,
-  ): Promise<Paginated<AuditLogItem>> {
-    return this.customers.auditLog(id, query, me);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Paginated<AuditLogItem> | void> {
+    return query.format === 'xlsx'
+      ? this.customers.exportAuditLog(id, me, res)
+      : this.customers.auditLog(id, query, me);
   }
 
   /**
    * Lịch sử giao dịch của khách (Story 2.12, FR-51): mọi đơn của khách, mới nhất trước, có phân trang,
-   * cùng dạng dòng của `GET /orders`. Chỉ đọc.
+   * cùng dạng dòng của `GET /orders`. Chỉ đọc. `format=xlsx`: file `don-hang`.
    */
   @Get(':id/orders')
   orders(
     @Param('id') id: string,
     @Query() query: CustomerOrdersQueryDto,
     @CurrentUser() me: AdminMe,
-  ): Promise<Paginated<OrderListItem>> {
-    return this.orderList.listForCustomer(id, query, me);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Paginated<OrderListItem> | void> {
+    return query.format === 'xlsx'
+      ? this.orderList.exportForCustomer(id, me, res)
+      : this.orderList.listForCustomer(id, query, me);
   }
 }

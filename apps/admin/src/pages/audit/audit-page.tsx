@@ -11,6 +11,7 @@ import {
   Alert,
   DatePicker,
   Empty,
+  Flex,
   Form,
   Select,
   Skeleton,
@@ -24,6 +25,7 @@ import { useState } from 'react';
 import { useAuditActors, useAuditLogs } from '../../api/audit-logs';
 import { AuditDiff } from '../../components/audit-diff';
 import { DateTimeText } from '../../components/date-time-text';
+import { ExportButton } from '../../components/export-button';
 import { apiErrorMessage } from '../../utils/api-error';
 import { actorName, actorText } from '../../utils/audit-actor';
 import { labelOf } from '../../utils/label-of';
@@ -54,17 +56,20 @@ const ENTITY_TYPE_OPTIONS = Object.entries(AUDIT_ENTITY_TYPE_LABELS).map(([value
   label,
 }));
 
-function toQuery(filters: AuditFilterValues, page: number, pageSize: number): AuditLogQuery {
+/** Bộ lọc đang áp dụng, không có phân trang (dùng chung cho danh sách và Xuất Excel). */
+function filterQuery(filters: AuditFilterValues) {
   const [from, to] = filters.range ?? [];
   return {
-    page,
-    pageSize,
     actorId: filters.actorId,
     action: filters.action,
     entityType: filters.entityType,
     from: from?.format(QUERY_DATE_FORMAT),
     to: to?.format(QUERY_DATE_FORMAT),
-  };
+  } satisfies Partial<AuditLogQuery>;
+}
+
+function toQuery(filters: AuditFilterValues, page: number, pageSize: number): AuditLogQuery {
+  return { page, pageSize, ...filterQuery(filters) };
 }
 
 const COLUMNS: TableColumnsType<AuditLogItem> = [
@@ -103,7 +108,8 @@ const COLUMNS: TableColumnsType<AuditLogItem> = [
 
 /**
  * Trang Nhật ký (chỉ ADMIN, UX mục 3.12): bảng chỉ đọc, lọc theo người thực hiện, hành động, đối
- * tượng, khoảng ngày; phân trang ở server. Mở rộng một dòng để xem trường trước / sau.
+ * tượng, khoảng ngày; phân trang ở server. Mở rộng một dòng để xem trường trước / sau. [Xuất Excel]
+ * tải mọi dòng khớp bộ lọc đang áp dụng (Story 6.1).
  */
 export function AuditPage() {
   const [filters, setFilters] = useState<AuditFilterValues>({});
@@ -120,7 +126,12 @@ export function AuditPage() {
 
   return (
     <>
-      <Title level={3}>Nhật ký</Title>
+      <Flex justify="space-between" align="center" style={{ marginBottom: 16 }}>
+        <Title level={3} style={{ margin: 0 }}>
+          Nhật ký
+        </Title>
+        <ExportButton path="/audit-logs" params={filterQuery(filters)} />
+      </Flex>
       <Form<AuditFilterValues>
         name="audit-filter"
         layout="inline"

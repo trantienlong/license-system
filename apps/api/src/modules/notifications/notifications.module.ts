@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ExportsModule } from '../exports/exports.module';
 import { SettingsModule } from '../settings/settings.module';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsCron } from './notifications.cron';
@@ -11,11 +12,12 @@ import { NotificationsService } from './notifications.service';
  * `SettingsModule`). Export service (đường ghi và đẩy realtime, dùng bởi xác nhận đơn) và gateway
  * (`StaffModule` ngắt socket khi tắt / xóa nhân viên). Chỉ import `SettingsModule` (module này chỉ kéo
  * `FilesModule`, `LicenseSignerModule`), không import module nghiệp vụ nào khác, để `OrdersModule`,
- * `CustomersModule`, `StaffModule` import được mà không vòng. PrismaService, AccessTokenService,
- * AdminUserCache, CustomerScopeService, CLOCK, ENV lấy từ module toàn cục.
+ * `CustomersModule`, `StaffModule` import được mà không vòng; `ExportsModule` (file Excel của danh
+ * sách, Story 6.1) không import module nào. PrismaService, AccessTokenService, AdminUserCache,
+ * CustomerScopeService, CLOCK, ENV lấy từ module toàn cục.
  */
 @Module({
-  imports: [SettingsModule],
+  imports: [SettingsModule, ExportsModule],
   controllers: [NotificationsController],
   providers: [NotificationsService, NotificationsGateway, NotificationsCron],
   exports: [NotificationsService, NotificationsGateway],

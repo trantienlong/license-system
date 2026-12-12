@@ -98,6 +98,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | socket.io (Story 5.2, api; ngoài danh sách: import kiểu `Server` / `Socket` cho gateway và `AdminIoAdapter`) | 4.8.3 | Ghim đúng bản `@nestjs/platform-socket.io` 11.2.12 kéo về để chỉ có một bản |
 | socket.io-client (Story 5.2: admin; devDependency của api để e2e kết nối gateway như web admin) | 4.8.4 | – |
 | @ant-design/icons (Story 5.2, admin; ngoài danh sách: icon chuông và icon theo loại thông báo, UX 3.11) | 6.3.4 | Ghim đúng bản antd 6.7.2 đang kéo về để chỉ có một bản |
+| exceljs (Story 6.1) | 4.4.0 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).

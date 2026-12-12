@@ -1,4 +1,5 @@
 import { type AdminMe, AuditAction, AuditEntityType, ErrorCode } from '@license-system/shared';
+import { exportStub } from '../../../test/support/export-stub';
 import type { AuditService } from '../../common/audit/audit.service';
 import type { AdminUserCache } from '../../common/auth/admin-user.cache';
 import { AppException } from '../../common/errors/app.exception';
@@ -60,9 +61,12 @@ function setup({ existing = staffRow() as unknown, createError = null as unknown
     customer: { count: jest.fn(() => Promise.resolve(0)) },
   };
   const prisma = {
-    adminUser: { findFirst: jest.fn(() => Promise.resolve(existing)) },
-    order: { groupBy: jest.fn(() => Promise.resolve([])) },
-    customer: { groupBy: jest.fn(() => Promise.resolve([])) },
+    adminUser: {
+      findFirst: jest.fn(() => Promise.resolve(existing)),
+      findMany: jest.fn(() => Promise.resolve([] as unknown[])),
+    },
+    order: { groupBy: jest.fn(() => Promise.resolve([] as unknown[])) },
+    customer: { groupBy: jest.fn(() => Promise.resolve([] as unknown[])) },
     $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => {
       steps.push('begin');
       return fn(tx).then((result) => {
@@ -85,6 +89,7 @@ function setup({ existing = staffRow() as unknown, createError = null as unknown
   };
   const users = { invalidate: jest.fn(() => steps.push('invalidate')) };
   const gateway = { disconnectUser: jest.fn(() => steps.push('disconnect')) };
+  const exported = exportStub();
   const service = new StaffService(
     prisma as unknown as PrismaService,
     new CustomerScopeService(prisma as unknown as PrismaService),
@@ -93,8 +98,9 @@ function setup({ existing = staffRow() as unknown, createError = null as unknown
     users as unknown as AdminUserCache,
     { now: () => NOW },
     gateway as unknown as NotificationsGateway,
+    exported.exports,
   );
-  return { service, prisma, tx, audit, refreshTokens, users, gateway, steps };
+  return { service, prisma, tx, audit, refreshTokens, users, gateway, steps, exported };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -116,6 +122,80 @@ const CREATE = {
   commissionRate: 10.5,
   isActive: true,
 };
+
+describe('StaffService.export (Story 6.1)', () => {
+  const RES = { fake: 'response' };
+  const OTHER_ID = '6f1c0000-0000-4000-8000-000000000003';
+
+  it('writes the nhan-vien file of every staff of the list, newest first, with the month stats', async () => {
+    const { service, prisma, exported } = setup();
+    const rows = [
+      staffRow(),
+      staffRow({
+        id: OTHER_ID,
+        username: 'binh',
+        fullName: 'Lê Văn Bình',
+        phone: '0901 234 567',
+        isActive: false,
+        commissionRate: new Prisma.Decimal('7.25'),
+      }),
+    ];
+    prisma.adminUser.findMany
+      .mockResolvedValueOnce(rows.map((row) => ({ id: row.id })))
+      .mockResolvedValueOnce([rows[1], rows[0]]);
+    prisma.order.groupBy.mockResolvedValueOnce([
+      { creditedToId: STAFF_ID, _count: { _all: 3 }, _sum: { amountReceived: 1_234_567 } },
+    ]);
+    prisma.customer.groupBy.mockResolvedValueOnce([{ ownerId: OTHER_ID, _count: { _all: 4 } }]);
+
+    await service.export(ADMIN, RES as never);
+
+    const calls = prisma.adminUser.findMany.mock.calls as unknown as [Record<string, unknown>][];
+    expect(calls[0]![0]).toEqual({
+      where: { role: 'STAFF', deletedAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+      take: 50_001,
+    });
+    expect(calls[1]![0]).toMatchObject({
+      where: { AND: [{ role: 'STAFF', deletedAt: null }, { id: { in: [STAFF_ID, OTHER_ID] } }] },
+    });
+    expect(exported.captured).toEqual([
+      {
+        res: RES,
+        fileName: 'nhan-vien',
+        sheetName: 'Nhân viên',
+        headers: [
+          'Họ tên',
+          'Tên đăng nhập',
+          'SĐT',
+          'Kích hoạt',
+          'Tỉ lệ HH',
+          'Số khách',
+          'Số đơn tháng',
+          'Doanh thu tháng',
+        ],
+        rows: [
+          ['Nguyễn Văn An', 'an.nguyen', null, 'Bật', '10,5%', 0, 3, 1_234_567],
+          ['Lê Văn Bình', 'binh', '0901 234 567', 'Tắt', '7,25%', 4, 0, 0],
+        ],
+      },
+    ]);
+  });
+
+  it('answers 413 before streaming when over 50.000 staff match', async () => {
+    const { service, prisma, exported } = setup();
+    prisma.adminUser.findMany.mockResolvedValueOnce(
+      Array.from({ length: 50_001 }, (_, i) => ({ id: String(i) })),
+    );
+
+    const err = await service.export(ADMIN, RES as never).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(AppException);
+    expect((err as AppException).code).toBe(ErrorCode.EXPORT_TOO_LARGE);
+    expect(exported.stub.stream).not.toHaveBeenCalled();
+  });
+});
 
 describe('StaffService.create', () => {
   it('answers USERNAME_TAKEN without hashing or writing when a live account has the username', async () => {

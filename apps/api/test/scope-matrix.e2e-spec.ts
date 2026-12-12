@@ -144,8 +144,9 @@ function rows(method: Method, path: string, expected: Record<Role, number>, body
 }
 
 const ROWS: ScopeRow[] = [
-  // Nhân viên (Story 1.10): chỉ ADMIN.
+  // Nhân viên (Story 1.10): chỉ ADMIN. File Excel (Story 6.1) cùng quyền.
   ...rows('GET', '/api/admin/staff', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows('GET', '/api/admin/staff?format=xlsx', { staffA: 403, staffB: 403, admin: 200 }),
   ...rows(
     'POST',
     '/api/admin/staff',
@@ -192,6 +193,8 @@ const ROWS: ScopeRow[] = [
   // customers.e2e-spec.ts). Tạo khách thành công cho cả ba vai trò nên mỗi vai trò một dòng với
   // username riêng.
   ...rows('GET', '/api/admin/customers', { staffA: 200, staffB: 200, admin: 200 }),
+  // File Excel của danh sách khách (Story 6.1): cùng phạm vi, nội dung kiểm ở exports.e2e-spec.ts.
+  ...rows('GET', '/api/admin/customers?format=xlsx', { staffA: 200, staffB: 200, admin: 200 }),
   ...ROLES.map((role): ScopeRow => ({
     method: 'POST',
     path: '/api/admin/customers',
@@ -246,6 +249,11 @@ const ROWS: ScopeRow[] = [
     admin: 200,
   }),
   ...rows('GET', '/api/admin/customers/:customerA/audit', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/audit?format=xlsx', {
     staffA: 200,
     staffB: 404,
     admin: 200,
@@ -399,7 +407,13 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+  ...rows('GET', '/api/admin/customers/:customerA/orders?format=xlsx', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
   ...rows('GET', '/api/admin/orders', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/orders?format=xlsx', { staffA: 200, staffB: 200, admin: 200 }),
   ...rows('GET', '/api/admin/orders/:orderA', { staffA: 200, staffB: 404, admin: 200 }),
   ...rows('GET', '/api/admin/orders/:orderWithImageA/receipt-image', {
     staffA: 200,
@@ -411,6 +425,9 @@ const ROWS: ScopeRow[] = [
     staffB: 403,
     admin: 200,
   }),
+
+  // Nhật ký (Story 1.8): chỉ ADMIN. File Excel (Story 6.1) cùng quyền.
+  ...rows('GET', '/api/admin/audit-logs?format=xlsx', { staffA: 403, staffB: 403, admin: 200 }),
 
   // Khóa công khai license (Story 3.1): chỉ ADMIN, chỉ đọc, không dính dữ liệu khách.
   ...rows('GET', '/api/admin/settings/public-key', { staffA: 403, staffB: 403, admin: 200 }),
@@ -503,6 +520,7 @@ const ROWS: ScopeRow[] = [
   // Thông báo web (Story 5.2): mọi người đã đăng nhập, chỉ thông báo của chính mình (kể cả ADMIN).
   // Đánh dấu đã đọc: mỗi vai trò 200 với thông báo của mình (lặp lại được), 404 với của người khác.
   ...rows('GET', '/api/admin/notifications', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/notifications?format=xlsx', { staffA: 200, staffB: 200, admin: 200 }),
   ...rows('GET', '/api/admin/notifications/unread-count', { staffA: 200, staffB: 200, admin: 200 }),
   {
     method: 'POST',

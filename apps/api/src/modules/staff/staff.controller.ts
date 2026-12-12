@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -18,6 +19,7 @@ import {
   type StaffItem,
   type StaffTempPassword,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
@@ -35,12 +37,14 @@ import { StaffService } from './staff.service';
 export class StaffController {
   constructor(private readonly staff: StaffService) {}
 
+  /** Danh sách nhân viên; `format=xlsx` (Story 6.1): file `nhan-vien`, bỏ qua phân trang. */
   @Get()
   list(
     @Query() query: StaffListQueryDto,
     @CurrentUser() me: AdminMe,
-  ): Promise<Paginated<StaffItem>> {
-    return this.staff.list(query, me);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Paginated<StaffItem> | void> {
+    return query.format === 'xlsx' ? this.staff.export(me, res) : this.staff.list(query, me);
   }
 
   @Post()

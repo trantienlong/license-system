@@ -5,7 +5,7 @@ import {
   ADMIN_PASSWORD_MIN_LENGTH,
   ADMIN_USERNAME_MAX_LENGTH,
 } from './admin-auth';
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, type Paginated, isCalendarDate } from './audit-logs';
+import { isCalendarDate } from './audit-logs';
 import {
   REASON_MAX_LENGTH,
   fullNameText,
@@ -22,6 +22,7 @@ import {
   orderPaymentSchema,
   orderTermsSchema,
 } from './orders';
+import { MAX_PAGE_SIZE, PAGING_FIELDS, type Paginated, checkJsonPageSize } from './paging';
 import { PLAN_MAX_DEVICES_MAX, PLAN_MAX_DEVICES_MESSAGE } from './plans';
 
 /**
@@ -222,11 +223,11 @@ export interface CustomerTransferOwnerResult {
   transferred: number;
 }
 
-/** Query của `GET /customers/:id/audit` (nhật ký của một khách). Số trang nhận chuỗi rồi đổi sang số. */
-export const customerAuditQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-});
+/**
+ * Query của `GET /customers/:id/audit` (nhật ký của một khách). Số trang nhận chuỗi rồi đổi sang số;
+ * `format=xlsx` tải file Excel (Story 6.1, `paging.ts`).
+ */
+export const customerAuditQuerySchema = z.object(PAGING_FIELDS).superRefine(checkJsonPageSize);
 export type CustomerAuditQueryInput = z.input<typeof customerAuditQuerySchema>;
 export type CustomerAuditQuery = z.output<typeof customerAuditQuerySchema>;
 
@@ -244,6 +245,17 @@ export const CustomerStatusFilter = {
   LOCKED: CustomerStatus.LOCKED,
 } as const;
 export type CustomerStatusFilter = (typeof CustomerStatusFilter)[keyof typeof CustomerStatusFilter];
+
+/** Nhãn tiếng Việt của trạng thái khách (thẻ lọc, Tag trạng thái, cột Trạng thái của file xuất). */
+export const CUSTOMER_STATUS_LABELS: Readonly<Record<CustomerStatus, string>> = Object.freeze({
+  ACTIVE: 'Đang hoạt động',
+  TRIAL: 'Dùng thử',
+  EXPIRING_SOON: 'Sắp hết hạn',
+  EXPIRED: 'Hết hạn',
+  LOCKED: 'Bị khóa',
+  PENDING_PAYMENT: 'Chờ thanh toán',
+  DELETED: 'Đã xóa',
+});
 
 /** Cách sắp xếp danh sách khách: `cột:chiều`. Khách chưa có hạn / chưa đăng nhập luôn ở cuối. */
 export const CUSTOMER_SORTS = [
@@ -265,15 +277,37 @@ const calendarDate = z
   .string()
   .refine(isCalendarDate, { error: 'Ngày không hợp lệ, cần dạng YYYY-MM-DD.' });
 
+/** Số khách tối đa của `ids` (xuất các khách đã chọn: tối đa một trang danh sách). */
+export const CUSTOMER_EXPORT_IDS_MAX = MAX_PAGE_SIZE;
+export const CUSTOMER_EXPORT_IDS_MESSAGE = 'Khách không hợp lệ.';
+
+/**
+ * `ids` của `GET /customers?format=xlsx` (xuất các khách đã chọn, Story 6.1): chuỗi id cách nhau dấu
+ * phẩy (khoảng trắng hai bên mỗi id bị bỏ) thành mảng 1 đến `CUSTOMER_EXPORT_IDS_MAX` UUID chữ
+ * thường. id sai dạng, rỗng hoặc quá nhiều id: lỗi ở `ids`.
+ */
+const exportIds = z
+  .string({ error: CUSTOMER_EXPORT_IDS_MESSAGE })
+  .transform((value) => value.split(',').map((id) => id.trim()))
+  .pipe(
+    z
+      .array(z.uuid({ error: CUSTOMER_EXPORT_IDS_MESSAGE }).toLowerCase())
+      .min(1, { error: CUSTOMER_EXPORT_IDS_MESSAGE })
+      .max(CUSTOMER_EXPORT_IDS_MAX, {
+        error: `Xuất tối đa ${CUSTOMER_EXPORT_IDS_MAX} khách đã chọn mỗi lần.`,
+      }),
+  );
+
 /**
  * Query của `GET /customers`. Số trang nhận chuỗi (query string) rồi đổi sang số. `q` được trim,
  * rỗng thì không lọc. `expiresFrom`, `expiresTo` là ngày theo giờ VN, tính cả hai đầu. `ownerId`
- * chỉ có tác dụng với ADMIN (STAFF luôn chỉ thấy khách của mình). Khóa lạ bị bỏ.
+ * chỉ có tác dụng với ADMIN (STAFF luôn chỉ thấy khách của mình). `format=xlsx` tải file Excel cùng
+ * bộ lọc, phạm vi và `sort` (Story 6.1, `paging.ts`); `ids` (chuỗi id cách nhau dấu phẩy) chỉ có tác
+ * dụng khi xuất: thêm điều kiện "id thuộc danh sách" (vẫn trong phạm vi). Khóa lạ bị bỏ.
  */
 export const customerListQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1).default(1),
-    pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+    ...PAGING_FIELDS,
     q: z
       .string()
       .trim()
@@ -288,11 +322,13 @@ export const customerListQuerySchema = z
     expiresFrom: calendarDate.optional(),
     expiresTo: calendarDate.optional(),
     sort: z.enum(CUSTOMER_SORTS).default(DEFAULT_CUSTOMER_SORT),
+    ids: exportIds.optional(),
   })
   .refine(
     (query) => !query.expiresFrom || !query.expiresTo || query.expiresFrom <= query.expiresTo,
     { path: ['expiresTo'], error: 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.' },
-  );
+  )
+  .superRefine(checkJsonPageSize);
 export type CustomerListQueryInput = z.input<typeof customerListQuerySchema>;
 export type CustomerListQuery = z.output<typeof customerListQuerySchema>;
 

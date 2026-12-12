@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { type AdminMe, ErrorCode, NotificationEvent } from '@license-system/shared';
 import type { AdminUserCache, CachedAdminUser } from '../../common/auth/admin-user.cache';
+import { exportStub } from '../../../test/support/export-stub';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
@@ -80,14 +81,16 @@ function setup({ users = new Map<string, CachedAdminUser>() } = {}) {
   };
   const cache = { get: jest.fn((id: string) => Promise.resolve(users.get(id) ?? null)) };
   const gateway = { emitToUser: jest.fn() };
+  const exported = exportStub();
   const service = new NotificationsService(
     prisma as unknown as PrismaService,
     new CustomerScopeService(prisma as unknown as PrismaService),
     cache as unknown as AdminUserCache,
     gateway as unknown as NotificationsGateway,
     { now: () => NOW },
+    exported.exports,
   );
-  return { service, prisma, notification, cache, gateway };
+  return { service, prisma, notification, cache, gateway, exported };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -154,6 +157,80 @@ describe('NotificationsService visibility', () => {
       page: 1,
       pageSize: 10,
     });
+  });
+});
+
+describe('NotificationsService.export (Story 6.1)', () => {
+  const RES = { fake: 'response' };
+
+  it('snapshots the visible notifications newest first, then writes the thong-bao file', async () => {
+    const { service, notification, exported } = setup();
+    const other = row({
+      id: 'n2',
+      type: 'SYSTEM',
+      title: 'Hệ thống',
+      body: 'Bảo trì',
+      customerId: null,
+      customer: null,
+      readAt: new Date('2026-12-15T05:00:00Z'),
+    });
+    notification.findMany
+      .mockResolvedValueOnce([{ id: NOTIFICATION_ID }, { id: 'n2' }])
+      .mockResolvedValueOnce([other, row()]);
+
+    await service.export(STAFF, RES as never);
+
+    const calls = notification.findMany.mock.calls as unknown as [Record<string, unknown>][];
+    expect(calls[0]![0]).toEqual({
+      where: staffVisible(),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+      take: 50_001,
+    });
+    expect(calls[1]![0]).toMatchObject({
+      where: staffVisible({ id: { in: [NOTIFICATION_ID, 'n2'] } }),
+    });
+    expect(exported.captured).toEqual([
+      {
+        res: RES,
+        fileName: 'thong-bao',
+        sheetName: 'Thông báo',
+        headers: ['Thời gian', 'Loại', 'Tiêu đề', 'Nội dung', 'Mã khách', 'Khách', 'Đã đọc lúc'],
+        rows: [
+          [
+            new Date('2026-12-15T04:55:00Z'),
+            'Sắp hết hạn',
+            'Sắp hết hạn',
+            'Khách KH000001 còn 2 ngày.',
+            'KH000001',
+            'Khách Một',
+            null,
+          ],
+          [
+            new Date('2026-12-15T04:55:00Z'),
+            'Hệ thống',
+            'Hệ thống',
+            'Bảo trì',
+            null,
+            null,
+            new Date('2026-12-15T05:00:00Z'),
+          ],
+        ],
+      },
+    ]);
+    expect(notification.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 413 before streaming when over 50.000 notifications are visible', async () => {
+    const { service, notification, exported } = setup();
+    notification.findMany.mockResolvedValueOnce(
+      Array.from({ length: 50_001 }, (_, i) => ({ id: String(i) })),
+    );
+
+    const err = await errorOf(service.export(STAFF, RES as never));
+
+    expect(err.code).toBe(ErrorCode.EXPORT_TOO_LARGE);
+    expect(exported.stub.stream).not.toHaveBeenCalled();
   });
 });
 

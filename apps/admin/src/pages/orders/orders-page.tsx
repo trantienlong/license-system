@@ -24,6 +24,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useOrders } from '../../api/orders';
 import { usePlans } from '../../api/plans';
+import { ExportButton } from '../../components/export-button';
 import { orderColumns, type OrderColumnKey } from '../../components/order-columns';
 import { StaffSelect } from '../../components/staff-select';
 import { useMe } from '../../hooks/use-me';
@@ -89,25 +90,29 @@ function hasFilters(filters: Filters): boolean {
   );
 }
 
-function toQuery(filters: Filters, page: number, pageSize: number): OrderListQueryInput {
+/** Bộ lọc đang áp dụng, không có phân trang (dùng chung cho danh sách và Xuất Excel). */
+function filterQuery(filters: Filters) {
   const [from, to] = filters.dates ?? [];
   return {
-    page,
-    pageSize,
     status: filters.status,
     dateField: filters.dateField,
     from: from?.format(QUERY_DATE_FORMAT),
     to: to?.format(QUERY_DATE_FORMAT),
     planId: filters.planId,
     createdById: filters.createdById,
-  };
+  } satisfies OrderListQueryInput;
+}
+
+function toQuery(filters: Filters, page: number, pageSize: number): OrderListQueryInput {
+  return { page, pageSize, ...filterQuery(filters) };
 }
 
 /**
  * Trang Đơn hàng `/orders` (Story 2.12, FR-53, UX 3.8): mọi đơn trong phạm vi, mới nhất trước, lọc và
  * phân trang ở server. Bộ lọc: Trạng thái, Theo ngày (ngày tạo / ngày thu) + khoảng ngày, Gói; ADMIN
  * có thêm Người tạo (STAFF luôn chỉ thấy đơn của khách mình). Đổi bộ lọc thì về trang 1. Bấm tên khách
- * mở trang chi tiết khách; cột Thao tác dùng chung với tab Giao dịch (`OrderActions`).
+ * mở trang chi tiết khách; cột Thao tác dùng chung với tab Giao dịch (`OrderActions`). [Xuất Excel]
+ * tải mọi đơn khớp bộ lọc đang áp dụng (Story 6.1).
  */
 export function OrdersPage() {
   const me = useMe();
@@ -138,6 +143,7 @@ export function OrdersPage() {
         <Title level={3} style={{ margin: 0 }}>
           Đơn hàng
         </Title>
+        <ExportButton path="/orders" params={filterQuery(filters)} />
       </Flex>
       <Flex wrap gap={12} style={{ marginBottom: 16 }}>
         <Select

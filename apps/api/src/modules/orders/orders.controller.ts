@@ -72,14 +72,18 @@ export class OrdersController {
    * Danh sách đơn trong phạm vi (Story 2.12, FR-53), mới nhất trước, có phân trang. Lọc theo
    * `status`, `planId`, `createdById` (bỏ qua với STAFF), khoảng ngày VN `from`–`to` theo `dateField`
    * (`createdAt` mặc định hoặc `paidAt`). STAFF không nhận `creditedToId`, `commissionRate` của đơn
-   * tính doanh số cho người khác. Chỉ đọc.
+   * tính doanh số cho người khác. Chỉ đọc. `format=xlsx` (Story 6.1): file `don-hang` cùng bộ lọc và
+   * phạm vi, bỏ qua phân trang.
    */
   @Get()
   list(
     @Query() query: OrderListQueryDto,
     @CurrentUser() me: AdminMe,
-  ): Promise<Paginated<OrderListItem>> {
-    return this.orderList.list(query, me);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Paginated<OrderListItem> | void> {
+    return query.format === 'xlsx'
+      ? this.orderList.exportList(query, me, res)
+      : this.orderList.list(query, me);
   }
 
   /** Báo giá: không ghi gì. Mã giảm giá không dùng được thì 422 `DISCOUNT_INVALID`. */

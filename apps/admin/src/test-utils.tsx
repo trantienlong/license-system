@@ -8,6 +8,7 @@ import {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { MemoryRouter } from 'react-router';
+import { vi } from 'vitest';
 import { http } from './api/http';
 import { queryClient } from './api/query-client';
 import { AppProviders } from './app-providers';
@@ -52,8 +53,12 @@ export function renderApp(path: string, session?: TestSession): RenderResult {
   );
 }
 
-/** Phản hồi giả: HTTP status + body, hoặc `'network'` cho lỗi mạng (không có response). */
-export type FakeReply = { status: number; data?: unknown } | 'network';
+/**
+ * Phản hồi giả: HTTP status + body (+ header, khóa chữ thường), hoặc `'network'` cho lỗi mạng (không
+ * có response).
+ */
+export type FakeReply =
+  { status: number; data?: unknown; headers?: Readonly<Record<string, string>> } | 'network';
 export type FakeHandler = (config: InternalAxiosRequestConfig) => FakeReply | Promise<FakeReply>;
 
 export interface FakeApi {
@@ -90,7 +95,7 @@ export function mockApi(handler: FakeHandler): FakeApi {
       data: reply.data ?? '',
       status: reply.status,
       statusText: String(reply.status),
-      headers: {},
+      headers: { ...reply.headers },
       config,
       request: {},
     };
@@ -113,6 +118,35 @@ export function mockApi(handler: FakeHandler): FakeApi {
     calls,
     callsTo: (url) => calls.filter((call) => call.url === url),
   };
+}
+
+/** Một file đã lưu qua `saveBlob` (link `<a download>` bị bấm). */
+export interface SavedDownload {
+  fileName: string;
+  blob: Blob;
+}
+
+/**
+ * Bắt các lượt lưu file của `saveBlob` (ví dụ Xuất Excel) mà không mở gì thật: trả mảng các file đã
+ * lưu, theo thứ tự. Gỡ bằng `vi.restoreAllMocks()`.
+ */
+export function captureDownloads(): SavedDownload[] {
+  const saved: SavedDownload[] = [];
+  const blobs = new Map<string, Blob>();
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    const url = `blob:test/${blobs.size + 1}`;
+    blobs.set(url, blob as Blob);
+    return url;
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    const blob = blobs.get(this.href);
+    if (blob) {
+      saved.push({ fileName: this.download, blob });
+    }
+  });
+  return saved;
 }
 
 /** Adapter mặc định khi test chưa gọi `mockApi`: báo lỗi rõ thay vì gửi request thật. */

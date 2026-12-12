@@ -5,6 +5,7 @@ import {
   type OrderListQuery,
   orderListQuerySchema,
 } from '@license-system/shared';
+import { exportStub } from '../../../test/support/export-stub';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import { Prisma } from '../../generated/prisma/client';
@@ -117,12 +118,14 @@ function setup(
   const receipts = {
     read: jest.fn().mockResolvedValue(options.image === undefined ? null : options.image),
   };
+  const exported = exportStub();
   const service = new OrderListService(
     prisma,
     new CustomerScopeService(prisma),
     receipts as unknown as ReceiptImageService,
+    exported.exports,
   );
-  return { service, order, customer, adminUser, receipts };
+  return { service, order, customer, adminUser, receipts, exported };
 }
 
 async function notFoundOf(promise: Promise<unknown>): Promise<void> {
@@ -369,6 +372,153 @@ describe('OrderListService.listForCustomer', () => {
     expect(order.count).not.toHaveBeenCalled();
     expect(order.findMany).not.toHaveBeenCalled();
   });
+});
+
+describe('OrderListService exports (Story 6.1)', () => {
+  const RES = { fake: 'response' };
+  const HEADERS = [
+    'Mã CK',
+    'Mã khách',
+    'Khách',
+    'Loại',
+    'Gói / thời hạn',
+    'Thực thu',
+    'Trạng thái',
+    'Người tạo',
+    'Người xác nhận',
+    'Ngày tạo',
+    'Ngày thu',
+  ];
+
+  function findManyArgs(order: ReturnType<typeof setup>['order']): Record<string, unknown>[] {
+    return (order.findMany.mock.calls as [Record<string, unknown>][]).map(([args]) => args);
+  }
+
+  it('snapshots every order of the list filters in scope, newest first, without paging', async () => {
+    const { service, order } = setup();
+
+    await service.exportList(
+      query({ format: 'xlsx', status: 'COMPLETED', createdById: STAFF_B_ID, pageSize: '500' }),
+      STAFF_A,
+      RES as never,
+    );
+
+    const [snapshot, chunk] = findManyArgs(order);
+    expect(snapshot).toEqual({
+      where: { AND: [{ customer: STAFF_A_SCOPE }, { AND: [{ status: 'COMPLETED' }] }] },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+      take: 50_001,
+    });
+    expect(chunk!.where).toEqual({
+      AND: [{ customer: STAFF_A_SCOPE }, { id: { in: [ORDER_ID] } }],
+    });
+    expect(chunk).not.toHaveProperty('skip');
+  });
+
+  it('writes the don-hang file with the labels, money and dates of the list items', async () => {
+    const { service, exported } = setup({
+      rows: [
+        row(),
+        row({
+          id: 'b',
+          transferCode: 'LICB',
+          type: 'NEW',
+          status: 'PENDING',
+          planId: null,
+          plan: null,
+          durationValue: 3,
+          durationUnit: 'MONTH',
+          amountReceived: null,
+          paidAt: null,
+          confirmedById: null,
+          createdById: UNKNOWN_ID,
+        }),
+      ],
+    });
+
+    await service.exportList(query({ format: 'xlsx' }), ADMIN, RES as never);
+
+    expect(exported.captured).toEqual([
+      {
+        res: RES,
+        fileName: 'don-hang',
+        sheetName: 'Đơn hàng',
+        headers: HEADERS,
+        rows: [
+          [
+            'LIC7K2Q9M',
+            'KH000123',
+            'Nguyễn Văn B',
+            'Gia hạn',
+            'Gói 1 tháng',
+            450_000,
+            'Hoàn tất',
+            'Nhân viên A',
+            'Quản trị',
+            new Date('2027-01-08T05:00:00.000Z'),
+            new Date('2027-01-08T05:30:00.000Z'),
+          ],
+          [
+            'LICB',
+            'KH000123',
+            'Nguyễn Văn B',
+            'Mua mới',
+            '3 tháng',
+            null,
+            'Chờ thanh toán',
+            null,
+            null,
+            new Date('2027-01-08T05:00:00.000Z'),
+            null,
+          ],
+        ],
+      },
+    ]);
+  });
+
+  it('answers 413 before streaming when over 50.000 orders match', async () => {
+    const { service, order, exported } = setup();
+    order.findMany.mockResolvedValueOnce(
+      Array.from({ length: 50_001 }, (_, i) => ({ id: String(i) })),
+    );
+
+    const err = await service
+      .exportList(query({ format: 'xlsx' }), ADMIN, RES as never)
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(AppException);
+    expect((err as AppException).getStatus()).toBe(413);
+    expect((err as AppException).code).toBe(ErrorCode.EXPORT_TOO_LARGE);
+    expect(exported.stub.stream).not.toHaveBeenCalled();
+  });
+
+  it('exports the history of a customer in scope, after checking the customer', async () => {
+    const { service, customer, order, exported } = setup();
+
+    await service.exportForCustomer(CUSTOMER_ID.toUpperCase(), STAFF_A, RES as never);
+
+    expect(customer.findFirst).toHaveBeenCalledWith({
+      where: { AND: [{ deletedAt: null, ownerId: STAFF_A.id }, { id: CUSTOMER_ID }] },
+    });
+    expect(findManyArgs(order)[0]!.where).toEqual({
+      AND: [{ customer: STAFF_A_SCOPE }, { customerId: CUSTOMER_ID }],
+    });
+    expect(exported.captured[0]!.fileName).toBe('don-hang');
+    expect(exported.captured[0]!.rows).toHaveLength(1);
+  });
+
+  it.each([UNKNOWN_ID, 'abc'])(
+    'answers 404 for the history of customer %p out of scope, without reading orders',
+    async (id) => {
+      const { service, order, exported } = setup({ customer: null });
+
+      await notFoundOf(service.exportForCustomer(id, STAFF_A, RES as never));
+
+      expect(order.findMany).not.toHaveBeenCalled();
+      expect(exported.stub.stream).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('OrderListService.get', () => {

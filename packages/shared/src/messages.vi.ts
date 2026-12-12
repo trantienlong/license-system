@@ -41,6 +41,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   APP_VERSION_TAKEN: 'Phiên bản này đã có trong danh sách.',
   APP_VERSION_IN_USE:
     'Phiên bản đang được chọn làm bản mới nhất hoặc tối thiểu. Bỏ chọn trước khi xóa.',
+  EXPORT_TOO_LARGE: 'File xuất tối đa 50.000 dòng. Thu hẹp bộ lọc rồi xuất lại.',
 });
 
 /**

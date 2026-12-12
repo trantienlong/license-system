@@ -7,7 +7,7 @@ import {
 } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CANCELLED_ORDER,
   COMPLETED_ORDER,
@@ -20,6 +20,7 @@ import {
   ADMIN_ME,
   STAFF_ME,
   apiError,
+  captureDownloads,
   mockApi,
   renderApp,
   type FakeApi,
@@ -345,6 +346,46 @@ describe('OrdersPage', () => {
         createdById: BINH.id,
       }),
     );
+  });
+
+  describe('Xuất Excel (Story 6.1)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('exports the current filters without paging and saves the file under the server name (TCCN 6)', async () => {
+      const saved = captureDownloads();
+      const api = await renderLoaded(
+        ordersApi({
+          'get /orders': (config) =>
+            (config.params as { format?: string }).format === 'xlsx'
+              ? {
+                  status: 200,
+                  data: new Blob(['PK']),
+                  headers: {
+                    'content-disposition': 'attachment; filename="don-hang_2027-01-10.xlsx"',
+                  },
+                }
+              : page(CUSTOMER_ORDERS, 45),
+        }),
+      );
+
+      await choose('Trạng thái', 'Hoàn tất');
+      await waitFor(() => expect(lastListParams(api)).toMatchObject({ status: 'COMPLETED' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }));
+
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]!.fileName).toBe('don-hang_2027-01-10.xlsx');
+      const exports = listCalls(api).filter((call) => call.responseType === 'blob');
+      expect(exports).toHaveLength(1);
+      expect(exports[0]!.params).toEqual({
+        status: 'COMPLETED',
+        dateField: 'createdAt',
+        format: 'xlsx',
+      });
+      expect(exports[0]!.params).not.toHaveProperty('page');
+      expect(exports[0]!.params).not.toHaveProperty('pageSize');
+    });
   });
 
   it('opens the customer detail when the customer name is clicked', async () => {

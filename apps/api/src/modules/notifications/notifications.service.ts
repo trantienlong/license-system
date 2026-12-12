@@ -1,12 +1,15 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  EXPORT_MAX_ROWS,
   ErrorCode,
+  NOTIFICATION_TYPE_LABELS,
   NotificationEvent,
   type NotificationItem,
   type NotificationListQuery,
   type NotificationUnreadCount,
   type Paginated,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { AdminUserCache } from '../../common/auth/admin-user.cache';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService, type ScopeUser } from '../../common/scope/customer-scope.service';
@@ -14,6 +17,7 @@ import { CLOCK, type Clock } from '../../common/time/clock';
 import { parseUuid } from '../../common/validation/uuid';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { type ExportColumn, ExportService, rowsInIdOrder } from '../exports/export.service';
 import { NotificationsGateway } from './notifications.gateway';
 
 const ITEM_SELECT = {
@@ -29,6 +33,28 @@ const ITEM_SELECT = {
 } as const satisfies Prisma.NotificationSelect;
 
 type NotificationRow = Prisma.NotificationGetPayload<{ select: typeof ITEM_SELECT }>;
+
+/** Mới nhất trước; cùng thời điểm thì `id` giảm dần. */
+const LIST_ORDER_BY: Prisma.NotificationOrderByWithRelationInput[] = [
+  { createdAt: 'desc' },
+  { id: 'desc' },
+];
+
+/** Cột của file `thong-bao`. */
+const EXPORT_COLUMNS: readonly ExportColumn<NotificationItem>[] = [
+  { header: 'Thời gian', width: 18, type: 'datetime', value: (item) => new Date(item.createdAt) },
+  { header: 'Loại', width: 22, value: (item) => NOTIFICATION_TYPE_LABELS[item.type] },
+  { header: 'Tiêu đề', width: 32, value: (item) => item.title },
+  { header: 'Nội dung', width: 60, value: (item) => item.body },
+  { header: 'Mã khách', width: 12, value: (item) => item.customer?.code ?? null },
+  { header: 'Khách', width: 28, value: (item) => item.customer?.fullName ?? null },
+  {
+    header: 'Đã đọc lúc',
+    width: 18,
+    type: 'datetime',
+    value: (item) => (item.readAt === null ? null : new Date(item.readAt)),
+  },
+];
 
 /** Dòng vừa chèn bởi `create`: đủ để `publish` đẩy realtime sau commit. */
 export interface CreatedNotification {
@@ -76,6 +102,7 @@ export class NotificationsService {
     private readonly users: AdminUserCache,
     private readonly gateway: NotificationsGateway,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly exports: ExportService,
   ) {}
 
   /** Trang thông báo của `user`, mới nhất trước. */
@@ -85,13 +112,45 @@ export class NotificationsService {
       this.prisma.notification.count({ where }),
       this.prisma.notification.findMany({
         where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: LIST_ORDER_BY,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
         select: ITEM_SELECT,
       }),
     ]);
     return { items: rows.map(toItem), total, page: query.page, pageSize: query.pageSize };
+  }
+
+  /**
+   * `GET /notifications?format=xlsx` (Story 6.1): file `thong-bao` của mọi thông báo `user` thấy được
+   * (`visibleWhere`, như danh sách), mới nhất trước. Chụp danh sách id trước (tối đa
+   * `EXPORT_MAX_ROWS` + 1: vượt thì 413 trước khi gửi byte nào), đọc chi tiết theo lô với cùng điều
+   * kiện. Không đánh dấu đã đọc.
+   */
+  async export(user: ScopeUser, res: Response): Promise<void> {
+    const snapshot = await this.prisma.notification.findMany({
+      where: this.visibleWhere(user),
+      orderBy: LIST_ORDER_BY,
+      select: { id: true },
+      take: EXPORT_MAX_ROWS + 1,
+    });
+    this.exports.assertWithinLimit(snapshot.length);
+    await this.exports.stream(res, {
+      fileName: 'thong-bao',
+      sheetName: 'Thông báo',
+      columns: EXPORT_COLUMNS,
+      rowsIterator: rowsInIdOrder(
+        snapshot.map((row) => row.id),
+        async (chunk) => {
+          const rows = await this.prisma.notification.findMany({
+            where: this.visibleWhere(user, { id: { in: chunk } }),
+            select: ITEM_SELECT,
+          });
+          return rows.map(toItem);
+        },
+        (item) => item.id,
+      ),
+    });
   }
 
   async unreadCount(user: ScopeUser): Promise<NotificationUnreadCount> {

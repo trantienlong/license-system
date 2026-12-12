@@ -5,6 +5,7 @@ import {
   AuditAction,
   AuditEntityType,
   type AuditLogItem,
+  CUSTOMER_STATUS_LABELS,
   CUSTOMER_TRANSFER_TARGET_MESSAGE,
   type CustomerAuditQuery,
   CustomerActivation,
@@ -25,11 +26,13 @@ import {
   type CustomerTrialDays,
   type CustomerUpdate,
   DurationUnit,
+  EXPORT_MAX_ROWS,
   ErrorCode,
   type OrderItem,
   type Paginated,
   RECEIPT_IMAGE_UNEXPECTED_MESSAGE,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { AuditService } from '../../common/audit/audit.service';
 import { generateTempPassword, hashPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
@@ -46,6 +49,7 @@ import { parseUuid } from '../../common/validation/uuid';
 import { type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { type ExportColumn, ExportService, rowsInIdOrder } from '../exports/export.service';
 import type { MemoryFile } from '../files/uploaded-file';
 import {
   type CreatedNotification,
@@ -269,6 +273,36 @@ function toItem(row: CustomerRow, now: Date, warnDays: number): CustomerListItem
   return item;
 }
 
+function dateOrNull(iso: string | null): Date | null {
+  return iso === null ? null : new Date(iso);
+}
+
+/** Cột của file `khach-hang` (UX 3.3), cho mọi vai trò. */
+const EXPORT_COLUMNS: readonly ExportColumn<CustomerListItem>[] = [
+  { header: 'Mã', width: 12, value: (item) => item.code },
+  { header: 'Họ tên', width: 28, value: (item) => item.fullName },
+  { header: 'Username', width: 20, value: (item) => item.username },
+  { header: 'Gói', width: 20, value: (item) => item.plan?.name ?? null },
+  { header: 'Hết hạn', width: 18, type: 'datetime', value: (item) => dateOrNull(item.expiresAt) },
+  { header: 'Số ngày còn lại', width: 16, type: 'int', value: (item) => item.daysLeft },
+  { header: 'Trạng thái', width: 18, value: (item) => CUSTOMER_STATUS_LABELS[item.status] },
+  { header: 'Máy đang dùng', width: 15, type: 'int', value: (item) => item.activeDevices },
+  { header: 'Máy tối đa', width: 12, type: 'int', value: (item) => item.maxDevices },
+  {
+    header: 'Đăng nhập cuối',
+    width: 18,
+    type: 'datetime',
+    value: (item) => dateOrNull(item.lastLoginAt),
+  },
+];
+
+/** Cột chỉ ADMIN có (dòng của STAFF không có khóa `createdBy`, `owner`). */
+const ADMIN_EXPORT_COLUMNS: readonly ExportColumn<CustomerListItem>[] = [
+  ...EXPORT_COLUMNS,
+  { header: 'Người tạo', width: 24, value: (item) => item.createdBy?.fullName ?? null },
+  { header: 'Người phụ trách', width: 24, value: (item) => item.owner?.fullName ?? null },
+];
+
 /** Cột của chi tiết theo vai trò: người tạo, người phụ trách chỉ khi người gọi là ADMIN. */
 function detailSelect(user: AdminMe): typeof DETAIL_SELECT | typeof ADMIN_DETAIL_SELECT {
   return user.role === AdminRole.ADMIN ? ADMIN_DETAIL_SELECT : DETAIL_SELECT;
@@ -305,6 +339,7 @@ export class CustomersService {
     private readonly receipts: ReceiptImageService,
     private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly exports: ExportService,
   ) {}
 
   /**
@@ -343,6 +378,49 @@ export class CustomersService {
       pageSize: query.pageSize,
       counts,
     };
+  }
+
+  /**
+   * `GET /customers?format=xlsx` (Story 6.1, FR-28): file `khach-hang` của mọi khách khớp đúng bộ lọc,
+   * phạm vi và `sort` của `list` (bỏ qua `page`, `pageSize`; `ids` thêm điều kiện "id thuộc danh
+   * sách", vẫn trong phạm vi). Chụp danh sách id trước (tối đa `EXPORT_MAX_ROWS` + 1 để biết vượt
+   * giới hạn: 413 trước khi gửi byte nào), rồi đọc chi tiết theo lô trong phạm vi; dòng dựng bằng
+   * `toItem` với cùng một `now` và `warnDays` nên trạng thái, số ngày còn lại giống hệt danh sách.
+   * STAFF không có cột Người tạo, Người phụ trách.
+   */
+  async export(query: CustomerListQuery, user: AdminMe, res: Response): Promise<void> {
+    const now = this.clock.now();
+    const { warnDays } = await this.settings.get('license');
+    const isAdmin = user.role === AdminRole.ADMIN;
+    const filters = filterWhere(query, isAdmin, now, warnDays);
+    const where = this.scope.customerWhere(
+      user,
+      query.ids ? { AND: [filters, { id: { in: query.ids } }] } : filters,
+    );
+    const snapshot = await this.prisma.customer.findMany({
+      where,
+      orderBy: orderBy(query.sort),
+      select: { id: true },
+      take: EXPORT_MAX_ROWS + 1,
+    });
+    this.exports.assertWithinLimit(snapshot.length);
+    const select = isAdmin ? ADMIN_ROW_SELECT : ROW_SELECT;
+    await this.exports.stream(res, {
+      fileName: 'khach-hang',
+      sheetName: 'Khách hàng',
+      columns: isAdmin ? ADMIN_EXPORT_COLUMNS : EXPORT_COLUMNS,
+      rowsIterator: rowsInIdOrder(
+        snapshot.map((row) => row.id),
+        async (chunk) => {
+          const rows = await this.prisma.customer.findMany({
+            where: this.scope.customerWhere(user, { id: { in: chunk } }),
+            select,
+          });
+          return rows.map((row) => toItem(row, now, warnDays));
+        },
+        (item) => item.id,
+      ),
+    });
   }
 
   /**
@@ -806,6 +884,21 @@ export class CustomersService {
     query: CustomerAuditQuery,
     user: AdminMe,
   ): Promise<Paginated<AuditLogItem>> {
+    const id = await this.idInScope(rawId, user);
+    return this.auditLogs.list({ page: query.page, pageSize: query.pageSize, customerId: id });
+  }
+
+  /**
+   * `GET /customers/:id/audit?format=xlsx` (Story 6.1): file `nhat-ky` của nhật ký một khách, cùng
+   * kiểm tra phạm vi như `auditLog` (404 trước khi gửi byte nào).
+   */
+  async exportAuditLog(rawId: string, user: AdminMe, res: Response): Promise<void> {
+    const id = await this.idInScope(rawId, user);
+    await this.auditLogs.export({ customerId: id }, res);
+  }
+
+  /** id (chữ thường) của khách trong phạm vi; ngoài phạm vi, đã xóa, sai dạng: 404. */
+  private async idInScope(rawId: string, user: AdminMe): Promise<string> {
     const id = parseCustomerId(rawId);
     const found = await this.prisma.customer.findFirst({
       where: this.scope.customerWhere(user, { id }),
@@ -814,7 +907,7 @@ export class CustomersService {
     if (!found) {
       throw notFound();
     }
-    return this.auditLogs.list({ page: query.page, pageSize: query.pageSize, customerId: id });
+    return id;
   }
 
   /**

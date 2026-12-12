@@ -18,7 +18,7 @@ function readBlob(blob: Blob, as: 'dataUrl' | 'text'): Promise<string> {
  * Request `responseType: 'blob'` lỗi thì body lỗi JSON của API cũng là Blob: đọc lại thành object
  * để `apiErrorCode` / `apiErrorMessage` hiểu được. Không đọc được thì giữ nguyên.
  */
-async function parseBlobError(err: unknown): Promise<void> {
+export async function parseBlobError(err: unknown): Promise<void> {
   if (!axios.isAxiosError(err) || !err.response || !(err.response.data instanceof Blob)) {
     return;
   }

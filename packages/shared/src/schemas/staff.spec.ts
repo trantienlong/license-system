@@ -143,4 +143,14 @@ describe('staffListQuerySchema', () => {
     expect(staffListQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
     expect(staffListQuerySchema.safeParse({ pageSize: '101' }).success).toBe(false);
   });
+
+  it('keeps format=xlsx without a page size cap (Story 6.1)', () => {
+    expect(staffListQuerySchema.parse({ format: 'xlsx', pageSize: '101' })).toEqual({
+      page: 1,
+      pageSize: 101,
+      format: 'xlsx',
+    });
+    expect(fields(staffListQuerySchema.safeParse({ format: 'csv' }))).toEqual(['format']);
+    expect(fields(staffListQuerySchema.safeParse({ pageSize: '101' }))).toEqual(['pageSize']);
+  });
 });

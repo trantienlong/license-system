@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
+  CUSTOMER_EXPORT_IDS_MAX,
+  CUSTOMER_EXPORT_IDS_MESSAGE,
   CUSTOMER_LOCK_REASON_MAX_LENGTH,
   CUSTOMER_ORDER_REQUIRED_MESSAGE,
   CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
   CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE,
   CUSTOMER_SORTS,
+  CUSTOMER_STATUS_LABELS,
   CUSTOMER_TRANSFER_MAX,
   CUSTOMER_TRANSFER_TARGET_MESSAGE,
   CustomerActivation,
@@ -372,6 +375,85 @@ describe('customerListQuerySchema', () => {
     expect(customerListQuerySchema.safeParse({ q: 'a'.repeat(100) }).success).toBe(true);
     expect(fields(customerListQuerySchema.safeParse({ q: 'a'.repeat(101) }))).toEqual(['q']);
   });
+
+  describe('export (Story 6.1)', () => {
+    const IDS = [
+      '6f1c0000-0000-4000-8000-00000000000a',
+      '6f1c0000-0000-4000-8000-00000000000b',
+      '6f1c0000-0000-4000-8000-00000000000c',
+    ];
+
+    it('keeps format=xlsx with the filters and lifts the page size cap only for it', () => {
+      expect(
+        customerListQuerySchema.parse({ format: 'xlsx', status: 'EXPIRING_SOON', pageSize: '500' }),
+      ).toEqual({
+        page: 1,
+        pageSize: 500,
+        sort: 'createdAt:desc',
+        status: 'EXPIRING_SOON',
+        format: 'xlsx',
+      });
+      expect(fields(customerListQuerySchema.safeParse({ pageSize: '500' }))).toEqual(['pageSize']);
+    });
+
+    it.each(['csv', 'XLSX', '', 'xls'])('rejects format %p', (format) => {
+      expect(fields(customerListQuerySchema.safeParse({ format }))).toEqual(['format']);
+    });
+
+    it('splits ids on commas into lower-case UUIDs, in the given order', () => {
+      expect(
+        customerListQuerySchema.parse({
+          format: 'xlsx',
+          ids: `${IDS[2]!.toUpperCase()}, ${IDS[0]},${IDS[1]}`,
+        }).ids,
+      ).toEqual([IDS[2], IDS[0], IDS[1]]);
+    });
+
+    it('accepts up to the export limit of ids', () => {
+      const many = Array.from(
+        { length: CUSTOMER_EXPORT_IDS_MAX },
+        (_, i) => `6f1c0000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      );
+      expect(customerListQuerySchema.parse({ ids: many.join(',') }).ids).toHaveLength(100);
+      const result = customerListQuerySchema.safeParse({
+        ids: [...many, IDS[0]].join(','),
+      });
+      expect(fields(result)).toEqual(['ids']);
+      expect(messages(result)).toEqual(['Xuất tối đa 100 khách đã chọn mỗi lần.']);
+    });
+
+    it.each([
+      ['an empty list', ''],
+      ['a non-UUID', `${IDS[0]},abc`],
+      ['a trailing comma', `${IDS[0]},`],
+    ])('rejects %s', (_name, ids) => {
+      const result = customerListQuerySchema.safeParse({ format: 'xlsx', ids });
+      expect(fields(result).every((field) => field.startsWith('ids'))).toBe(true);
+      expect(messages(result)).toContain(CUSTOMER_EXPORT_IDS_MESSAGE);
+    });
+
+    it('rejects a repeated ids parameter (array)', () => {
+      expect(fields(customerListQuerySchema.safeParse({ ids: [IDS[0], IDS[1]] }))).toEqual(['ids']);
+    });
+  });
+});
+
+describe('CUSTOMER_STATUS_LABELS', () => {
+  it('labels every customer status in Vietnamese, frozen', () => {
+    expect(CUSTOMER_STATUS_LABELS).toEqual({
+      ACTIVE: 'Đang hoạt động',
+      TRIAL: 'Dùng thử',
+      EXPIRING_SOON: 'Sắp hết hạn',
+      EXPIRED: 'Hết hạn',
+      LOCKED: 'Bị khóa',
+      PENDING_PAYMENT: 'Chờ thanh toán',
+      DELETED: 'Đã xóa',
+    });
+    expect(Object.keys(CUSTOMER_STATUS_LABELS).sort()).toEqual(
+      Object.values(CustomerStatus).sort(),
+    );
+    expect(Object.isFrozen(CUSTOMER_STATUS_LABELS)).toBe(true);
+  });
 });
 
 describe('customerUpdateSchema', () => {
@@ -601,5 +683,14 @@ describe('customerAuditQuerySchema', () => {
     expect(customerAuditQuerySchema.safeParse({ pageSize: '100' }).success).toBe(true);
     expect(fields(customerAuditQuerySchema.safeParse({ pageSize: '101' }))).toEqual(['pageSize']);
     expect(fields(customerAuditQuerySchema.safeParse({ page: '0' }))).toEqual(['page']);
+  });
+
+  it('keeps format=xlsx without a page size cap (Story 6.1)', () => {
+    expect(customerAuditQuerySchema.parse({ format: 'xlsx', pageSize: '101' })).toEqual({
+      page: 1,
+      pageSize: 101,
+      format: 'xlsx',
+    });
+    expect(fields(customerAuditQuerySchema.safeParse({ format: 'csv' }))).toEqual(['format']);
   });
 });

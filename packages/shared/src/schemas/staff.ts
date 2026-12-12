@@ -4,7 +4,6 @@ import {
   ADMIN_PASSWORD_MIN_LENGTH,
   ADMIN_USERNAME_MAX_LENGTH,
 } from './admin-auth';
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './audit-logs';
 import {
   USERNAME_PATTERN,
   fullNameText,
@@ -14,6 +13,7 @@ import {
   trimmedText,
   usernameText,
 } from './fields';
+import { PAGING_FIELDS, checkJsonPageSize } from './paging';
 
 /**
  * Nhân viên (Story 1.10, FR-10 đến FR-12, FR-14). Schema body của `/api/admin/staff`, dùng chung cho
@@ -88,11 +88,11 @@ export const staffUpdateSchema = z.object({
 export type StaffUpdateInput = z.input<typeof staffUpdateSchema>;
 export type StaffUpdate = z.output<typeof staffUpdateSchema>;
 
-/** Query của `GET /staff`. Số trang nhận chuỗi (query string) rồi đổi sang số. */
-export const staffListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-});
+/**
+ * Query của `GET /staff`. Số trang nhận chuỗi (query string) rồi đổi sang số; `format=xlsx` tải file
+ * Excel (Story 6.1, `paging.ts`).
+ */
+export const staffListQuerySchema = z.object(PAGING_FIELDS).superRefine(checkJsonPageSize);
 export type StaffListQuery = z.infer<typeof staffListQuerySchema>;
 
 /**

@@ -19,6 +19,7 @@ import {
   ADMIN_ME,
   STAFF_ME,
   apiError,
+  captureDownloads,
   mockApi,
   renderApp,
   type FakeApi,
@@ -1300,6 +1301,135 @@ describe('CustomersPage', () => {
 
       await waitFor(() => expect(screen.queryByText(/^Đã chọn/)).not.toBeInTheDocument());
       expect(within(rowOf(MOT.fullName)).getByRole('checkbox')).not.toBeChecked();
+    });
+  });
+
+  describe('Xuất Excel (Story 6.1)', () => {
+    const FILE_NAME = 'khach-hang_2026-12-04.xlsx';
+    const FILE_REPLY: FakeReply = {
+      status: 200,
+      data: new Blob(['PK'], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+      headers: { 'content-disposition': `attachment; filename="${FILE_NAME}"` },
+    };
+
+    /** `GET /customers`: file khi có `format=xlsx`, không thì trang danh sách mặc định. */
+    function listOrFile(file: FakeReply = FILE_REPLY): FakeHandler {
+      return (config) =>
+        (config.params as { format?: string }).format === 'xlsx'
+          ? file
+          : listReply([MOT, HAI, BA], TOTAL)(config);
+    }
+
+    function exportCalls(api: FakeApi): InternalAxiosRequestConfig[] {
+      return callsOf(api, 'get', '/customers').filter((call) => call.responseType === 'blob');
+    }
+
+    it('exports the quick filter, the search and the sort without paging, saving the server file name (TCCN 6)', async () => {
+      const saved = captureDownloads();
+      const api = await renderLoaded(customersApi({ 'get /customers': listOrFile() }));
+
+      fireEvent.click(screen.getByText('Sắp hết hạn (3)'));
+      const search = screen.getByPlaceholderText('Tìm theo mã, tên, username, SĐT');
+      fireEvent.change(search, { target: { value: 'an' } });
+      fireEvent.keyDown(search, { key: 'Enter', code: 'Enter', keyCode: 13 });
+      await waitFor(() =>
+        expect(lastListParams(api)).toMatchObject({ status: 'EXPIRING_SOON', q: 'an' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }));
+
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]!.fileName).toBe(FILE_NAME);
+      const [call] = exportCalls(api);
+      expect(exportCalls(api)).toHaveLength(1);
+      expect(call!.params).toEqual({
+        sort: 'createdAt:desc',
+        q: 'an',
+        status: 'EXPIRING_SOON',
+        format: 'xlsx',
+      });
+      expect(call!.params).not.toHaveProperty('page');
+      expect(call!.params).not.toHaveProperty('pageSize');
+    });
+
+    it('spins while downloading and ignores another click', async () => {
+      captureDownloads();
+      let finish: (reply: FakeReply) => void = () => undefined;
+      const api = await renderLoaded(
+        customersApi({
+          'get /customers': (config) =>
+            (config.params as { format?: string }).format === 'xlsx'
+              ? new Promise<FakeReply>((resolve) => {
+                  finish = resolve;
+                })
+              : listReply([MOT, HAI, BA], TOTAL)(config),
+        }),
+      );
+      const button = screen.getByRole('button', { name: 'Xuất Excel' });
+
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveClass('ant-btn-loading'));
+      fireEvent.click(button);
+      expect(exportCalls(api)).toHaveLength(1);
+
+      finish(FILE_REPLY);
+      await waitFor(() => expect(button).not.toHaveClass('ant-btn-loading'));
+    });
+
+    it('shows the Vietnamese message of the server and saves nothing on 413', async () => {
+      const saved = captureDownloads();
+      const body = {
+        error: {
+          code: ErrorCode.EXPORT_TOO_LARGE,
+          message: ERROR_MESSAGES.EXPORT_TOO_LARGE,
+          details: { limit: 50_000 },
+        },
+      };
+      await renderLoaded(
+        customersApi({
+          'get /customers': listOrFile({
+            status: 413,
+            data: new Blob([JSON.stringify(body)], { type: 'application/json' }),
+          }),
+        }),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }));
+
+      expect(
+        await screen.findByText('File xuất tối đa 50.000 dòng. Thu hẹp bộ lọc rồi xuất lại.'),
+      ).toBeInTheDocument();
+      expect(saved).toEqual([]);
+    });
+
+    it('exports the ticked rows of ADMIN in display order with the current sort (TCCN 7)', async () => {
+      const saved = captureDownloads();
+      const api = await renderLoaded(customersApi({ 'get /customers': listOrFile() }));
+
+      selectRow(BA.fullName);
+      selectRow(MOT.fullName);
+      selectRow(HAI.fullName);
+      const bar = (await screen.findByText('Đã chọn 3 khách')).parentElement!;
+      fireEvent.click(within(bar).getByRole('button', { name: 'Xuất Excel' }));
+
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(exportCalls(api)[0]!.params).toEqual({
+        ids: `${MOT.id},${HAI.id},${BA.id}`,
+        sort: 'createdAt:desc',
+        format: 'xlsx',
+      });
+    });
+
+    it('gives STAFF the export of the filters, without row selection', async () => {
+      const saved = captureDownloads();
+      const api = await renderLoaded(customersApi({ 'get /customers': listOrFile() }), STAFF_ME);
+
+      expect(within(rowOf(MOT.fullName)).queryByRole('checkbox')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }));
+
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(exportCalls(api)[0]!.params).toEqual({ sort: 'createdAt:desc', format: 'xlsx' });
     });
   });
 });

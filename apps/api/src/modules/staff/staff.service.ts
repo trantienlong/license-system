@@ -3,6 +3,7 @@ import {
   type AdminMe,
   AuditAction,
   AuditEntityType,
+  EXPORT_MAX_ROWS,
   ErrorCode,
   type Paginated,
   type StaffCreate,
@@ -12,6 +13,7 @@ import {
   type StaffTempPassword,
   type StaffUpdate,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { AuditService } from '../../common/audit/audit.service';
 import { AdminUserCache } from '../../common/auth/admin-user.cache';
 import { generateTempPassword, hashPassword } from '../../common/auth/password';
@@ -23,6 +25,7 @@ import { parseUuid } from '../../common/validation/uuid';
 import { AdminRole, OrderStatus, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RefreshTokensService, lockUserTokens } from '../admin-auth/refresh-tokens.service';
+import { type ExportColumn, ExportService, rowsInIdOrder } from '../exports/export.service';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 
 const STAFF_SELECT = {
@@ -77,6 +80,33 @@ function parseStaffId(rawId: string): string {
 function staffWhere(id: string): Prisma.AdminUserWhereInput {
   return { id, role: AdminRole.STAFF, deletedAt: null };
 }
+
+/** Nhân viên của `GET /staff`: STAFF chưa xóa mềm. */
+const LIST_WHERE: Prisma.AdminUserWhereInput = { role: AdminRole.STAFF, deletedAt: null };
+
+/** Mới tạo trước; cùng thời điểm thì `id` giảm dần. */
+const LIST_ORDER_BY: Prisma.AdminUserOrderByWithRelationInput[] = [
+  { createdAt: 'desc' },
+  { id: 'desc' },
+];
+
+const percentFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+
+/** Cột của file `nhan-vien`: cột của bảng trang Nhân viên, trừ Thao tác. */
+const EXPORT_COLUMNS: readonly ExportColumn<StaffItem>[] = [
+  { header: 'Họ tên', width: 28, value: (item) => item.fullName },
+  { header: 'Tên đăng nhập', width: 20, value: (item) => item.username },
+  { header: 'SĐT', width: 16, value: (item) => item.phone },
+  { header: 'Kích hoạt', width: 12, value: (item) => (item.isActive ? 'Bật' : 'Tắt') },
+  {
+    header: 'Tỉ lệ HH',
+    width: 10,
+    value: (item) => `${percentFormat.format(item.commissionRate)}%`,
+  },
+  { header: 'Số khách', width: 10, type: 'int', value: (item) => item.customerCount },
+  { header: 'Số đơn tháng', width: 14, type: 'int', value: (item) => item.monthOrderCount },
+  { header: 'Doanh thu tháng', width: 16, type: 'money', value: (item) => item.monthRevenue },
+];
 
 function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && 'code' in err && err.code === 'P2002';
@@ -146,16 +176,17 @@ export class StaffService {
     private readonly users: AdminUserCache,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly notificationsGateway: NotificationsGateway,
+    private readonly exports: ExportService,
   ) {}
 
   /** Trang nhân viên, mới tạo trước, kèm số liệu (chỉ tính cho các nhân viên của trang). */
   async list(query: StaffListQuery, user: AdminMe): Promise<Paginated<StaffItem>> {
-    const where: Prisma.AdminUserWhereInput = { role: AdminRole.STAFF, deletedAt: null };
+    const where = LIST_WHERE;
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.adminUser.count({ where }),
       this.prisma.adminUser.findMany({
         where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: LIST_ORDER_BY,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
         select: STAFF_SELECT,
@@ -169,6 +200,41 @@ export class StaffService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  /**
+   * `GET /staff?format=xlsx` (Story 6.1): file `nhan-vien` của mọi nhân viên của danh sách, cùng thứ
+   * tự, cùng số liệu (`stats`, tính theo lô). Chụp danh sách id trước (tối đa `EXPORT_MAX_ROWS` + 1:
+   * vượt thì 413 trước khi gửi byte nào).
+   */
+  async export(user: AdminMe, res: Response): Promise<void> {
+    const snapshot = await this.prisma.adminUser.findMany({
+      where: LIST_WHERE,
+      orderBy: LIST_ORDER_BY,
+      select: { id: true },
+      take: EXPORT_MAX_ROWS + 1,
+    });
+    this.exports.assertWithinLimit(snapshot.length);
+    await this.exports.stream(res, {
+      fileName: 'nhan-vien',
+      sheetName: 'Nhân viên',
+      columns: EXPORT_COLUMNS,
+      rowsIterator: rowsInIdOrder(
+        snapshot.map((row) => row.id),
+        async (chunk) => {
+          const rows = await this.prisma.adminUser.findMany({
+            where: { AND: [LIST_WHERE, { id: { in: chunk } }] },
+            select: STAFF_SELECT,
+          });
+          const stats = await this.stats(
+            rows.map((row) => row.id),
+            user,
+          );
+          return rows.map((row) => toItem(row, stats.get(row.id) ?? NO_STATS));
+        },
+        (item) => item.id,
+      ),
+    });
   }
 
   async get(rawId: string, user: AdminMe): Promise<StaffItem> {

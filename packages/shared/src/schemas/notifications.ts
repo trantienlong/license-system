@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { NotificationType } from '../enums';
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './audit-logs';
+import { PAGING_FIELDS, checkJsonPageSize } from './paging';
 
 /**
  * Thông báo web admin (Story 5.2, FR-92; architecture 7.1). Dùng chung cho API
@@ -19,11 +19,11 @@ export const NotificationEvent = {
 } as const;
 export type NotificationEvent = (typeof NotificationEvent)[keyof typeof NotificationEvent];
 
-/** Query của `GET /notifications`. Số trang nhận chuỗi (query string) rồi đổi sang số. */
-export const notificationListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
-});
+/**
+ * Query của `GET /notifications`. Số trang nhận chuỗi (query string) rồi đổi sang số; `format=xlsx`
+ * tải file Excel (Story 6.1, `paging.ts`).
+ */
+export const notificationListQuerySchema = z.object(PAGING_FIELDS).superRefine(checkJsonPageSize);
 export type NotificationListQueryInput = z.input<typeof notificationListQuerySchema>;
 export type NotificationListQuery = z.output<typeof notificationListQuerySchema>;
 

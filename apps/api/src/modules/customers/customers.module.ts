@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
+import { ExportsModule } from '../exports/exports.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { OrdersModule } from '../orders/orders.module';
 import { SettingsModule } from '../settings/settings.module';
@@ -12,11 +13,11 @@ import { CustomersService } from './customers.service';
  * khách "Chờ thanh toán" / "Kích hoạt ngay" tạo và xác nhận qua `OrdersService`, ảnh biên lai qua
  * `ReceiptImageService`, lịch sử giao dịch đọc qua `OrderListService` của `OrdersModule`; thông
  * báo của lần xác nhận "Kích hoạt ngay" đẩy realtime qua `NotificationsService` của
- * `NotificationsModule` (Story 5.1); PrismaService, CustomerScopeService, AuditService, CLOCK lấy từ
- * module toàn cục.
+ * `NotificationsModule` (Story 5.1); file Excel (`format=xlsx`, Story 6.1) ghi qua `ExportService` của
+ * `ExportsModule`; PrismaService, CustomerScopeService, AuditService, CLOCK lấy từ module toàn cục.
  */
 @Module({
-  imports: [SettingsModule, AuditLogsModule, OrdersModule, NotificationsModule],
+  imports: [SettingsModule, AuditLogsModule, OrdersModule, NotificationsModule, ExportsModule],
   controllers: [CustomersController],
   providers: [CustomersService],
 })

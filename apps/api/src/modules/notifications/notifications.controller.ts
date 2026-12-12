@@ -6,6 +6,7 @@ import {
   Param,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import type {
@@ -14,6 +15,7 @@ import type {
   NotificationUnreadCount,
   Paginated,
 } from '@license-system/shared';
+import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
@@ -30,12 +32,16 @@ import { NotificationsService } from './notifications.service';
 export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
 
+  /** Thông báo của người gọi; `format=xlsx` (Story 6.1): file `thong-bao`, bỏ qua phân trang. */
   @Get()
   list(
     @Query() query: NotificationListQueryDto,
     @CurrentUser() me: AdminMe,
-  ): Promise<Paginated<NotificationItem>> {
-    return this.notifications.list(me, query);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Paginated<NotificationItem> | void> {
+    return query.format === 'xlsx'
+      ? this.notifications.export(me, res)
+      : this.notifications.list(me, query);
   }
 
   @Get('unread-count')

@@ -1,4 +1,4 @@
-import { CustomerStatus } from '@license-system/shared';
+import { CUSTOMER_STATUS_LABELS, CustomerStatus } from '@license-system/shared';
 
 /** Màu preset của antd `Tag`. `gold` thay cho `yellow` vì `yellow` khó đọc trên nền sáng. */
 export type CustomerColor = 'red' | 'orange' | 'gold' | 'green' | 'blue' | 'default';
@@ -37,15 +37,8 @@ export function customerColor(
   }
 }
 
-export const CUSTOMER_STATUS_LABELS: Readonly<Record<CustomerStatus, string>> = {
-  ACTIVE: 'Đang hoạt động',
-  TRIAL: 'Dùng thử',
-  EXPIRING_SOON: 'Sắp hết hạn',
-  EXPIRED: 'Hết hạn',
-  LOCKED: 'Bị khóa',
-  PENDING_PAYMENT: 'Chờ thanh toán',
-  DELETED: 'Đã xóa',
-};
+/** Nhãn trạng thái khách: dùng chung với file xuất (Story 6.1), nằm ở `packages/shared`. */
+export { CUSTOMER_STATUS_LABELS };
 
 export const TRIAL_LABEL = CUSTOMER_STATUS_LABELS.TRIAL;
 

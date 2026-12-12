@@ -159,6 +159,13 @@ describe('ERROR_MESSAGES', () => {
     );
   });
 
+  it('has the export message of Story 6.1, naming the 50.000-row limit', () => {
+    expect(ErrorCode.EXPORT_TOO_LARGE).toBe('EXPORT_TOO_LARGE');
+    expect(ERROR_MESSAGES.EXPORT_TOO_LARGE).toBe(
+      'File xuất tối đa 50.000 dòng. Thu hẹp bộ lọc rồi xuất lại.',
+    );
+  });
+
   it('keeps the generic RATE_LIMITED message and has the client login one', () => {
     expect(ERROR_MESSAGES.RATE_LIMITED).toBe('Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.');
     expect(CLIENT_LOGIN_RATE_LIMITED_MESSAGE).toBe(

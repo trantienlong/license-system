@@ -10,6 +10,7 @@ import {
   type OrderItem,
   customerListQuerySchema,
 } from '@license-system/shared';
+import { exportStub } from '../../../test/support/export-stub';
 import type { AuditService } from '../../common/audit/audit.service';
 import { TEMP_PASSWORD_ALPHABET, verifyPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
@@ -282,7 +283,10 @@ function setup({
     ),
   };
   const auditPage = { items: [], total: 0, page: 1, pageSize: 20 };
-  const auditLogs = { list: jest.fn(() => Promise.resolve(auditPage)) };
+  const auditLogs = {
+    list: jest.fn(() => Promise.resolve(auditPage)),
+    export: jest.fn((): Promise<void> => Promise.resolve()),
+  };
   const orders = {
     createForCustomer: jest.fn(() =>
       orderError ? Promise.reject(orderError) : Promise.resolve(ORDER_ITEM),
@@ -303,6 +307,7 @@ function setup({
   };
   const receipts = new ReceiptImageService(storage as unknown as FileStorage);
   const scope = new CustomerScopeService(prisma as unknown as PrismaService);
+  const exported = exportStub();
   const service = new CustomersService(
     prisma as unknown as PrismaService,
     scope,
@@ -313,9 +318,11 @@ function setup({
     receipts,
     notifications as unknown as NotificationsService,
     { now: () => now },
+    exported.exports,
   );
   return {
     service,
+    exported,
     prisma,
     tx,
     audit,
@@ -1282,6 +1289,179 @@ describe('CustomersService write operations', () => {
       expect(err.code).toBe(ErrorCode.NOT_FOUND);
       expect(auditLogs.list).not.toHaveBeenCalled();
     });
+  });
+
+  describe('exportAuditLog (Story 6.1)', () => {
+    const RES = { fake: 'response' };
+
+    it('checks the scope, then exports the rows of the customer only', async () => {
+      const { service, prisma, scope, auditLogs } = setup();
+      prisma.customer.findFirst.mockResolvedValue({ id: CUSTOMER_ID } as never);
+      await service.exportAuditLog(CUSTOMER_ID.toUpperCase(), STAFF_A, RES as never);
+
+      expect(prisma.customer.findFirst).toHaveBeenCalledWith({
+        where: scope.customerWhere(STAFF_A, { id: CUSTOMER_ID }),
+        select: { id: true },
+      });
+      expect(auditLogs.export).toHaveBeenCalledWith({ customerId: CUSTOMER_ID }, RES);
+    });
+
+    it.each([CUSTOMER_ID, 'abc'])(
+      'answers 404 without exporting when %p is not a customer in scope',
+      async (id) => {
+        const { service, auditLogs } = setup();
+        const err = await errorOf(service.exportAuditLog(id, STAFF_A, RES as never));
+        expect(err.code).toBe(ErrorCode.NOT_FOUND);
+        expect(auditLogs.export).not.toHaveBeenCalled();
+      },
+    );
+  });
+});
+
+describe('CustomersService.export (Story 6.1)', () => {
+  const RES = { fake: 'response' };
+  const STAFF_HEADERS = [
+    'Mã',
+    'Họ tên',
+    'Username',
+    'Gói',
+    'Hết hạn',
+    'Số ngày còn lại',
+    'Trạng thái',
+    'Máy đang dùng',
+    'Máy tối đa',
+    'Đăng nhập cuối',
+  ];
+
+  function exportQuery(input: Record<string, unknown> = {}): CustomerListQuery {
+    return query({ format: 'xlsx', ...input });
+  }
+
+  function snapshotArgs(prisma: ReturnType<typeof setup>['prisma']) {
+    const calls = prisma.customer.findMany.mock.calls as unknown as [Record<string, unknown>][];
+    return calls.map(([args]) => args);
+  }
+
+  it('snapshots the ids of the list filters and sort for STAFF, ignoring ownerId and paging', async () => {
+    const { service, prisma, scope, exported } = setup({ rows: [customerRow()] });
+    await service.export(
+      exportQuery({ ownerId: STAFF_B_ID, status: 'ACTIVE', page: '3', pageSize: '500' }),
+      STAFF_A,
+      RES as never,
+    );
+
+    const [snapshot, chunk] = snapshotArgs(prisma);
+    expect(snapshot).toEqual({
+      where: scope.customerWhere(STAFF_A, {
+        AND: [customerStatusWhere('ACTIVE', NOW, WARN_DAYS)],
+      }),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+      take: 50_001,
+    });
+    expect(JSON.stringify(snapshot)).not.toContain(STAFF_B_ID);
+    // Đọc chi tiết theo lô, vẫn trong phạm vi, không có người tạo / người phụ trách.
+    expect(chunk!.where).toEqual(scope.customerWhere(STAFF_A, { id: { in: [CUSTOMER_ID] } }));
+    expect(chunk!.select).not.toHaveProperty('createdBy');
+    expect(chunk).not.toHaveProperty('skip');
+    expect(exported.stub.assertWithinLimit).toHaveBeenCalledWith(1);
+  });
+
+  it('writes the khach-hang file of STAFF without the creator and owner columns', async () => {
+    const { service, exported } = setup({ rows: [customerRow()] });
+    await service.export(exportQuery(), STAFF_A, RES as never);
+
+    expect(exported.captured).toEqual([
+      {
+        res: RES,
+        fileName: 'khach-hang',
+        sheetName: 'Khách hàng',
+        headers: STAFF_HEADERS,
+        rows: [
+          [
+            'KH000001',
+            'Nguyễn Văn Khách',
+            'khach.mot',
+            'Gói 1 tháng',
+            new Date('2026-12-20T16:59:59.000Z'),
+            5,
+            'Đang hoạt động',
+            1,
+            2,
+            new Date('2026-12-14T03:00:00.000Z'),
+          ],
+        ],
+      },
+    ]);
+  });
+
+  it('adds the creator and owner columns for ADMIN, with the status and days left of the list', async () => {
+    const rows = [
+      customerRow({ ...PEOPLE }),
+      customerRow({
+        ...PEOPLE,
+        id: 'b',
+        code: 'KH000002',
+        expiresAt: new Date('2026-12-16T16:59:59.000Z'),
+        isTrial: true,
+        plan: null,
+        lastLoginAt: null,
+      }),
+      customerRow({ ...PEOPLE, id: 'c', code: 'KH000003', expiresAt: null, plan: null }),
+    ];
+    const { service, prisma, exported } = setup({ rows });
+    const list = await service.list(query(), ADMIN);
+    prisma.customer.findMany.mockClear();
+    await service.export(exportQuery(), ADMIN, RES as never);
+
+    const [file] = exported.captured;
+    expect(file!.headers).toEqual([...STAFF_HEADERS, 'Người tạo', 'Người phụ trách']);
+    expect(file!.rows.map((row) => [row[0], row[5], row[6], row[10], row[11]])).toEqual([
+      ['KH000001', 5, 'Đang hoạt động', ADMIN.fullName, STAFF_A.fullName],
+      ['KH000002', 1, 'Sắp hết hạn', ADMIN.fullName, STAFF_A.fullName],
+      ['KH000003', null, 'Chờ thanh toán', ADMIN.fullName, STAFF_A.fullName],
+    ]);
+    // Trạng thái và số ngày còn lại giống hệt danh sách JSON cùng lúc.
+    expect(list.items.map((item) => item.daysLeft)).toEqual(file!.rows.map((row) => row[5]));
+    expect(file!.rows[1]![3]).toBeNull();
+    expect(file!.rows[2]![4]).toBeNull();
+  });
+
+  it('keeps the snapshot order even when a batch comes back in another order', async () => {
+    const rows = ['a', 'b', 'c'].map((id) => customerRow({ id, code: `KH-${id}` }));
+    const { service, prisma, exported } = setup();
+    prisma.customer.findMany
+      .mockResolvedValueOnce(rows.map((row) => ({ id: row.id })) as never)
+      .mockResolvedValueOnce([rows[2], rows[0]] as never);
+    await service.export(exportQuery({ sort: 'code:asc' }), STAFF_A, RES as never);
+
+    // `b` biến mất trong lúc xuất: bỏ qua, các dòng còn lại giữ thứ tự của snapshot.
+    expect(exported.captured[0]!.rows.map((row) => row[0])).toEqual(['KH-a', 'KH-c']);
+    expect(snapshotArgs(prisma)[0]!.orderBy).toEqual([{ code: 'asc' }, { id: 'asc' }]);
+  });
+
+  it('limits the export to the given ids, inside the scope', async () => {
+    const ids = [CUSTOMER_ID, STAFF_B_ID];
+    const { service, prisma, scope } = setup();
+    await service.export(exportQuery({ ids: ids.join(',') }), STAFF_A, RES as never);
+
+    expect(snapshotArgs(prisma)[0]!.where).toEqual(
+      scope.customerWhere(STAFF_A, { AND: [{ AND: [] }, { id: { in: ids } }] }),
+    );
+  });
+
+  it('answers 413 EXPORT_TOO_LARGE before streaming when the filters match over 50.000 rows', async () => {
+    const { service, prisma, exported } = setup();
+    prisma.customer.findMany.mockResolvedValueOnce(
+      Array.from({ length: 50_001 }, (_, i) => ({ id: String(i) })) as never,
+    );
+    const err = await errorOf(service.export(exportQuery(), ADMIN, RES as never));
+
+    expect(err.getStatus()).toBe(413);
+    expect(err.code).toBe(ErrorCode.EXPORT_TOO_LARGE);
+    expect(err.details).toEqual({ limit: 50_000 });
+    expect(exported.stub.stream).not.toHaveBeenCalled();
+    expect(prisma.customer.findMany).toHaveBeenCalledTimes(1);
   });
 });
 
