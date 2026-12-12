@@ -18,7 +18,9 @@ import {
   type CustomerSort,
   CustomerStatusFilter,
   type CustomerTempPassword,
+  type CustomerTrialDays,
   type CustomerUpdate,
+  DurationUnit,
   ErrorCode,
   type OrderItem,
   type Paginated,
@@ -29,7 +31,12 @@ import { generateTempPassword, hashPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import { CLOCK, type Clock } from '../../common/time/clock';
-import { daysLeft, startOfVnDate, vnStartOfDayAfter } from '../../common/time/vnTime';
+import {
+  computeNewExpiry,
+  daysLeft,
+  startOfVnDate,
+  vnStartOfDayAfter,
+} from '../../common/time/vnTime';
 import { parseUuid } from '../../common/validation/uuid';
 import { type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -328,7 +335,8 @@ export class CustomersService {
   }
 
   /**
-   * Tạo khách chưa kích hoạt (chờ thanh toán): người gọi là người tạo và người phụ trách. Lấy mã,
+   * Tạo khách (không có `activation`: chưa kích hoạt, chưa có hạn): người gọi là người tạo và người
+   * phụ trách. Lấy mã,
    * ghi khách và nhật ký `CUSTOMER_CREATE` trong một transaction (số của sequence bị bỏ khi
    * transaction lỗi là chấp nhận được). Username trùng khách chưa xóa thì 409 `USERNAME_TAKEN`.
    * `activation: PENDING` (Story 2.7): tạo thêm đơn chờ thanh toán qua
@@ -336,8 +344,12 @@ export class CustomersService {
    * `NEW`) và trả đơn trong `order`. `activation: ACTIVATE_NOW` (Story 2.9): tạo đơn rồi xác nhận
    * đã thu ngay (`OrdersService.confirmInTx`, ảnh biên lai `file` ghi trước transaction) và trả khách
    * đã kích hoạt cùng đơn đã hoàn tất. Lỗi phần đơn hoặc phần xác nhận rollback cả khách (và xóa
-   * ảnh). Ảnh biên lai chỉ nhận với `ACTIVATE_NOW` (400 ở `receiptImage`, trước khi chạm DB). Không
-   * có `activation` thì không có khóa `order`.
+   * ảnh). `activation: TRIAL` (Story 2.10, FR-55): khách dùng thử, `isTrial` true, hạn
+   * `computeNewExpiry(null, now, license.trialDays, DAY)` ghi cùng lúc tạo khách; không tạo đơn,
+   * không đặt `firstActivatedAt`, `currentPlanId` (đơn trả phí đầu tiên là `NEW` và đặt chúng khi
+   * xác nhận). Ảnh biên lai chỉ nhận với `ACTIVATE_NOW` (400 ở `receiptImage`, trước khi chạm DB).
+   * Nhật ký `CUSTOMER_CREATE` ghi chế độ trong `after.activation` (null khi không có). Không có
+   * `activation` hoặc `TRIAL` thì không có khóa `order`.
    */
   async create(
     input: CustomerCreate,
@@ -345,6 +357,7 @@ export class CustomersService {
     file?: MemoryFile,
   ): Promise<CustomerCreateResult> {
     const activateNow = input.activation === CustomerActivation.ACTIVATE_NOW;
+    const trial = input.activation === CustomerActivation.TRIAL;
     if (file && !activateNow) {
       throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
         fields: [{ field: 'receiptImage', message: RECEIPT_IMAGE_UNEXPECTED_MESSAGE }],
@@ -369,6 +382,8 @@ export class CustomersService {
       note: true,
       currentPlanId: true,
     };
+    // Đọc một lần: hạn thử và trạng thái trả về cùng một mốc.
+    const now = this.clock.now();
     try {
       // Ảnh biên lai (chỉ "Kích hoạt ngay") ghi trước transaction, bị xóa khi transaction lỗi.
       const { row, order } = await this.receipts.run(activateNow ? file : undefined, (receiptKey) =>
@@ -388,6 +403,13 @@ export class CustomersService {
               maxDevices: input.maxDevices ?? license.defaultMaxDevices,
               createdById: user.id,
               ownerId: user.id,
+              // Dùng thử (AGENTS.md quy tắc 3): hạn chỉ qua computeNewExpiry, không cộng tay.
+              ...(trial
+                ? {
+                    isTrial: true,
+                    expiresAt: computeNewExpiry(null, now, license.trialDays, DurationUnit.DAY),
+                  }
+                : {}),
             },
             select,
           });
@@ -398,6 +420,7 @@ export class CustomersService {
               entityId: created.id,
               customerId: created.id,
               after: {
+                activation: input.activation ?? null,
                 id: created.id,
                 code: created.code,
                 username: created.username,
@@ -444,7 +467,7 @@ export class CustomersService {
           return { row: activated, order: completed };
         }),
       );
-      const item = toItem(row, this.clock.now(), license.warnDays);
+      const item = toItem(row, now, license.warnDays);
       return order === undefined ? item : { ...item, order };
     } catch (err) {
       // Hai người tạo cùng username một lúc: index unique một phần chặn bản thứ hai (P2002).
@@ -453,6 +476,15 @@ export class CustomersService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Số ngày dùng thử đang cấu hình (`license.trialDays`), cho nhãn "Dùng thử N ngày" của Drawer Tạo
+   * khách (Story 2.10). Không đọc dữ liệu khách nên không qua phạm vi.
+   */
+  async trialDays(): Promise<CustomerTrialDays> {
+    const { trialDays } = await this.settings.get('license');
+    return { trialDays };
   }
 
   /** Chi tiết một khách trong phạm vi. STAFF không nhận khóa `createdBy`, `owner`. */

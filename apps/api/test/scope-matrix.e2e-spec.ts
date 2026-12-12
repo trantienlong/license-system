@@ -9,7 +9,7 @@ import { type ScopeActors, type ScopeClient, createScopeActors } from './support
 
 /*
  * Ma trận phạm vi (AGENTS.md quy tắc 1, architecture 6.3 và 13). Mỗi dòng của ROWS là một test
- * riêng, tên `${METHOD} ${path} as ${vai trò} → ${status}`.
+ * riêng, tên `${METHOD} ${path} as ${vai trò} → ${status}` (dòng có `label`: `${path} [${label}]`).
  *
  * Thêm endpoint mới: chỉ thêm `...rows(method, path, { staffA, staffB, admin }, body?)` vào ROWS.
  * Đăng nhập, ký token và IP riêng mỗi request đã có trong `createScopeActors`.
@@ -86,6 +86,8 @@ interface ScopeRow {
   role: Role;
   status: number;
   body?: Body;
+  /** Phân biệt hai dòng cùng method, path, vai trò (ví dụ `TRIAL`): nối vào tên test `[label]`. */
+  label?: string;
 }
 
 const ROLES: readonly Role[] = ['staffA', 'staffB', 'admin'];
@@ -162,6 +164,22 @@ const ROWS: ScopeRow[] = [
       password: 'Mat-khau-khach-1',
     },
   })),
+  // Khách dùng thử (Story 2.10): mọi vai trò tạo được, mỗi vai trò một username riêng.
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'POST',
+    path: '/api/admin/customers',
+    role,
+    status: 201,
+    label: 'TRIAL',
+    body: {
+      fullName: `Khách thử của ${ROLE_LABELS[role]}`,
+      username: `scope.trial.${role.toLowerCase()}`,
+      password: 'Mat-khau-khach-1',
+      activation: 'TRIAL',
+    },
+  })),
+  // Số ngày dùng thử cho nhãn Drawer Tạo khách: mọi người đã đăng nhập, không có dữ liệu khách.
+  ...rows('GET', '/api/admin/customers/trial-days', { staffA: 200, staffB: 200, admin: 200 }),
 
   // Chi tiết khách và thao tác trên một khách (Story 2.5): STAFF ngoài phạm vi nhận 404. Các route
   // ghi lặp lại được trên cùng khách của A (sửa, khóa, mở khóa, reset mật khẩu).
@@ -415,7 +433,8 @@ describe('Scope matrix (e2e)', () => {
     role === 'admin' ? actors.asAdmin() : actors.asStaff(actors[role]);
 
   for (const row of ROWS) {
-    it(`${row.method} ${row.path} as ${ROLE_LABELS[row.role]} → ${row.status}`, async () => {
+    const label = row.label === undefined ? '' : ` [${row.label}]`;
+    it(`${row.method} ${row.path}${label} as ${ROLE_LABELS[row.role]} → ${row.status}`, async () => {
       const method = row.method.toLowerCase() as keyof ScopeClient;
       const req = clientOf(row.role)[method](resolvePath(row.path, fx));
       const body = typeof row.body === 'function' ? row.body(fx) : row.body;

@@ -139,6 +139,24 @@ const BA: CustomerListItem = {
 };
 
 const LOCKED_HAI: CustomerListItem = { ...HAI, status: 'LOCKED', isTrial: false };
+/** Khách dùng thử còn 3 ngày (`warnDays` 2): Tag "Dùng thử" xanh dương (Story 2.10 TCCN 3). */
+const BON: CustomerListItem = {
+  ...MOT,
+  id: '66666666-6666-4666-8666-666666666664',
+  code: 'KH000004',
+  username: 'khach.bon',
+  fullName: 'Trần Thị Bốn',
+  plan: null,
+  expiresAt: '2027-01-11T16:59:59.000Z',
+  daysLeft: 3,
+  status: 'TRIAL',
+  isTrial: true,
+  activeDevices: 0,
+  maxDevices: 1,
+  lastLoginAt: null,
+};
+/** Số ngày dùng thử mà `GET /customers/trial-days` trả mặc định. */
+const TRIAL_DAYS = 5;
 
 /** Đơn chờ mà `POST /customers` ("Chờ thanh toán") trả kèm khách vừa tạo. */
 const PENDING_ORDER: OrderItem = {
@@ -246,6 +264,8 @@ function customersApi(overrides: Overrides = {}): FakeApi {
         return { status: 200, data: QUOTE };
       case 'get /plans':
         return { status: 200, data: [PLAN] };
+      case 'get /customers/trial-days':
+        return { status: 200, data: { trialDays: TRIAL_DAYS } };
       case 'get /staff':
         return { status: 200, data: { items: [AN], total: 1, page: 1, pageSize: 100 } };
       case 'get /settings/public':
@@ -364,6 +384,15 @@ function enterDiscountCode(value: string) {
   const input = within(drawer()).getByLabelText('Mã giảm giá');
   fireEvent.change(input, { target: { value } });
   fireEvent.blur(input);
+}
+
+/** Tag (`.ant-tag`) chứa đúng chữ `text` trong `scope`. */
+function tagOf(scope: HTMLElement, text: string): HTMLElement {
+  const tag = within(scope).getByText(text).closest<HTMLElement>('.ant-tag');
+  if (!tag) {
+    throw new Error(`Không thấy Tag ${text}`);
+  }
+  return tag;
 }
 
 /** Mở menu ⋯ của một dòng, trả các mục của menu vừa mở. */
@@ -869,6 +898,137 @@ describe('CustomersPage', () => {
     expect(sent).toMatchObject({ activation: 'PENDING', order: { planId: PLAN.id } });
     expect(sent).not.toHaveProperty('payment');
     expect(sent).not.toHaveProperty('receiptImage');
+  });
+
+  it.each<[string, FakeHandler, string]>([
+    [
+      'labels the trial with the configured days',
+      () => ({ status: 200, data: { trialDays: TRIAL_DAYS } }),
+      `Dùng thử ${TRIAL_DAYS} ngày`,
+    ],
+    [
+      'falls back to Dùng thử when trial-days fails',
+      () => apiError(500, ErrorCode.INTERNAL_ERROR),
+      'Dùng thử',
+    ],
+  ])('offers three activation modes and %s', async (_name, trialDays, trialLabel) => {
+    const api = await renderLoaded(customersApi({ 'get /customers/trial-days': trialDays }));
+
+    await openDrawer();
+    await waitFor(() => expect(callsOf(api, 'get', '/customers/trial-days')).toHaveLength(1));
+    const trial = await within(drawer()).findByRole('radio', { name: trialLabel });
+    const radios = within(drawer()).getAllByRole('radio');
+    expect(radios.map((radio) => radio.closest('label')?.textContent)).toEqual([
+      'Chờ thanh toán',
+      'Kích hoạt ngay',
+      trialLabel,
+    ]);
+    expect(radios[2]).toBe(trial);
+  });
+
+  it('creates a trial: no order fields, one JSON POST with activation TRIAL only, then the new customer (TCCN 1)', async () => {
+    const created: CustomerListItem = {
+      ...BA,
+      fullName: 'Khách Năm',
+      username: 'khach.nam',
+      status: 'TRIAL',
+      isTrial: true,
+      expiresAt: '2027-01-13T16:59:59.000Z',
+      daysLeft: TRIAL_DAYS,
+    };
+    const api = await renderLoaded(
+      customersApi({
+        'post /customers': () => ({ status: 201, data: created }),
+        [`get /customers/${BA.id}`]: () => ({ status: 200, data: detailOf(created) }),
+      }),
+    );
+
+    await openDrawer();
+    fillRequired();
+    // Đã chọn gói ở "Chờ thanh toán" rồi đổi sang dùng thử: điều khoản đơn không được gửi.
+    await choose('Gói', planLabel(PLAN));
+    fireEvent.click(
+      await within(drawer()).findByRole('radio', { name: `Dùng thử ${TRIAL_DAYS} ngày` }),
+    );
+    await waitFor(() => expect(within(drawer()).queryByLabelText('Gói')).not.toBeInTheDocument());
+    expect(within(drawer()).queryByLabelText('Mã giảm giá')).not.toBeInTheDocument();
+    expect(within(drawer()).queryByLabelText('Số tiền thực nhận')).not.toBeInTheDocument();
+    expect(within(drawer()).queryByText(/Phải trả/)).not.toBeInTheDocument();
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    const call = callsOf(api, 'post', '/customers')[0]!;
+    expect(typeof call.data).toBe('string');
+    const sent = body(call);
+    expect(sent).toEqual({
+      fullName: 'Khách Năm',
+      username: 'khach.nam',
+      password: 'Mat-khau-1',
+      phone: null,
+      email: null,
+      note: null,
+      activation: 'TRIAL',
+    });
+    expect(sent).not.toHaveProperty('order');
+    expect(sent).not.toHaveProperty('payment');
+
+    expect(await screen.findByRole('heading', { name: 'Khách Năm' })).toBeInTheDocument();
+    await waitFor(() => expect(drawerOpen()).toBe(false));
+    expect(callsOf(api, 'post', '/customers')).toHaveLength(1);
+    expect(callsOf(api, 'get', PAYMENT_INFO_URL)).toHaveLength(0);
+    expect(screen.queryByText('Mã QR thanh toán')).not.toBeInTheDocument();
+  });
+
+  it('drops an applied discount code when switching to the trial and back, so it is never sent unquoted', async () => {
+    const api = await renderLoaded(
+      customersApi({
+        'post /orders/quote': (config) => ({
+          status: 200,
+          data:
+            body(config).discountCode === 'GIAM50'
+              ? { ...QUOTE, discountAmount: 50_000, amountDue: 50_000 }
+              : QUOTE,
+        }),
+      }),
+    );
+
+    await openDrawer();
+    fillRequired();
+    await choose('Gói', planLabel(PLAN));
+    enterDiscountCode('giam50');
+    expect(await within(drawer()).findByText('Giảm 50.000 ₫')).toBeInTheDocument();
+
+    fireEvent.click(
+      await within(drawer()).findByRole('radio', { name: `Dùng thử ${TRIAL_DAYS} ngày` }),
+    );
+    await waitFor(() =>
+      expect(within(drawer()).queryByLabelText('Mã giảm giá')).not.toBeInTheDocument(),
+    );
+    fireEvent.click(within(drawer()).getByRole('radio', { name: 'Chờ thanh toán' }));
+
+    const code = await within(drawer()).findByLabelText<HTMLInputElement>('Mã giảm giá');
+    expect(code.value).toBe('');
+    expect(within(drawer()).queryByText('Giảm 50.000 ₫')).not.toBeInTheDocument();
+    await choose('Gói', planLabel(PLAN));
+    expect(await within(drawer()).findByText('Phải trả: 100.000 ₫')).toBeInTheDocument();
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    const sent = body(callsOf(api, 'post', '/customers')[0]!);
+    expect(sent).toMatchObject({ activation: 'PENDING', order: { planId: PLAN.id } });
+    expect(sent.order).not.toHaveProperty('discountCode');
+  });
+
+  it('tags a trial row blue, and a trial expiring soon orange plus blue (TCCN 3, 4)', async () => {
+    await renderLoaded(customersApi({ 'get /customers': listReply([MOT, BON, HAI]) }));
+
+    const bon = rowOf(BON.fullName);
+    expect(tagOf(bon, 'Dùng thử')).toHaveClass('ant-tag-blue');
+    expect(within(bon).queryByText('Sắp hết hạn')).not.toBeInTheDocument();
+
+    const hai = rowOf(HAI.fullName);
+    expect(tagOf(hai, 'Sắp hết hạn')).toHaveClass('ant-tag-orange');
+    expect(tagOf(hai, 'Dùng thử')).toHaveClass('ant-tag-blue');
   });
 
   it('generates a 12-character password and copies it', async () => {

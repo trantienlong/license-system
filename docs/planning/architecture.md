@@ -670,7 +670,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 |---|---|---|
 | Auth | `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/change-password` · `GET /auth/forgot-password/status` · `POST /auth/forgot-password` · `POST /auth/reset-password` | Công khai / đã đăng nhập. `GET /auth/forgot-password/status` công khai, trả đúng `{ enabled }` (`true` khi SMTP đã lưu máy chủ và email người gửi), để trang đăng nhập hiện link "Quên mật khẩu?" (Story 1.7) |
 | Nhân viên | `GET/POST /staff` · `GET/PATCH/DELETE /staff/:id` · `POST /staff/:id/reset-password` (chỉ tài khoản STAFF; Admin tạo bằng CLI) | ADMIN |
-| Khách | `GET/POST /customers` · `GET/PATCH/DELETE /customers/:id` | ADMIN, STAFF (phạm vi) |
+| Khách | `GET/POST /customers` (`POST` nhận `activation` `PENDING` / `ACTIVATE_NOW` / `TRIAL`; `TRIAL` không gửi `order`, `payment`) · `GET /customers/trial-days` (trả đúng `{ trialDays }` cho nhãn "Dùng thử N ngày" của Drawer Tạo khách; `/settings/public` giữ nguyên) · `GET/PATCH/DELETE /customers/:id` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/lock` · `/unlock` · `/reset-password` | ADMIN, STAFF (phạm vi) |
 | | `POST /customers/:id/set-expiry` {expiryDate (`YYYY-MM-DD`), reason} | ADMIN |
 | | `POST /customers/transfer-owner` {customerIds[], toStaffId} | ADMIN |

@@ -14,6 +14,7 @@ import {
   type CustomerListQueryInput,
   type CustomerLockInput,
   type CustomerTempPassword,
+  type CustomerTrialDays,
   type CustomerUpdateInput,
   type Paginated,
 } from '@license-system/shared';
@@ -37,7 +38,7 @@ export async function fetchCustomers(query: CustomerListQueryInput): Promise<Cus
 /**
  * `POST /customers`: tạo khách chưa kích hoạt; `activation: PENDING` kèm `order` thì tạo cùng đơn
  * chờ thanh toán, `ACTIVATE_NOW` kèm `order` + `payment` (Story 2.9) thì tạo, xác nhận đã thu và
- * kích hoạt luôn; đơn trả trong `order`. Body đi qua `customerCreateSchema` (trim, username chữ
+ * kích hoạt luôn; đơn trả trong `order`. `TRIAL` (Story 2.10, không `order`) tạo khách dùng thử. Body đi qua `customerCreateSchema` (trim, username chữ
  * thường, `''` thành null, mã giảm giá chữ hoa). `ACTIVATE_NOW` gửi multipart (ảnh biên lai ở
  * `receiptImage`), còn lại JSON.
  */
@@ -57,6 +58,15 @@ export interface CreateCustomerVariables {
   input: CustomerCreateInput;
   /** Ảnh biên lai, chỉ gửi khi "Kích hoạt ngay". */
   receiptImage?: File;
+}
+
+/**
+ * `GET /customers/trial-days`: số ngày dùng thử đang cấu hình, cho nhãn "Dùng thử N ngày" của Drawer
+ * Tạo khách (Story 2.10). Mọi người đã đăng nhập đọc được.
+ */
+export async function fetchTrialDays(): Promise<CustomerTrialDays> {
+  const { data } = await http.get<CustomerTrialDays>('/customers/trial-days');
+  return data;
 }
 
 /** `GET /customers/:id`: chi tiết một khách trong phạm vi (ngoài phạm vi hoặc đã xóa: 404). */
@@ -134,6 +144,11 @@ export function useCreateCustomer() {
       createCustomer(input, receiptImage),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [CUSTOMERS_KEY] }),
   });
+}
+
+/** Số ngày dùng thử đang cấu hình (`{ trialDays }`). */
+export function useTrialDays() {
+  return useQuery({ queryKey: [CUSTOMERS_KEY, 'trial-days'], queryFn: fetchTrialDays });
 }
 
 /** Chi tiết một khách. */

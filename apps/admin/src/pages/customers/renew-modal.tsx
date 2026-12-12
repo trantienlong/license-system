@@ -62,7 +62,11 @@ function orderTermsLabel(
 }
 
 export interface RenewModalProps {
-  customer: Pick<CustomerDetail, 'id' | 'code' | 'fullName' | 'expiresAt'>;
+  /**
+   * `firstActivatedAt` null: đơn sẽ là `NEW` (FR-57), nút nói "kích hoạt", kể cả khách dùng thử đã
+   * có hạn (Story 2.10).
+   */
+  customer: Pick<CustomerDetail, 'id' | 'code' | 'fullName' | 'firstActivatedAt'>;
   open: boolean;
   onClose: () => void;
 }
@@ -175,7 +179,7 @@ export function RenewModal({ customer, open, onClose }: RenewModalProps) {
               onClick={() => form.submit()}
             >
               {confirming
-                ? confirmButtonText(amount ?? quote?.amountDue, customer.expiresAt === null)
+                ? confirmButtonText(amount ?? quote?.amountDue, customer.firstActivatedAt === null)
                 : PENDING_BUTTON}
             </Button>
           </Space>

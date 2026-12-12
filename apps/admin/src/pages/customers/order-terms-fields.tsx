@@ -184,9 +184,12 @@ export function OrderTermsFields({ customerId, onQuoteChange }: OrderTermsFields
       <Form.Item label="Tự nhập thời hạn" htmlFor={switchId}>
         <Switch id={switchId} checked={manual} onChange={setManual} />
       </Form.Item>
+      {/* `preserve={false}`: mã đã áp nằm trong state của component, nên khi bị gỡ (Drawer chọn
+          "Dùng thử") ô mã cũng phải mất, không để mã chưa áp vào báo giá được gửi khi quay lại. */}
       <Form.Item
         label="Mã giảm giá"
         name={FIELD.discountCode}
+        preserve={false}
         rules={[zodRule(shape.discountCode)]}
         extra={discountAmount > 0 ? `Giảm ${formatVnd(discountAmount)}` : undefined}
         {...(discountRejected && {
