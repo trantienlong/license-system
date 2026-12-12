@@ -12,7 +12,10 @@ import { http } from './api/http';
 import { queryClient } from './api/query-client';
 import { AppProviders } from './app-providers';
 import { useAuthStore } from './auth/auth-store';
+import { resetFakeSockets } from './fake-socket';
 import { AppRoutes } from './router';
+
+export { fakeSockets, latestSocket } from './fake-socket';
 
 export const ADMIN_ME: AdminMe = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -116,9 +119,18 @@ export function mockApi(handler: FakeHandler): FakeApi {
 const unexpectedAdapter: AxiosAdapter = (config) =>
   Promise.reject(new Error(`Request không mong đợi: ${config.method} ${config.url}`));
 
-/** Đưa store, cache query và adapter về trạng thái ban đầu. `setup-tests.ts` gọi sau mỗi test. */
+/**
+ * Request của chuông thông báo (`/notifications*`), có mặt ở mọi trang trong `AdminLayout`. Test đếm
+ * mọi request của trang thì bỏ qua các request này.
+ */
+export function isNotificationRequest(config: InternalAxiosRequestConfig): boolean {
+  return (config.url ?? '').startsWith('/notifications');
+}
+
+/** Đưa store, cache query, adapter và socket giả về trạng thái ban đầu. `setup-tests.ts` gọi sau mỗi test. */
 export function resetAppState(): void {
   useAuthStore.setState(useAuthStore.getInitialState(), true);
   queryClient.clear();
   http.defaults.adapter = unexpectedAdapter;
+  resetFakeSockets();
 }

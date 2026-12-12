@@ -19,6 +19,10 @@ import { CustomerScopeService } from '../../common/scope/customer-scope.service'
 import type { PrismaService } from '../../prisma/prisma.service';
 import { SETTING_DEFAULTS } from '../settings/defaults';
 import type { FileStorage } from '../files/file-storage';
+import type {
+  CreatedNotification,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import type { SettingsService } from '../settings/settings.service';
 import {
   ORDER_COMPLETED_BY_STAFF_TITLE,
@@ -144,6 +148,24 @@ function setup({
 } = {}) {
   const customerWrites = writes();
   const discountWrites = writes();
+  /** Thứ tự commit của transaction và lần đẩy realtime. */
+  const events: string[] = [];
+  /** Đường ghi thông báo giả: trả mỗi dòng dữ liệu một thông báo "vừa chèn". */
+  const notifications = {
+    create: jest.fn(
+      (_client: unknown, data: { recipientId: string }[]): Promise<CreatedNotification[]> =>
+        Promise.resolve(
+          data.map((row, index) => ({
+            id: `notification-${index + 1}`,
+            recipientId: row.recipientId,
+          })),
+        ),
+    ),
+    publish: jest.fn<Promise<void>, [readonly CreatedNotification[]]>(() => {
+      events.push('publish');
+      return Promise.resolve();
+    }),
+  };
   const tx = {
     $queryRaw: jest.fn((strings: TemplateStringsArray) =>
       Promise.resolve(strings.join('?').includes('"Counter"') ? [{ value: counter }] : []),
@@ -161,7 +183,6 @@ function setup({
       findUnique: jest.fn(() => Promise.resolve({ commissionRate })),
       findMany: jest.fn(() => Promise.resolve(admins)),
     },
-    notification: { createMany: jest.fn(() => Promise.resolve({ count: admins.length })) },
     discountCode: { findFirst: jest.fn(() => Promise.resolve(discount)), ...discountWrites },
     customer: { findFirst: jest.fn(() => Promise.resolve(customer)), ...customerWrites },
     order: {
@@ -204,7 +225,12 @@ function setup({
     adminUser: tx.adminUser,
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
-    $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    // Ghi `commit` khi callback xong (transaction commit), để kiểm publish chạy sau commit.
+    $transaction: jest.fn(async (fn: (client: typeof tx) => Promise<unknown>) => {
+      const result = await fn(tx);
+      events.push('commit');
+      return result;
+    }),
   };
   const audit = { log: jest.fn(() => Promise.resolve()) };
   const settings = {
@@ -236,6 +262,7 @@ function setup({
     settings as unknown as SettingsService,
     codes as unknown as TransferCodeGenerator,
     receipts,
+    notifications as unknown as NotificationsService,
     { now: () => now },
   );
   return {
@@ -249,6 +276,8 @@ function setup({
     discountWrites,
     storage,
     sqlOf,
+    notifications,
+    events,
   };
 }
 
@@ -833,8 +862,10 @@ describe('OrdersService.confirm', () => {
     expect(ctx.tx.adminUser.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: STAFF_A.id } }),
     );
-    expect(ctx.tx.notification.createMany).not.toHaveBeenCalled();
+    expect(ctx.notifications.create).not.toHaveBeenCalled();
     expect(ctx.tx.adminUser.findMany).not.toHaveBeenCalled();
+    // Không có thông báo nào: publish nhận danh sách rỗng (không phát gì).
+    expect(ctx.notifications.publish).toHaveBeenCalledWith([]);
   });
 
   it('takes a 0 rate when the credited user is gone', async () => {
@@ -855,8 +886,11 @@ describe('OrdersService.confirm', () => {
     });
     const body =
       'Nhân viên A đã xác nhận thu 450.000 ₫ của khách Nguyễn Văn B (KH000123), đơn LIC7K2Q9M.';
-    expect(ctx.tx.notification.createMany).toHaveBeenCalledWith({
-      data: [ADMIN.id, other].map((recipientId) => ({
+    // Ghi qua đường ghi dùng chung, trong transaction (bỏ dòng trùng ở NotificationsService.create).
+    expect(ctx.notifications.create).toHaveBeenCalledTimes(1);
+    expect(ctx.notifications.create).toHaveBeenCalledWith(
+      ctx.tx,
+      [ADMIN.id, other].map((recipientId) => ({
         recipientId,
         type: 'ORDER_COMPLETED_BY_STAFF',
         customerId: CUSTOMER_ID,
@@ -865,9 +899,55 @@ describe('OrdersService.confirm', () => {
         body,
         dedupeKey: `ORDER_COMPLETED_BY_STAFF:${ORDER_ID}`,
       })),
-      skipDuplicates: true,
-    });
+    );
     expect(ORDER_COMPLETED_BY_STAFF_TITLE).toBe('Nhân viên xác nhận đã thu');
+  });
+
+  it('publishes the notifications just inserted after the transaction commits (Story 5.1)', async () => {
+    const other = '6f1c0000-0000-4000-8000-0000000000ae';
+    const ctx = confirmSetup({ admins: [{ id: ADMIN.id }, { id: other }] });
+    const item = await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+
+    expect(item.status).toBe('COMPLETED');
+    expect(item).not.toHaveProperty('notifications');
+    expect(ctx.notifications.publish).toHaveBeenCalledTimes(1);
+    expect(ctx.notifications.publish).toHaveBeenCalledWith([
+      { id: 'notification-1', recipientId: ADMIN.id },
+      { id: 'notification-2', recipientId: other },
+    ]);
+    expect(ctx.events).toEqual(['commit', 'publish']);
+  });
+
+  it('publishes only the rows really inserted (a duplicate is skipped)', async () => {
+    const ctx = confirmSetup();
+    ctx.notifications.create.mockResolvedValueOnce([]);
+    await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+
+    expect(ctx.notifications.publish).toHaveBeenCalledWith([]);
+  });
+
+  it.each([
+    ['ORDER_NOT_PENDING', { current: orderRow({ status: OrderStatus.COMPLETED }) }],
+    ['RECEIPT_REQUIRED', { requireReceiptImage: true }],
+    ['DISCOUNT_EXHAUSTED', { discountRows: 0 }],
+  ])('publishes nothing when the transaction fails with %s', async (code, overrides) => {
+    const ctx = confirmSetup(overrides);
+    const err = await errorOf(ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A));
+
+    expect(err.code).toBe(code);
+    expect(ctx.notifications.publish).not.toHaveBeenCalled();
+    expect(ctx.events).toEqual([]);
+  });
+
+  it('keeps the receipt image of the committed order when publishing fails', async () => {
+    const ctx = confirmSetup();
+    // publish thật không ném; nếu có ném thì ảnh của đơn đã commit vẫn không bị xóa.
+    ctx.notifications.publish.mockRejectedValueOnce(new Error('socket down'));
+    await expect(
+      ctx.service.confirm(ORDER_ID, PAYMENT, { buffer: PNG, size: PNG.length }, STAFF_A),
+    ).rejects.toThrow('socket down');
+    expect(ctx.storage.put).toHaveBeenCalledTimes(1);
+    expect(ctx.storage.delete).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1422,6 +1502,12 @@ describe('OrdersService.create with confirm', () => {
       fieldPrefix: 'payment.',
     });
     expect(item.status).toBe('COMPLETED');
+    // Trả đơn (không phải kết quả của confirmInTx) và đẩy thông báo sau commit.
+    expect(item).not.toHaveProperty('notifications');
+    expect(ctx.notifications.publish).toHaveBeenCalledWith([
+      { id: 'notification-1', recipientId: ADMIN.id },
+    ]);
+    expect(ctx.events).toEqual(['commit', 'publish']);
     const err = await errorOf(
       confirmSetup().service.create(
         create({ planId: PLAN_ID, payment: { ...PAYMENT, paidAt: '2027-01-10T00:00:00.000Z' } }),

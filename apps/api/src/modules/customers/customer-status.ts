@@ -61,3 +61,26 @@ export function customerStatusWhere(
       return { locked: false, isTrial: false, expiresAt: { gte: warnEnd } };
   }
 }
+
+/** Cửa sổ "vừa hết hạn" (architecture 9): hết hạn trong số ngày này trở lại, tính theo thời điểm. */
+export const RECENTLY_EXPIRED_DAYS = 7;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Khách "vừa hết hạn" (architecture 9; Story 5.1 phương án a): chưa khóa và
+ * `now − 7 ngày < expiresAt ≤ now` (7 × 24 giờ tính theo thời điểm, không theo ngày VN). Khách bị
+ * khóa không tính, để số "vừa hết hạn" nằm trong bộ lọc "Hết hạn" của danh sách
+ * (`customerStatusWhere(EXPIRED)`). Điều kiện chung của thông báo `EXPIRED` (`NotificationsCron`) và
+ * số khách vừa hết hạn của `GET /notifications/login-summary` (Story 5.3).
+ *
+ * Như `customerStatusWhere`, không có điều kiện khách đã xóa: truyền kết quả làm `extra` của
+ * `CustomerScopeService.customerWhere` (phạm vi đã loại khách đã xóa); tác vụ hệ thống không có người
+ * gọi (cron) thì tự thêm `deletedAt: null`.
+ */
+export function recentlyExpiredWhere(now: Date): Prisma.CustomerWhereInput {
+  return {
+    locked: false,
+    expiresAt: { gt: new Date(now.getTime() - RECENTLY_EXPIRED_DAYS * DAY_MS), lte: now },
+  };
+}

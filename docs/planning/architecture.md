@@ -86,6 +86,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | @nestjs/throttler · nestjs-pino · pino · pino-http (Story 1.3) | 6.8.0 · 5.3.2 · 10.4.0 · 11.0.0 | – |
 | helmet · cookie-parser (Story 1.3) | 8.3.0 · 1.4.7 | – |
 | @nestjs/jwt (Story 1.4) | 11.0.2 | 12.x chỉ chạy ESM, api là CommonJS |
+| @nestjs/schedule (Story 5.1) | 6.1.3 | 12.x chỉ chạy ESM, api là CommonJS |
 | react-router · @tanstack/react-query · axios · dayjs · zustand (Story 1.5) | 8.5.3 · 5.108.6 · 1.22.0 · 1.11.23 · 5.1.0 | dayjs ghim trùng bản antd đang dùng để chỉ có một bản |
 | nodemailer (Story 1.7) | 10.6.5 | – |
 | qrcode · @types/qrcode (Story 2.8) | 1.5.4 · 1.5.6 | – |
@@ -93,6 +94,10 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | pdfmake · @types/pdfmake (Story 2.13) · pdf-parse (Story 2.13, devDependency của api; ngoài danh sách mục này: trích chữ PDF trong test, chạy ở tiến trình Node riêng vì pdfjs bên trong nạp worker bằng `import()` động mà Jest không chạy được). Story 2.13 cũng chuyển `pngjs` (bản ở dòng trên) sang dependencies của api: giải mã logo PNG rồi viết lại thành RGB không interlace trước khi nhúng vào phiếu thu, vì pdfkit giải nén PNG có alpha hoặc interlace bất đồng bộ và lỗi zlib ở đó làm sập tiến trình | 0.2.23 · 0.2.13 · 2.4.5 | pdfmake 0.3.16 kéo `fontkit` 3 chỉ có ESM, Jest (CommonJS) của api không nạp được |
 | autocannon · @types/autocannon (Story 3.3, devDependency của api; ngoài danh sách: đo tải check / heartbeat NFR-02, chạy bằng `pnpm --filter api test:load`, không nằm trong `pnpm test`) | 9.0.0 · 7.12.7 | – |
 | semver · @types/semver (Story 3.4, api; ngoài danh sách: so sánh semver cho UPDATE_REQUIRED, FR-71) | 7.8.6 · 7.8.0 | – |
+| @nestjs/websockets · @nestjs/platform-socket.io (Story 5.2) | 11.2.12 · 11.2.12 | Cùng bản NestJS core (xem mục định dạng module) |
+| socket.io (Story 5.2, api; ngoài danh sách: import kiểu `Server` / `Socket` cho gateway và `AdminIoAdapter`) | 4.8.3 | Ghim đúng bản `@nestjs/platform-socket.io` 11.2.12 kéo về để chỉ có một bản |
+| socket.io-client (Story 5.2: admin; devDependency của api để e2e kết nối gateway như web admin) | 4.8.4 | – |
+| @ant-design/icons (Story 5.2, admin; ngoài danh sách: icon chuông và icon theo loại thông báo, UX 3.11) | 6.3.4 | Ghim đúng bản antd 6.7.2 đang kéo về để chỉ có một bản |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -322,6 +327,7 @@ model Customer {
   orders     Order[]
   devices    Device[]
   sessions   ClientSession[]
+  notifications Notification[]
 
   @@index([ownerId, deletedAt])
   @@index([expiresAt])
@@ -482,6 +488,9 @@ model Notification {
   readAt      DateTime? @db.Timestamptz(3)
   createdAt   DateTime         @default(now()) @db.Timestamptz(3)
   recipient   AdminUser        @relation(fields: [recipientId], references: [id])
+  // Story 5.2: lọc theo phạm vi khách của người nhận và trả `customer` qua quan hệ; xóa vĩnh viễn khách
+  // (Story 7.1) thì thông báo của khách đi theo.
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: Cascade)
   @@unique([recipientId, dedupeKey])
   @@index([recipientId, readAt, createdAt])
 }
@@ -887,12 +896,12 @@ Envelope kèm lỗi đăng nhập có payload như mục 8.1 với `status` bằ
 
 - `NotificationsCron` chạy `@Cron('0 * * * *')` và một lần sau khi khởi động:
   - **EXPIRING_SOON:** khách chưa xóa, chưa khóa, `now < expiresAt` và `daysLeft ≤ warnDays`, kể cả khách dùng thử (cùng điều kiện với 6.2). `dedupeKey = EXPIRING_SOON:{customerId}:{expiresAt ISO}`.
-  - **EXPIRED:** `now - 7 ngày < expiresAt ≤ now`. `dedupeKey = EXPIRED:{customerId}:{expiresAt ISO}`.
+  - **EXPIRED:** khách chưa xóa, chưa khóa, `now - 7 ngày < expiresAt ≤ now` (`recentlyExpiredWhere(now)` ở `customers/customer-status.ts`, cron thêm `deletedAt: null`). `dedupeKey = EXPIRED:{customerId}:{expiresAt ISO}`.
   - **ORDER_PENDING_LONG:** đơn `PENDING` tạo hơn 3 ngày. Người nhận là người phụ trách hiện tại của khách (`customer.ownerId`) + mọi ADMIN đang hoạt động (gộp trùng), không phải người tạo đơn, vì sau khi chuyển người phụ trách thì người tạo không còn phạm vi với khách. `dedupeKey = ORDER_PENDING_LONG:{orderId}`.
   - Người nhận EXPIRING_SOON và EXPIRED: `owner` của khách + mọi ADMIN đang hoạt động (gộp trùng nếu owner là admin).
-  - Ghi bằng `createMany({ skipDuplicates: true })`. Với các bản ghi thật sự mới tạo, đẩy `notification:new` vào phòng `user:{recipientId}`.
-- Dùng khóa `pg_try_advisory_lock` để cron không chạy chồng (an toàn khi sau này chạy nhiều instance).
-- `GET /notifications/login-summary` trả số khách sắp hết hạn / vừa hết hạn trong phạm vi, để web hiện hộp thoại khi đăng nhập. "Vừa hết hạn" dùng cùng điều kiện với cron `EXPIRED` (`now - 7 ngày < expiresAt ≤ now`, tức hết hạn trong 7 ngày qua và chưa gia hạn).
+  - Ghi bằng `NotificationsService.create` (`createManyAndReturn({ skipDuplicates: true })`, trả đúng các bản ghi thật sự vừa chèn). Sau khi transaction commit, `NotificationsService.publish` đẩy `notification:new` cho từng bản ghi đó vào phòng `user:{recipientId}`.
+- Dùng khóa `pg_try_advisory_lock` để cron không chạy chồng (an toàn khi sau này chạy nhiều instance). Bản cài đặt (Story 5.1) dùng `pg_try_advisory_xact_lock` (không gian khóa riêng "CRON") trong một transaction tương tác cho cả lượt chạy, vì khóa theo phiên trên pool của Prisma có thể bị khóa và nhả ở hai kết nối khác nhau, còn khóa giao dịch tự nhả khi commit / rollback.
+- `GET /notifications/login-summary` trả số khách sắp hết hạn / vừa hết hạn trong phạm vi, để web hiện hộp thoại khi đăng nhập. "Vừa hết hạn" dùng cùng điều kiện với cron `EXPIRED` (`recentlyExpiredWhere(now)`: chưa khóa, `now - 7 ngày < expiresAt ≤ now`, tức hết hạn trong 7 ngày qua và chưa gia hạn; khách đã xóa bị loại qua phạm vi).
 - Cron dọn dẹp hằng ngày: xóa `RefreshToken` và `PasswordResetToken` hết hạn. **Không** kết thúc `ClientSession` vì lâu không có heartbeat, để giữ "Ghi nhớ đăng nhập" (khách tắt app qua cuối tuần vẫn vào lại được). Phiên lâu không heartbeat chỉ được coi là "không online" trong thống kê, dựa trên `lastHeartbeatAt` (mục 10).
 
 ## 10. Thống kê (SQL tham chiếu)
@@ -953,6 +962,7 @@ LICENSE_ACTIVE_KID=k1
 # salt của dấu vân tay nằm ở phía app, server chỉ nhận hash (không có biến môi trường)
 SETTINGS_ENC_KEY=***32-byte-base64***
 UPLOAD_DIR=/data/uploads
+CRON_ENABLED=true
 SEED_ADMIN_USERNAME=admin
 SEED_ADMIN_PASSWORD=***
 SEED_ADMIN_EMAIL=
@@ -964,6 +974,8 @@ SEED_ADMIN_EMAIL=
 `SETTINGS_ENC_KEY` bắt buộc: đúng 32 byte mã hóa base64 chuẩn (44 ký tự, khớp `^[A-Za-z0-9+/]{43}=$`). Giá trị trong `.env.example` chỉ dùng khi dev: khi `NODE_ENV=production`, api từ chối giá trị mẫu này và dừng (thông điệp không in khóa). Sinh khóa: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Đổi khóa thì mật khẩu SMTP đã lưu không giải mã được nữa, phải nhập lại. `UPLOAD_DIR` bắt buộc: thư mục của `FileStorage` bản local; đường dẫn tương đối tính từ thư mục chạy api (khi dev là `apps/api`, `.env.example` đặt `./uploads`), api đổi sang đường dẫn tuyệt đối khi khởi động.
 
 `LICENSE_PRIVATE_KEY_PATH` bắt buộc: file PEM PKCS#8 khóa bí mật Ed25519 ký envelope license (mục 8.1, 8.2). Đường dẫn tương đối tính từ thư mục chạy api (khi dev là `apps/api`, `.env.example` đặt `./keys/license_ed25519.pem`; `keys/` và `*.pem` đã có trong `.gitignore`). Thiếu biến, không có file, không đọc được file hoặc file không phải khóa bí mật Ed25519 thì api dừng ngay khi khởi động, trước khi tạo Nest và lắng nghe cổng; thông điệp nêu tên biến và đường dẫn, không bao giờ in nội dung file hay khóa. `pnpm dev` (`scripts/ensure-env.mjs`) tự sinh khóa dev ở đường dẫn này khi chưa có file. `LICENSE_ACTIVE_KID` tùy chọn, mặc định `k1`: `kid` của khóa đang ký, 1–32 ký tự `[A-Za-z0-9_-]`; xoay khóa thì đổi sang `k2` và trỏ `LICENSE_PRIVATE_KEY_PATH` tới file khóa `k2`.
+
+`CRON_ENABLED` tùy chọn, chỉ nhận `true` hoặc `false`, mặc định `true`: bật tác vụ định kỳ (mục 9: thông báo mỗi giờ và một lượt khi khởi động, dọn token hết hạn 03:00 giờ VN). E2E đặt `false` (`test/setup/global-setup.ts`) để kết quả xác định; test gọi thẳng lượt chạy, test cần cron bật dùng `createTestApp({ cronEnabled: true })`.
 
 api validate env bằng schema Zod trong `src/config/env.ts`; story dùng biến mới thì thêm vào schema đó.
 

@@ -37,6 +37,10 @@ import { NotificationType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { discountRejection } from '../discount-codes/discount-rules';
 import type { MemoryFile } from '../files/uploaded-file';
+import {
+  type CreatedNotification,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
 import { ReceiptImageService } from './receipt-image.service';
 import { TransferCodeGenerator } from './transfer-code';
@@ -157,6 +161,16 @@ export interface ConfirmInput {
   user: AdminMe;
   /** Đặt trước tên trường của lỗi thông tin đã thu (`payment.` khi tạo cùng đơn / khách). */
   fieldPrefix: string;
+}
+
+/**
+ * Kết quả của `confirmInTx`: đơn đã hoàn tất và các thông báo `ORDER_COMPLETED_BY_STAFF` thật sự vừa
+ * chèn trong transaction (rỗng khi ADMIN xác nhận). Người gọi đưa `notifications` cho
+ * `NotificationsService.publish` sau khi transaction commit (Story 5.1).
+ */
+export interface ConfirmedOrder {
+  order: OrderItem;
+  notifications: CreatedNotification[];
 }
 
 /** Ảnh chụp khách trước khi xác nhận (`Order.prevState`, để void khôi phục ở Story 2.11). */
@@ -286,6 +300,7 @@ export class OrdersService {
     private readonly settings: SettingsService,
     private readonly codes: TransferCodeGenerator,
     private readonly receipts: ReceiptImageService,
+    private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -325,7 +340,8 @@ export class OrdersService {
    * Tạo đơn chờ thanh toán cho khách có sẵn (FR-40). Khóa dòng khách (`SELECT … FOR UPDATE`) rồi đọc
    * lại trong phạm vi; ngoài phạm vi thì 404. `confirm` (Gia hạn nhanh, FR-45): tạo và xác nhận đã
    * thu trong cùng một transaction (`confirmInTx`, lỗi phần xác nhận thì không còn đơn, không còn
-   * ảnh); cần `payment`. Không `confirm` thì không nhận `payment` hay ảnh biên lai.
+   * ảnh); cần `payment`. Không `confirm` thì không nhận `payment` hay ảnh biên lai. Thông báo
+   * `ORDER_COMPLETED_BY_STAFF` vừa ghi được đẩy realtime sau khi transaction commit (Story 5.1).
    */
   async create(
     input: OrderCreate,
@@ -355,7 +371,7 @@ export class OrdersService {
     }
 
     const { requireReceiptImage } = await this.settings.get('license');
-    return this.receipts.run(opts.receiptImage, (receiptKey) =>
+    const { order, notifications } = await this.receipts.run(opts.receiptImage, (receiptKey) =>
       this.prisma.$transaction(async (tx) => {
         const customer = await this.lockCustomerInScope(tx, input.customerId, user);
         const pending = await this.createForCustomer(tx, customer, terms, user);
@@ -368,12 +384,18 @@ export class OrdersService {
         });
       }),
     );
+    // Sau commit, ngoài `receipts.run`: publish không ném, và lỗi lúc này không được xóa ảnh của
+    // đơn đã hoàn tất.
+    await this.notifications.publish(notifications);
+    return order;
   }
 
   /**
    * Xác nhận đã thu một đơn chờ (`POST /orders/:id/confirm`, FR-44). Thứ tự lỗi: id sai dạng 404
    * (trước mọi thứ); ảnh không phải JPEG / PNG / WebP 400; rồi các lỗi của `confirmInTx`. Ảnh ghi
-   * trước transaction và bị xóa khi transaction lỗi.
+   * trước transaction và bị xóa khi transaction lỗi. Thông báo `ORDER_COMPLETED_BY_STAFF` vừa ghi
+   * được đẩy realtime sau khi transaction commit, trước khi trả response (Story 5.1); lỗi đẩy chỉ ghi
+   * log, không đổi kết quả.
    */
   async confirm(
     rawId: string,
@@ -386,7 +408,7 @@ export class OrdersService {
       throw notFound();
     }
     const { requireReceiptImage } = await this.settings.get('license');
-    return this.receipts.run(file, (receiptKey) =>
+    const { order, notifications } = await this.receipts.run(file, (receiptKey) =>
       this.prisma.$transaction((tx) =>
         this.confirmInTx(tx, id, {
           payment,
@@ -397,6 +419,10 @@ export class OrdersService {
         }),
       ),
     );
+    // Sau commit, ngoài `receipts.run`: publish không ném, và lỗi lúc này không được xóa ảnh của
+    // đơn đã hoàn tất.
+    await this.notifications.publish(notifications);
+    return order;
   }
 
   /**
@@ -495,13 +521,15 @@ export class OrdersService {
    * mã giảm giá hết lượt 422 `DISCOUNT_EXHAUSTED`. Hạn mới chỉ bằng `computeNewExpiry`; số phiếu thu
    * `PT-YYYYMM-NNNN` theo tháng giờ VN; người được tính doanh số là STAFF xác nhận, hoặc người tạo
    * đơn khi ADMIN xác nhận, với tỉ lệ hoa hồng hiện tại của người đó; nhật ký `ORDER_CONFIRM`;
-   * STAFF xác nhận thì mỗi Admin đang hoạt động một thông báo `ORDER_COMPLETED_BY_STAFF`.
+   * STAFF xác nhận thì mỗi Admin đang hoạt động một thông báo `ORDER_COMPLETED_BY_STAFF`, ghi qua
+   * `NotificationsService.create` (bỏ dòng trùng). Trả đơn cùng các thông báo vừa chèn; người gọi
+   * đẩy chúng bằng `NotificationsService.publish` sau khi transaction commit (Story 5.1).
    */
   async confirmInTx(
     tx: Prisma.TransactionClient,
     orderId: string,
     { payment, receiptKey, requireReceipt, user, fieldPrefix }: ConfirmInput,
-  ): Promise<OrderItem> {
+  ): Promise<ConfirmedOrder> {
     const now = this.clock.now();
     const paidAt = payment.paidAt ? new Date(payment.paidAt) : now;
     // Sau hôm nay = từ 00:00 giờ VN ngày mai (cả giây cuối 23:59:59.xxx vẫn là hôm nay).
@@ -635,28 +663,29 @@ export class OrdersService {
       tx,
     );
 
-    if (user.role === AdminRole.STAFF) {
-      const admins = await tx.adminUser.findMany({
-        where: { role: AdminRole.ADMIN, isActive: true, deletedAt: null },
-        select: { id: true },
-      });
-      const body =
-        `${user.fullName} đã xác nhận thu ${formatVnd(payment.amountReceived)} của khách ` +
-        `${customer.fullName} (${customer.code}), đơn ${order.transferCode}.`;
-      await tx.notification.createMany({
-        data: admins.map((admin) => ({
-          recipientId: admin.id,
-          type: NotificationType.ORDER_COMPLETED_BY_STAFF,
-          customerId: order.customerId,
-          orderId: order.id,
-          title: ORDER_COMPLETED_BY_STAFF_TITLE,
-          body,
-          dedupeKey: `${NotificationType.ORDER_COMPLETED_BY_STAFF}:${order.id}`,
-        })),
-        skipDuplicates: true,
-      });
+    if (user.role !== AdminRole.STAFF) {
+      return { order: item, notifications: [] };
     }
-    return item;
+    const admins = await tx.adminUser.findMany({
+      where: { role: AdminRole.ADMIN, isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    const body =
+      `${user.fullName} đã xác nhận thu ${formatVnd(payment.amountReceived)} của khách ` +
+      `${customer.fullName} (${customer.code}), đơn ${order.transferCode}.`;
+    const notifications = await this.notifications.create(
+      tx,
+      admins.map((admin) => ({
+        recipientId: admin.id,
+        type: NotificationType.ORDER_COMPLETED_BY_STAFF,
+        customerId: order.customerId,
+        orderId: order.id,
+        title: ORDER_COMPLETED_BY_STAFF_TITLE,
+        body,
+        dedupeKey: `${NotificationType.ORDER_COMPLETED_BY_STAFF}:${order.id}`,
+      })),
+    );
+    return { order: item, notifications };
   }
 
   /**

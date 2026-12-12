@@ -8,6 +8,7 @@ import {
   STAFF_ME,
   apiError,
   authHeader,
+  isNotificationRequest,
   mockApi,
   renderApp,
   type FakeReply,
@@ -173,6 +174,7 @@ describe('RequireAuth', () => {
     renderApp('/', { me: ADMIN_ME });
 
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(api.calls).toHaveLength(0);
+    // Bỏ qua request của chuông thông báo (có ở mọi trang trong khung).
+    expect(api.calls.filter((call) => !isNotificationRequest(call))).toHaveLength(0);
   });
 });

@@ -15,6 +15,7 @@ export * from './schemas/client-auth';
 export * from './schemas/client-license';
 export * from './schemas/customers';
 export * from './schemas/discount-codes';
+export * from './schemas/notifications';
 export * from './schemas/orders';
 export * from './schemas/plans';
 export * from './schemas/settings';

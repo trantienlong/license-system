@@ -7,6 +7,7 @@ import { Logger } from 'nestjs-pino';
 import { ENV } from './config/config.module';
 import { loadEnv } from './config/env';
 import { main } from './main';
+import { AdminIoAdapter } from './modules/notifications/admin-io.adapter';
 
 /** Thư mục tạm chứa khóa thử (ngoài repo), xóa sau khi chạy xong. */
 const KEY_DIR = mkdtempSync(join(tmpdir(), 'license-main-spec-'));
@@ -59,6 +60,7 @@ function fakeApp() {
     useLogger: jest.fn(),
     use: jest.fn(),
     enableCors: jest.fn(),
+    useWebSocketAdapter: jest.fn(),
     enableShutdownHooks: jest.fn(),
     listen: jest.fn().mockResolvedValue(undefined),
   };
@@ -241,6 +243,9 @@ describe('api main', () => {
       origin: ['http://localhost:5173'],
       credentials: true,
     });
+    // Socket.IO (Story 5.2) qua adapter riêng, CORS cũng chỉ ADMIN_ORIGIN.
+    expect(app.useWebSocketAdapter).toHaveBeenCalledTimes(1);
+    expect(app.useWebSocketAdapter).toHaveBeenCalledWith(expect.any(AdminIoAdapter));
     expect(app.enableShutdownHooks).toHaveBeenCalledTimes(1);
     expect(app.listen).toHaveBeenCalledWith(4123);
     expect(error).not.toHaveBeenCalled();

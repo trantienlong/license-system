@@ -1,5 +1,6 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import 'dayjs/locale/vi';
+import relativeTime from 'dayjs/plugin/relativeTime';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
 
@@ -8,6 +9,7 @@ export const VN_TZ = 'Asia/Ho_Chi_Minh';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
+dayjs.extend(relativeTime);
 dayjs.locale('vi');
 dayjs.tz.setDefault(VN_TZ);
 
@@ -56,4 +58,12 @@ export function vnWallClock(value: string | Date): Dayjs {
  */
 export function vnWallClockToIso(day: Dayjs): string {
   return dayjs.tz(day.format(WALL_CLOCK_FORMAT), VN_TZ).toISOString();
+}
+
+/**
+ * Khoảng cách từ một mốc thời gian (ISO UTC từ API hoặc `Date`) tới `now` (mặc định bây giờ), bằng
+ * tiếng Việt, ví dụ "5 phút trước", "2 giờ trước" (chuông thông báo, UX 3.11).
+ */
+export function formatRelativeTime(value: string | Date, now: string | Date = new Date()): string {
+  return dayjs(value).from(dayjs(now));
 }

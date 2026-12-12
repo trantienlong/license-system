@@ -82,3 +82,25 @@ export type AnnouncementLevel = (typeof AnnouncementLevel)[keyof typeof Announce
  */
 export const AnnouncementTarget = { ALL: 'ALL', PLAN: 'PLAN', OWNER: 'OWNER' } as const;
 export type AnnouncementTarget = (typeof AnnouncementTarget)[keyof typeof AnnouncementTarget];
+/**
+ * Loại thông báo web admin (FR-90, FR-94; architecture mục 5, 9). Cùng dạng enum Prisma
+ * `NotificationType` nên gán qua lại được. Nhãn tiếng Việt ở `NOTIFICATION_TYPE_LABELS` (bộ lọc Loại
+ * của trang Tất cả thông báo, Story 5.3).
+ */
+export const NotificationType = {
+  EXPIRING_SOON: 'EXPIRING_SOON',
+  EXPIRED: 'EXPIRED',
+  ORDER_COMPLETED_BY_STAFF: 'ORDER_COMPLETED_BY_STAFF',
+  ORDER_PENDING_LONG: 'ORDER_PENDING_LONG',
+  SYSTEM: 'SYSTEM',
+} as const;
+export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+/** Nhãn tiếng Việt của loại thông báo. */
+export const NOTIFICATION_TYPE_LABELS: Readonly<Record<NotificationType, string>> = Object.freeze({
+  EXPIRING_SOON: 'Sắp hết hạn',
+  EXPIRED: 'Hết hạn',
+  ORDER_COMPLETED_BY_STAFF: 'Nhân viên xác nhận đã thu',
+  ORDER_PENDING_LONG: 'Đơn chờ thanh toán lâu',
+  SYSTEM: 'Hệ thống',
+});

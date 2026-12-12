@@ -1,7 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
-import { afterEach, beforeEach } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { resetAppState } from './test-utils';
+
+// Không mở kết nối Socket.IO thật trong test: chuông thông báo (trong `AdminLayout`) dùng socket giả,
+// test điều khiển phía server qua `latestSocket()` của `test-utils`.
+vi.mock('socket.io-client', async () => {
+  const { fakeIo } = await import('./fake-socket');
+  return { io: fakeIo };
+});
 
 // Chuyển trang của React Router chạy trong `startTransition`, React chia nhỏ lần render. Khi máy
 // bận (nhiều test chạy song song), render cả khung antd có thể quá 1 giây mặc định của `findBy*`

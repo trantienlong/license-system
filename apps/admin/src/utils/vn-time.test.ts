@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import { describe, expect, it } from 'vitest';
 import {
   VN_TZ,
+  formatRelativeTime,
   formatVnDate,
   formatVnDateTime,
   vnDateString,
@@ -78,5 +79,18 @@ describe('vn-time', () => {
     expect(VN_TZ).toBe('Asia/Ho_Chi_Minh');
     expect(dayjs.tz('2026-12-04 00:00').toISOString()).toBe('2026-12-03T17:00:00.000Z');
     expect(dayjs.locale()).toBe('vi');
+  });
+
+  it.each([
+    ['2026-12-15T04:55:00Z', '5 phút trước'],
+    ['2026-12-15T04:59:30Z', 'vài giây trước'],
+    ['2026-12-15T03:00:00Z', '2 giờ trước'],
+    ['2026-12-12T05:00:00Z', '3 ngày trước'],
+  ])('formats %s relative to 05:00 UTC as "%s"', (value, expected) => {
+    expect(formatRelativeTime(value, '2026-12-15T05:00:00Z')).toBe(expected);
+  });
+
+  it('formats relative to now by default', () => {
+    expect(formatRelativeTime(new Date(Date.now() - 5 * 60_000))).toBe('5 phút trước');
   });
 });

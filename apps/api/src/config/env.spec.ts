@@ -59,6 +59,7 @@ describe('loadEnv', () => {
       UPLOAD_DIR,
       LICENSE_PRIVATE_KEY_PATH: KEY_PATH,
       LICENSE_ACTIVE_KID: 'k1',
+      CRON_ENABLED: true,
     });
   });
 
@@ -73,6 +74,7 @@ describe('loadEnv', () => {
       JWT_ACCESS_TTL: '1h',
       REFRESH_TTL_DAYS: '30',
       LICENSE_ACTIVE_KID: 'k2',
+      CRON_ENABLED: 'false',
       SEED_ADMIN_PASSWORD: 'not-part-of-the-schema',
     });
     expect(env).toEqual({
@@ -88,6 +90,7 @@ describe('loadEnv', () => {
       UPLOAD_DIR,
       LICENSE_PRIVATE_KEY_PATH: KEY_PATH,
       LICENSE_ACTIVE_KID: 'k2',
+      CRON_ENABLED: false,
     });
     expect(Object.isFrozen(env)).toBe(true);
   });
@@ -111,6 +114,7 @@ describe('loadEnv', () => {
         JWT_ACCESS_TTL: ' ',
         REFRESH_TTL_DAYS: '',
         LICENSE_ACTIVE_KID: '',
+        CRON_ENABLED: '',
       }),
     ).toMatchObject({
       PORT: 3000,
@@ -118,6 +122,7 @@ describe('loadEnv', () => {
       JWT_ACCESS_TTL: 900,
       REFRESH_TTL_DAYS: 7,
       LICENSE_ACTIVE_KID: 'k1',
+      CRON_ENABLED: true,
     });
   });
 
@@ -443,6 +448,33 @@ describe('loadEnv', () => {
       expect(err.issues).toEqual([
         { variable: 'REFRESH_TTL_DAYS', message: 'phải là số nguyên từ 1 đến 365' },
       ]);
+    });
+  });
+
+  describe('CRON_ENABLED', () => {
+    const CRON_MESSAGE = 'phải là true hoặc false';
+
+    it('defaults to true when not set, empty or blank, and reads true and false', () => {
+      expect(loadEnv(VALID).CRON_ENABLED).toBe(true);
+      expect(loadEnv({ ...VALID, CRON_ENABLED: '' }).CRON_ENABLED).toBe(true);
+      expect(loadEnv({ ...VALID, CRON_ENABLED: '  ' }).CRON_ENABLED).toBe(true);
+      expect(loadEnv({ ...VALID, CRON_ENABLED: 'true' }).CRON_ENABLED).toBe(true);
+      expect(loadEnv({ ...VALID, CRON_ENABLED: 'false' }).CRON_ENABLED).toBe(false);
+    });
+
+    it.each(['0', '1', 'yes', 'no', 'TRUE', 'False', ' true', 'off'])('rejects %p', (value) => {
+      const err = loadError({ ...VALID, CRON_ENABLED: value });
+      expect(err.issues).toEqual([{ variable: 'CRON_ENABLED', message: CRON_MESSAGE }]);
+      expect(err.message).toBe(
+        `Cấu hình môi trường không hợp lệ:\n- CRON_ENABLED: ${CRON_MESSAGE}`,
+      );
+    });
+
+    it('is commented out in .env.example (default true)', () => {
+      expect(readEnvExample().CRON_ENABLED).toBeUndefined();
+      expect(readFileSync(resolve(__dirname, '../../../../.env.example'), 'utf8')).toMatch(
+        /^# CRON_ENABLED=true$/m,
+      );
     });
   });
 

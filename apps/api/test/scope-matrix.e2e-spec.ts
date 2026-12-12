@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { OrderStatus, PaymentMethod } from '../src/generated/prisma/client';
+import { NotificationType, OrderStatus, PaymentMethod } from '../src/generated/prisma/client';
 import { FILE_STORAGE, type FileStorage } from '../src/modules/files/file-storage';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
@@ -99,6 +99,10 @@ interface Fixtures {
   announcementToDeleteByA: string;
   /** Thông báo app `OWNER` của nhân viên B, đích của DELETE bởi admin. */
   announcementToDeleteByAdmin: string;
+  /** Thông báo của nhân viên A (về khách A), của nhân viên B (về khách B), của admin (Story 5.2). */
+  notificationA: string;
+  notificationB: string;
+  notificationAdmin: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -496,6 +500,47 @@ const ROWS: ScopeRow[] = [
     role: 'admin',
     status: 204,
   },
+  // Thông báo web (Story 5.2): mọi người đã đăng nhập, chỉ thông báo của chính mình (kể cả ADMIN).
+  // Đánh dấu đã đọc: mỗi vai trò 200 với thông báo của mình (lặp lại được), 404 với của người khác.
+  ...rows('GET', '/api/admin/notifications', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/notifications/unread-count', { staffA: 200, staffB: 200, admin: 200 }),
+  {
+    method: 'POST',
+    path: '/api/admin/notifications/:notificationA/read',
+    role: 'staffA',
+    status: 200,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/notifications/:notificationB/read',
+    role: 'staffA',
+    status: 404,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/notifications/:notificationB/read',
+    role: 'staffB',
+    status: 200,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/notifications/:notificationA/read',
+    role: 'staffB',
+    status: 404,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/notifications/:notificationAdmin/read',
+    role: 'admin',
+    status: 200,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/notifications/:notificationA/read',
+    role: 'admin',
+    status: 404,
+  },
+  ...rows('POST', '/api/admin/notifications/read-all', { staffA: 200, staffB: 200, admin: 200 }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -583,6 +628,22 @@ describe('Scope matrix (e2e)', () => {
         },
       }),
     ]);
+    const notification = (recipientId: string, customerId: string | null, key: string) =>
+      prisma.notification.create({
+        data: {
+          recipientId,
+          customerId,
+          type: NotificationType.SYSTEM,
+          title: 'Thông báo phạm vi',
+          body: `Thông báo ${key}`,
+          dedupeKey: `SCOPE:${key}`,
+        },
+      });
+    const [notificationA, notificationB, notificationAdmin] = await Promise.all([
+      notification(actors.staffA.id, customerA.id, 'A'),
+      notification(actors.staffB.id, customerB.id, 'B'),
+      notification(actors.admin.id, null, 'admin'),
+    ]);
     const [
       orderA,
       orderToCancelByA,
@@ -647,6 +708,9 @@ describe('Scope matrix (e2e)', () => {
       orderToCancelByAdmin: orderToCancelByAdmin.id,
       orderToConfirmByA: orderToConfirmByA.id,
       orderToConfirmByAdmin: orderToConfirmByAdmin.id,
+      notificationA: notificationA.id,
+      notificationB: notificationB.id,
+      notificationAdmin: notificationAdmin.id,
       customerToTransfer: customerToTransfer.id,
       customerWithVoid: customerWithVoid.id,
       orderToVoid: orderToVoid.id,
