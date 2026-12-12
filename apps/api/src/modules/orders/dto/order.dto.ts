@@ -3,11 +3,19 @@ import {
   orderCreateSchema,
   orderPaymentSchema,
   orderQuoteSchema,
+  orderVoidSchema,
 } from '@license-system/shared';
 import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
 import { multipartBody } from '../../../common/validation/multipart';
 
-export { orderCreateQuerySchema, orderCreateSchema, orderPaymentSchema, orderQuoteSchema };
+export {
+  orderCreateQuerySchema,
+  orderCreateSchema,
+  orderPaymentSchema,
+  orderQuoteSchema,
+  orderVoidSchema,
+};
 
 /** Body của `POST /orders/quote`. */
 export class OrderQuoteDto extends createZodDto(orderQuoteSchema) {}
@@ -29,4 +37,11 @@ export class OrderCreateQueryDto extends createZodDto(orderCreateQuerySchema) {}
  */
 export class OrderConfirmDto extends createZodDto(
   multipartBody(orderPaymentSchema, ['amountReceived']),
+) {}
+
+/**
+ * Body của `POST /orders/:id/void` (chỉ ADMIN). Không có body thì coi như `{}` (lỗi ở `reason`).
+ */
+export class OrderVoidDto extends createZodDto(
+  z.preprocess((body) => body ?? {}, orderVoidSchema),
 ) {}

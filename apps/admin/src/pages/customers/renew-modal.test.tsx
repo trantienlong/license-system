@@ -108,6 +108,9 @@ const ORDER: OrderItem = {
   confirmedById: null,
   creditedToId: null,
   commissionRate: null,
+  voidedById: null,
+  voidedAt: null,
+  voidReason: null,
 };
 const PAYMENT_INFO: OrderPaymentInfo = {
   orderId: ORDER.id,

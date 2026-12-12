@@ -13,6 +13,21 @@ export function trimmedText(label: string, max: number, min = 0) {
   });
 }
 
+/** Độ dài tối đa của lý do (khóa khách, đặt hạn tùy chỉnh, hủy giao dịch), sau khi trim. */
+export const REASON_MAX_LENGTH = 500;
+
+/**
+ * Lý do bắt buộc: trim, 1 đến `REASON_MAX_LENGTH` ký tự. Thiếu, sai kiểu hoặc chỉ có khoảng trắng
+ * thì báo `emptyMessage` (ô trống của form là `undefined`).
+ */
+export function reasonText(emptyMessage: string) {
+  return z
+    .string({ error: emptyMessage })
+    .trim()
+    .min(1, { error: emptyMessage })
+    .max(REASON_MAX_LENGTH, { error: `Lý do tối đa ${REASON_MAX_LENGTH} ký tự.` });
+}
+
 /** Chuỗi tùy chọn: `''` hoặc `null` thành `null`. */
 export function optionalText<T extends z.ZodType<string, string>>(schema: T) {
   return schema.nullable().transform((value) => (value === '' ? null : value));

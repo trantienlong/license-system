@@ -85,6 +85,25 @@ const AN: StaffItem = {
   monthRevenue: 0,
 };
 
+/** Nhân viên đang hoạt động khác (đích của chuyển người phụ trách, Story 2.11). */
+const BINH: StaffItem = {
+  ...AN,
+  id: '33333333-3333-4333-8333-333333333333',
+  username: 'binh',
+  fullName: 'Lê Văn Bình',
+  customerCount: 0,
+};
+/** Nhân viên đã bị tắt: không có trong ô Nhân viên nhận. */
+const CUONG: StaffItem = {
+  ...AN,
+  id: '44444444-4444-4444-8444-444444444444',
+  username: 'cuong',
+  fullName: 'Phạm Văn Cường',
+  isActive: false,
+  customerCount: 0,
+};
+const TRANSFER_URL = '/customers/transfer-owner';
+
 const ADMIN_PERSON = { id: ADMIN_ME.id, fullName: ADMIN_ME.fullName };
 const AN_PERSON = { id: STAFF_ME.id, fullName: STAFF_ME.fullName };
 
@@ -186,6 +205,9 @@ const PENDING_ORDER: OrderItem = {
   confirmedById: null,
   creditedToId: null,
   commissionRate: null,
+  voidedById: null,
+  voidedAt: null,
+  voidReason: null,
 };
 const PAYMENT_INFO: OrderPaymentInfo = {
   orderId: PENDING_ORDER.id,
@@ -420,6 +442,32 @@ async function dialog(title: string): Promise<HTMLElement> {
   return found;
 }
 
+/** Mở ô chọn có nhãn `label` trong `scope`, trả tiêu đề của các mục đang hiện. */
+async function openSelect(scope: HTMLElement, label: string): Promise<string[]> {
+  fireEvent.mouseDown(within(scope).getByLabelText(label));
+  return waitFor(() => {
+    const options = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')];
+    if (options.length === 0) {
+      throw new Error(`Ô ${label} chưa có mục nào`);
+    }
+    return options.map((option) => option.getAttribute('title') ?? '');
+  });
+}
+
+/** Bấm mục có tiêu đề `title` của ô chọn đang mở. */
+function pickOption(title: string) {
+  const option = document.querySelector<HTMLElement>(`.ant-select-item-option[title="${title}"]`);
+  if (!option) {
+    throw new Error(`Không thấy mục ${title}`);
+  }
+  fireEvent.click(option);
+}
+
+/** Tick ô chọn của dòng chứa `text`. */
+function selectRow(text: string) {
+  fireEvent.click(within(rowOf(text)).getByRole('checkbox'));
+}
+
 describe('CustomersPage', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -430,6 +478,8 @@ describe('CustomersPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
     expect(headers()).toEqual([
+      // Cột chọn dòng (chỉ ADMIN, Story 2.11): ô "chọn tất cả", không có chữ.
+      '',
       'Mã',
       'Họ tên / username',
       'Gói',
@@ -497,6 +547,22 @@ describe('CustomersPage', () => {
       'Thao tác',
     ]);
     expect(screen.queryByLabelText('Người phụ trách')).not.toBeInTheDocument();
+    expect(callsOf(api, 'get', '/staff')).toHaveLength(0);
+  });
+
+  it('gives STAFF no row selection and no Chuyển người phụ trách in the ⋯ menu, without asking for /staff (TCCN 8)', async () => {
+    const api = customersApi({
+      'get /customers': listReply([MOT, LOCKED_HAI].map(asStaffRow), 2),
+    });
+    await renderLoaded(api, STAFF_ME);
+
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByText(/^Đã chọn/)).not.toBeInTheDocument();
+    const motItems = await openRowMenu(rowOf(MOT.fullName));
+    expect(motItems.map((item) => item.textContent)).toEqual(['Khóa', 'Reset mật khẩu', 'Xóa']);
+    const haiItems = await openRowMenu(rowOf(LOCKED_HAI.fullName));
+    expect(haiItems.map((item) => item.textContent)).toEqual(['Mở khóa', 'Reset mật khẩu', 'Xóa']);
+    expect(screen.queryByText('Chuyển người phụ trách')).not.toBeInTheDocument();
     expect(callsOf(api, 'get', '/staff')).toHaveLength(0);
   });
 
@@ -1047,14 +1113,24 @@ describe('CustomersPage', () => {
     expect(await screen.findByText('Đã sao chép mật khẩu.')).toBeInTheDocument();
   });
 
-  it('offers Khóa, Reset mật khẩu, Xóa in the ⋯ menu of a row, and Mở khóa for a locked customer', async () => {
+  it('offers Khóa, Reset mật khẩu, Chuyển người phụ trách, Xóa in the ⋯ menu of a row to ADMIN, and Mở khóa for a locked customer', async () => {
     await renderLoaded(customersApi({ 'get /customers': listReply([MOT, LOCKED_HAI], 2) }));
 
     const motItems = await openRowMenu(rowOf(MOT.fullName));
-    expect(motItems.map((item) => item.textContent)).toEqual(['Khóa', 'Reset mật khẩu', 'Xóa']);
+    expect(motItems.map((item) => item.textContent)).toEqual([
+      'Khóa',
+      'Reset mật khẩu',
+      'Chuyển người phụ trách',
+      'Xóa',
+    ]);
 
     const haiItems = await openRowMenu(rowOf(LOCKED_HAI.fullName));
-    expect(haiItems.map((item) => item.textContent)).toEqual(['Mở khóa', 'Reset mật khẩu', 'Xóa']);
+    expect(haiItems.map((item) => item.textContent)).toEqual([
+      'Mở khóa',
+      'Reset mật khẩu',
+      'Chuyển người phụ trách',
+      'Xóa',
+    ]);
   });
 
   it('locks a customer from its row with a reason', async () => {
@@ -1101,5 +1177,129 @@ describe('CustomersPage', () => {
       expect(callsOf(api, 'get', '/customers').length).toBeGreaterThan(listCalls),
     );
     expect(screen.getByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+  });
+
+  describe('transfer owner (Story 2.11)', () => {
+    const staffReply: FakeHandler = () => ({
+      status: 200,
+      data: { items: [AN, BINH, CUONG], total: 3, page: 1, pageSize: 100 },
+    });
+
+    it('transfers the ticked rows to an active staff in one request, then clears the selection and reloads (TCCN 8)', async () => {
+      const api = await renderLoaded(
+        customersApi({
+          'get /staff': staffReply,
+          [`post ${TRANSFER_URL}`]: () => ({ status: 200, data: { transferred: 2 } }),
+        }),
+      );
+      expect(screen.queryByText(/^Đã chọn/)).not.toBeInTheDocument();
+
+      selectRow(MOT.fullName);
+      selectRow(HAI.fullName);
+      expect(await screen.findByText('Đã chọn 2 khách')).toBeInTheDocument();
+      const listCalls = callsOf(api, 'get', '/customers').length;
+      const staffCalls = callsOf(api, 'get', '/staff').length;
+      fireEvent.click(screen.getByRole('button', { name: 'Chuyển người phụ trách' }));
+
+      const modal = await dialog('Chuyển người phụ trách của 2 khách');
+      expect(within(modal).getByText('Người tạo khách giữ nguyên.')).toBeInTheDocument();
+      // [Chuyển] khi chưa chọn nhân viên: không gửi.
+      fireEvent.click(within(modal).getByRole('button', { name: 'Chuyển' }));
+      expect(await within(modal).findByText('Chọn nhân viên nhận.')).toBeInTheDocument();
+      expect(callsOf(api, 'post', TRANSFER_URL)).toHaveLength(0);
+
+      // Nhân viên đã tắt (Cường) không có trong danh sách.
+      expect(await openSelect(modal, 'Nhân viên nhận')).toEqual([
+        'Trần Văn An (an)',
+        'Lê Văn Bình (binh)',
+      ]);
+      pickOption('Lê Văn Bình (binh)');
+      fireEvent.click(within(modal).getByRole('button', { name: 'Chuyển' }));
+
+      await waitFor(() => expect(callsOf(api, 'post', TRANSFER_URL)).toHaveLength(1));
+      expect(body(callsOf(api, 'post', TRANSFER_URL)[0]!)).toEqual({
+        customerIds: [MOT.id, HAI.id],
+        toStaffId: BINH.id,
+      });
+      expect(await screen.findByText('Đã chuyển người phụ trách.')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.queryByText('Chuyển người phụ trách của 2 khách')).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText(/^Đã chọn/)).not.toBeInTheDocument();
+      expect(within(rowOf(MOT.fullName)).getByRole('checkbox')).not.toBeChecked();
+      expect(within(rowOf(HAI.fullName)).getByRole('checkbox')).not.toBeChecked();
+      expect(callsOf(api, 'get', '/customers').length).toBeGreaterThan(listCalls);
+      expect(callsOf(api, 'get', '/staff').length).toBeGreaterThan(staffCalls);
+    });
+
+    it('keeps the modal open with the toStaffId error of the API under Nhân viên nhận', async () => {
+      const message = 'Nhân viên nhận không tồn tại hoặc đã bị tắt.';
+      const api = await renderLoaded(
+        customersApi({
+          'get /staff': staffReply,
+          [`post ${TRANSFER_URL}`]: () => ({
+            status: 400,
+            data: {
+              error: {
+                code: ErrorCode.VALIDATION_ERROR,
+                message: ERROR_MESSAGES.VALIDATION_ERROR,
+                details: { fields: [{ field: 'toStaffId', message }] },
+              },
+            },
+          }),
+        }),
+      );
+
+      selectRow(BA.fullName);
+      fireEvent.click(await screen.findByRole('button', { name: 'Chuyển người phụ trách' }));
+      // Một dòng đã chọn: tiêu đề có tên khách.
+      const modal = await dialog(`Chuyển người phụ trách của ${BA.fullName}`);
+      await openSelect(modal, 'Nhân viên nhận');
+      pickOption('Lê Văn Bình (binh)');
+      fireEvent.click(within(modal).getByRole('button', { name: 'Chuyển' }));
+
+      await waitFor(() => expect(callsOf(api, 'post', TRANSFER_URL)).toHaveLength(1));
+      const item = within(modal)
+        .getByLabelText('Nhân viên nhận')
+        .closest<HTMLElement>('.ant-form-item');
+      expect(await within(item!).findByText(message)).toBeInTheDocument();
+      expect(screen.getByText(`Chuyển người phụ trách của ${BA.fullName}`)).toBeInTheDocument();
+      expect(screen.queryByText('Đã chuyển người phụ trách.')).not.toBeInTheDocument();
+      expect(screen.getByText('Đã chọn 1 khách')).toBeInTheDocument();
+    });
+
+    it('transfers a single customer from the ⋯ menu of its row', async () => {
+      const api = await renderLoaded(
+        customersApi({
+          'get /staff': staffReply,
+          [`post ${TRANSFER_URL}`]: () => ({ status: 200, data: { transferred: 1 } }),
+        }),
+      );
+
+      const items = await openRowMenu(rowOf(HAI.fullName));
+      fireEvent.click(items.find((item) => item.textContent === 'Chuyển người phụ trách')!);
+      const modal = await dialog(`Chuyển người phụ trách của ${HAI.fullName}`);
+      await openSelect(modal, 'Nhân viên nhận');
+      pickOption('Lê Văn Bình (binh)');
+      fireEvent.click(within(modal).getByRole('button', { name: 'Chuyển' }));
+
+      await waitFor(() => expect(callsOf(api, 'post', TRANSFER_URL)).toHaveLength(1));
+      expect(body(callsOf(api, 'post', TRANSFER_URL)[0]!)).toEqual({
+        customerIds: [HAI.id],
+        toStaffId: BINH.id,
+      });
+      expect(await screen.findByText('Đã chuyển người phụ trách.')).toBeInTheDocument();
+    });
+
+    it('clears the selection when a filter changes', async () => {
+      await renderLoaded();
+
+      selectRow(MOT.fullName);
+      expect(await screen.findByText('Đã chọn 1 khách')).toBeInTheDocument();
+      fireEvent.click(screen.getByText(`Dùng thử (${COUNTS.TRIAL})`));
+
+      await waitFor(() => expect(screen.queryByText(/^Đã chọn/)).not.toBeInTheDocument());
+      expect(within(rowOf(MOT.fullName)).getByRole('checkbox')).not.toBeChecked();
+    });
   });
 });

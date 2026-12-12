@@ -3,6 +3,8 @@ import {
   customerCreateSchema,
   customerListQuerySchema,
   customerLockSchema,
+  customerSetExpirySchema,
+  customerTransferOwnerSchema,
   customerUpdateSchema,
 } from '@license-system/shared';
 import { createZodDto } from 'nestjs-zod';
@@ -14,6 +16,8 @@ export {
   customerCreateSchema,
   customerListQuerySchema,
   customerLockSchema,
+  customerSetExpirySchema,
+  customerTransferOwnerSchema,
   customerUpdateSchema,
 };
 
@@ -42,6 +46,22 @@ export class CustomerUpdateDto extends createZodDto(customerUpdateSchema) {}
  */
 export class CustomerLockDto extends createZodDto(
   z.preprocess((body) => body ?? {}, customerLockSchema),
+) {}
+
+/**
+ * Body của `POST /customers/:id/set-expiry` (chỉ ADMIN). Không có body thì coi như `{}` (lỗi ở
+ * `expiryDate`, `reason`).
+ */
+export class CustomerSetExpiryDto extends createZodDto(
+  z.preprocess((body) => body ?? {}, customerSetExpirySchema),
+) {}
+
+/**
+ * Body của `POST /customers/transfer-owner` (chỉ ADMIN). Không có body thì coi như `{}` (lỗi ở
+ * `customerIds`, `toStaffId`).
+ */
+export class CustomerTransferOwnerDto extends createZodDto(
+  z.preprocess((body) => body ?? {}, customerTransferOwnerSchema),
 ) {}
 
 /** Query của `GET /customers/:id/audit`. */

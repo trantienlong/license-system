@@ -8,7 +8,9 @@ import {
   type Order,
   OrderStatus,
   OrderType,
+  type PaymentMethod,
   type Plan,
+  type Prisma,
   type SessionEndReason,
 } from '../../src/generated/prisma/client';
 import type { PrismaService } from '../../src/prisma/prisma.service';
@@ -144,6 +146,18 @@ export interface CreateOrderInput {
   /** VND. Mặc định bằng `amountDue` khi đơn hoàn tất, null khi chưa. */
   amountReceived?: number | null;
   amountDue?: number;
+  /** Mã giảm giá chốt trên đơn. Mặc định không có. */
+  discountCodeId?: string | null;
+  /** Số phiếu thu. Mặc định không có. */
+  receiptNo?: string | null;
+  /** Phương thức nhận tiền và người xác nhận (Story 2.9). Mặc định null. */
+  paymentMethod?: PaymentMethod | null;
+  confirmedById?: string | null;
+  /** Hạn của khách trước / sau khi xác nhận (Story 2.9). Mặc định null. */
+  prevExpiresAt?: Date | null;
+  newExpiresAt?: Date | null;
+  /** Ảnh chụp khách trước khi xác nhận, để void khôi phục (Story 2.11). Mặc định không có. */
+  prevState?: Prisma.InputJsonValue;
 }
 
 export async function createOrder(
@@ -157,6 +171,13 @@ export async function createOrder(
     paidAt = null,
     amountDue = 100_000,
     amountReceived = status === OrderStatus.COMPLETED ? amountDue : null,
+    discountCodeId = null,
+    receiptNo = null,
+    paymentMethod = null,
+    confirmedById = null,
+    prevExpiresAt = null,
+    newExpiresAt = null,
+    prevState,
   }: CreateOrderInput,
 ): Promise<Order> {
   const n = next();
@@ -175,6 +196,13 @@ export async function createOrder(
       status,
       createdById,
       creditedToId,
+      discountCodeId,
+      receiptNo,
+      paymentMethod,
+      confirmedById,
+      prevExpiresAt,
+      newExpiresAt,
+      prevState,
     },
   });
 }

@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  AdminRole,
   RECEIPT_IMAGE_MAX_BYTES,
   type AdminMe,
   type AuditLogItem,
@@ -22,11 +23,13 @@ import {
   type CustomerDetail,
   type CustomerList,
   type CustomerTempPassword,
+  type CustomerTransferOwnerResult,
   type CustomerTrialDays,
   type Paginated,
 } from '@license-system/shared';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
+import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import type { MemoryFile } from '../files/uploaded-file';
 import {
@@ -34,14 +37,17 @@ import {
   CustomerCreateDto,
   CustomerListQueryDto,
   CustomerLockDto,
+  CustomerSetExpiryDto,
+  CustomerTransferOwnerDto,
   CustomerUpdateDto,
 } from './dto/customer.dto';
 import { CustomersService } from './customers.service';
 
 /**
  * Khách hàng (`/api/admin/customers`, architecture 7.1): ADMIN và STAFF, dữ liệu theo phạm vi
- * (`CustomerScopeService`). Không có `@Roles`: mọi người đã đăng nhập đều gọi được. Khách ngoài
- * phạm vi, đã xóa, không tồn tại hoặc id sai dạng: 404 `NOT_FOUND`.
+ * (`CustomerScopeService`). Class không có `@Roles`: mọi người đã đăng nhập đều gọi được, trừ các
+ * route có `@Roles(ADMIN)` riêng (đặt hạn tùy chỉnh, chuyển người phụ trách; STAFF nhận 403 trước khi
+ * body được kiểm). Khách ngoài phạm vi, đã xóa, không tồn tại hoặc id sai dạng: 404 `NOT_FOUND`.
  */
 @Controller('admin/customers')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -82,6 +88,22 @@ export class CustomersController {
     return this.customers.trialDays();
   }
 
+  /**
+   * Chuyển người phụ trách của 1 đến 100 khách sang một STAFF đang hoạt động, chưa xóa (Story 2.11,
+   * FR-13), trong một transaction; người tạo khách giữ nguyên. Trả `{ transferred }` (không tính khách
+   * đã thuộc nhân viên nhận). Nhân viên nhận không hợp lệ: 400 ở `toStaffId`; một khách không có
+   * hoặc đã xóa: 404, không khách nào đổi. Route tĩnh: khai báo trước `:id`.
+   */
+  @Post('transfer-owner')
+  @HttpCode(HttpStatus.OK)
+  @Roles(AdminRole.ADMIN)
+  transferOwner(
+    @Body() body: CustomerTransferOwnerDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CustomerTransferOwnerResult> {
+    return this.customers.transferOwner(body, me);
+  }
+
   @Get(':id')
   get(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<CustomerDetail> {
     return this.customers.get(id, me);
@@ -117,6 +139,21 @@ export class CustomersController {
   @HttpCode(HttpStatus.OK)
   unlock(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<CustomerDetail> {
     return this.customers.unlock(id, me);
+  }
+
+  /**
+   * Đặt hạn tùy chỉnh (Story 2.11, FR-47): hạn mới là 23:59:59 giờ VN của `expiryDate`, được chọn
+   * ngày đã qua (khách hết hạn ngay). Trả chi tiết khách.
+   */
+  @Post(':id/set-expiry')
+  @HttpCode(HttpStatus.OK)
+  @Roles(AdminRole.ADMIN)
+  setExpiry(
+    @Param('id') id: string,
+    @Body() body: CustomerSetExpiryDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<CustomerDetail> {
+    return this.customers.setExpiry(id, body, me);
   }
 
   /** Trả mật khẩu tạm đúng một lần; khách phải đổi mật khẩu khi đăng nhập phần mềm. */

@@ -3,6 +3,7 @@ import {
   ErrorCode,
   type AuditLogItem,
   type CustomerDetail,
+  type StaffItem,
 } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
@@ -226,6 +227,64 @@ async function chooseMore(item: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Thao tác khác' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
+
+/** Mở menu ⋯ ở đầu trang, trả chữ của các mục (của dropdown, không phải sidebar). */
+async function moreItems(): Promise<string[]> {
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác khác' }));
+  return waitFor(() => {
+    const menu = document.querySelector<HTMLElement>(
+      '.ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu',
+    );
+    if (!menu) {
+      throw new Error('Không thấy menu ⋯');
+    }
+    return within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent ?? '');
+  });
+}
+
+/** Chọn ngày `value` (`DD/MM/YYYY`) ở ô ngày có nhãn `label` bằng cách gõ rồi Enter. */
+function pickDate(scope: HTMLElement, label: string, value: string) {
+  const input = within(scope).getByLabelText(label);
+  fireEvent.mouseDown(input);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+}
+
+/** Ô `.ant-form-item` chứa ô có nhãn `label` trong `scope`. */
+function formItemOf(scope: HTMLElement, label: string): HTMLElement {
+  const item = within(scope).getByLabelText(label).closest<HTMLElement>('.ant-form-item');
+  if (!item) {
+    throw new Error(`Không thấy ô ${label}`);
+  }
+  return item;
+}
+
+const AN: StaffItem = {
+  id: STAFF_ME.id,
+  username: STAFF_ME.username,
+  fullName: STAFF_ME.fullName,
+  phone: null,
+  zalo: null,
+  email: null,
+  commissionRate: 0,
+  isActive: true,
+  createdAt: '2026-12-01T03:00:00.000Z',
+  customerCount: 1,
+  monthOrderCount: 0,
+  monthRevenue: 0,
+};
+const BINH: StaffItem = {
+  ...AN,
+  id: '33333333-3333-4333-8333-333333333333',
+  username: 'binh',
+  fullName: 'Lê Văn Bình',
+  customerCount: 0,
+};
+/** Khách hết hạn 10/01/2027 23:59:59 giờ VN (Story 2.11 TCCN 1). */
+const JAN_10: CustomerDetail = { ...MOT, expiresAt: '2027-01-10T16:59:59.000Z', daysLeft: 38 };
 
 describe('CustomerDetailPage', () => {
   afterEach(() => {
@@ -525,6 +584,163 @@ describe('CustomerDetailPage', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(callsOf(api, 'delete', DETAIL_URL)).toHaveLength(0);
     expect(screen.getByRole('heading', { name: MOT.fullName })).toBeInTheDocument();
+  });
+
+  describe('Admin tools (Story 2.11)', () => {
+    it('offers Reset mật khẩu, Đặt hạn tùy chỉnh, Chuyển người phụ trách, Xóa in the ⋯ menu to ADMIN', async () => {
+      await renderLoaded();
+
+      expect(await moreItems()).toEqual([
+        'Reset mật khẩu',
+        'Đặt hạn tùy chỉnh',
+        'Chuyển người phụ trách',
+        'Xóa',
+      ]);
+    });
+
+    it('gives STAFF neither Đặt hạn tùy chỉnh nor Chuyển người phụ trách, without asking for /staff (TCCN 8)', async () => {
+      const api = await renderLoaded(
+        detailApi({ [`get ${DETAIL_URL}`]: () => ({ status: 200, data: asStaffDetail(MOT) }) }),
+        STAFF_ME,
+      );
+
+      expect(await moreItems()).toEqual(['Reset mật khẩu', 'Xóa']);
+      expect(callsOf(api, 'get', '/staff')).toHaveLength(0);
+    });
+
+    it('opens Đặt hạn tùy chỉnh on the current expiry, date only, past dates allowed, and needs a reason (TCCN 3)', async () => {
+      const api = await renderLoaded(
+        detailApi({ [`get ${DETAIL_URL}`]: () => ({ status: 200, data: JAN_10 }) }),
+      );
+
+      await chooseMore('Đặt hạn tùy chỉnh');
+      const modal = await dialog(`Đặt hạn tùy chỉnh cho ${MOT.fullName}`);
+      expect(within(modal).getByLabelText('Ngày hết hạn')).toHaveValue('10/01/2027');
+      expect(within(modal).getByText('Hết hạn lúc 23:59:59 ngày 10/01/2027')).toBeInTheDocument();
+      // Ô chỉ chọn ngày: bảng chọn không có phần giờ.
+      fireEvent.click(within(modal).getByLabelText('Ngày hết hạn'));
+      await waitFor(() => expect(document.querySelector('.ant-picker-date-panel')).not.toBeNull());
+      expect(document.querySelector('.ant-picker-time-panel')).toBeNull();
+
+      // Ngày đã qua chọn được (không có ngày bị khóa).
+      pickDate(modal, 'Ngày hết hạn', '01/01/2020');
+      expect(
+        await within(modal).findByText('Hết hạn lúc 23:59:59 ngày 01/01/2020'),
+      ).toBeInTheDocument();
+      pickDate(modal, 'Ngày hết hạn', '15/03/2027');
+      expect(
+        await within(modal).findByText('Hết hạn lúc 23:59:59 ngày 15/03/2027'),
+      ).toBeInTheDocument();
+
+      fireEvent.click(within(modal).getByRole('button', { name: 'Lưu' }));
+      expect(
+        await within(formItemOf(modal, 'Lý do')).findByText('Nhập lý do.'),
+      ).toBeInTheDocument();
+      expect(callsOf(api, 'post', `${DETAIL_URL}/set-expiry`)).toHaveLength(0);
+    });
+
+    it('saves the date and reason in one request, closes and shows the new expiry in the header', async () => {
+      let current: CustomerDetail = JAN_10;
+      const api = await renderLoaded(
+        detailApi({
+          [`get ${DETAIL_URL}`]: () => ({ status: 200, data: current }),
+          [`post ${DETAIL_URL}/set-expiry`]: () => {
+            current = { ...JAN_10, expiresAt: '2027-03-15T16:59:59.000Z', daysLeft: 102 };
+            return { status: 200, data: current };
+          },
+        }),
+      );
+
+      await chooseMore('Đặt hạn tùy chỉnh');
+      const modal = await dialog(`Đặt hạn tùy chỉnh cho ${MOT.fullName}`);
+      pickDate(modal, 'Ngày hết hạn', '15/03/2027');
+      type(modal, 'Lý do', '  Bù lỗi  ');
+      fireEvent.click(within(modal).getByRole('button', { name: 'Lưu' }));
+
+      await waitFor(() => expect(callsOf(api, 'post', `${DETAIL_URL}/set-expiry`)).toHaveLength(1));
+      expect(body(callsOf(api, 'post', `${DETAIL_URL}/set-expiry`)[0]!)).toEqual({
+        expiryDate: '2027-03-15',
+        reason: 'Bù lỗi',
+      });
+      expect(await screen.findByText('Đã đặt hạn mới.')).toBeInTheDocument();
+      expect(await screen.findByText('Hết hạn 15/03/2027 · còn 102 ngày')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.queryByText(`Đặt hạn tùy chỉnh cho ${MOT.fullName}`)).not.toBeInTheDocument(),
+      );
+      expect(callsOf(api, 'post', `${DETAIL_URL}/set-expiry`)).toHaveLength(1);
+    });
+
+    it('puts a reason error of the API under Lý do and keeps the modal open', async () => {
+      const api = await renderLoaded(
+        detailApi({
+          [`post ${DETAIL_URL}/set-expiry`]: () => ({
+            status: 400,
+            data: {
+              error: {
+                code: ErrorCode.VALIDATION_ERROR,
+                message: ERROR_MESSAGES.VALIDATION_ERROR,
+                details: { fields: [{ field: 'reason', message: 'Lý do tối đa 500 ký tự.' }] },
+              },
+            },
+          }),
+        }),
+      );
+
+      await chooseMore('Đặt hạn tùy chỉnh');
+      const modal = await dialog(`Đặt hạn tùy chỉnh cho ${MOT.fullName}`);
+      type(modal, 'Lý do', 'Bù lỗi');
+      fireEvent.click(within(modal).getByRole('button', { name: 'Lưu' }));
+
+      await waitFor(() => expect(callsOf(api, 'post', `${DETAIL_URL}/set-expiry`)).toHaveLength(1));
+      // Ngày điền sẵn là hạn hiện tại (03/01/2027).
+      expect(body(callsOf(api, 'post', `${DETAIL_URL}/set-expiry`)[0]!)).toEqual({
+        expiryDate: '2027-01-03',
+        reason: 'Bù lỗi',
+      });
+      expect(
+        await within(formItemOf(modal, 'Lý do')).findByText('Lý do tối đa 500 ký tự.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText(`Đặt hạn tùy chỉnh cho ${MOT.fullName}`)).toBeInTheDocument();
+      expect(screen.queryByText('Đã đặt hạn mới.')).not.toBeInTheDocument();
+    });
+
+    it('transfers only this customer from Chuyển người phụ trách', async () => {
+      const api = await renderLoaded(
+        detailApi({
+          'get /staff': () => ({
+            status: 200,
+            data: { items: [AN, BINH], total: 2, page: 1, pageSize: 100 },
+          }),
+          'post /customers/transfer-owner': () => ({ status: 200, data: { transferred: 1 } }),
+        }),
+      );
+
+      await chooseMore('Chuyển người phụ trách');
+      const modal = await dialog(`Chuyển người phụ trách của ${MOT.fullName}`);
+      fireEvent.mouseDown(within(modal).getByLabelText('Nhân viên nhận'));
+      const option = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          '.ant-select-item-option[title="Lê Văn Bình (binh)"]',
+        );
+        if (!found) {
+          throw new Error('Không thấy Lê Văn Bình');
+        }
+        return found;
+      });
+      fireEvent.click(option);
+      fireEvent.click(within(modal).getByRole('button', { name: 'Chuyển' }));
+
+      await waitFor(() =>
+        expect(callsOf(api, 'post', '/customers/transfer-owner')).toHaveLength(1),
+      );
+      expect(body(callsOf(api, 'post', '/customers/transfer-owner')[0]!)).toEqual({
+        customerIds: [MOT.id],
+        toStaffId: BINH.id,
+      });
+      expect(await screen.findByText('Đã chuyển người phụ trách.')).toBeInTheDocument();
+      // Chi tiết được tải lại (người phụ trách mới).
+      await waitFor(() => expect(callsOf(api, 'get', DETAIL_URL).length).toBeGreaterThan(1));
+    });
   });
 
   it('loads the audit tab only when opened, with Vietnamese action labels and a before / after table', async () => {

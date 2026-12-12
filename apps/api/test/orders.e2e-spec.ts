@@ -316,6 +316,9 @@ describe('/api/admin/orders (e2e)', () => {
         confirmedById: null,
         creditedToId: null,
         commissionRate: null,
+        voidedById: null,
+        voidedAt: null,
+        voidReason: null,
       });
       expect(second).toMatchObject({
         customerId: k2.id,

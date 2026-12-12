@@ -12,7 +12,8 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http } from './http';
 
-const STAFF_KEY = 'staff';
+/** Khóa gốc của mọi query nhân viên (danh sách, số khách phụ trách). */
+export const STAFF_KEY = 'staff';
 
 /** `GET /staff` (ADMIN). Query đi qua schema dùng chung với API trước khi gửi. */
 export async function fetchStaffList(query: StaffListQuery): Promise<Paginated<StaffItem>> {

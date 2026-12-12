@@ -6,16 +6,21 @@ import {
   CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
   CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE,
   CUSTOMER_SORTS,
+  CUSTOMER_TRANSFER_MAX,
+  CUSTOMER_TRANSFER_TARGET_MESSAGE,
   CustomerActivation,
   CustomerStatus,
   CustomerStatusFilter,
   ORDER_PAYMENT_REQUIRED_MESSAGE,
   PLAN_MAX_DEVICES_MESSAGE,
+  REASON_MAX_LENGTH,
   customerAuditQuerySchema,
   customerCreateSchema,
   customerListQuerySchema,
   customerLockSchema,
   customerPasswordSchema,
+  customerSetExpirySchema,
+  customerTransferOwnerSchema,
   customerUpdateSchema,
   customerUsernameSchema,
 } from '../index';
@@ -460,10 +465,126 @@ describe('customerLockSchema', () => {
 
   it('accepts 500 characters and rejects one more', () => {
     expect(CUSTOMER_LOCK_REASON_MAX_LENGTH).toBe(500);
+    expect(CUSTOMER_LOCK_REASON_MAX_LENGTH).toBe(REASON_MAX_LENGTH);
     expect(customerLockSchema.safeParse({ reason: 'a'.repeat(500) }).success).toBe(true);
     const result = customerLockSchema.safeParse({ reason: 'a'.repeat(501) });
     expect(fields(result)).toEqual(['reason']);
     expect(messages(result)).toEqual(['Lý do tối đa 500 ký tự.']);
+  });
+});
+
+describe('customerSetExpirySchema (Story 2.11)', () => {
+  it('accepts a calendar date with a trimmed reason, dropping unknown keys', () => {
+    expect(
+      customerSetExpirySchema.parse({
+        expiryDate: '2027-03-15',
+        reason: '  Bù lỗi  ',
+        expiresAt: '2030-01-01T00:00:00.000Z',
+      }),
+    ).toEqual({ expiryDate: '2027-03-15', reason: 'Bù lỗi' });
+    // Ngày đã qua và 29/02 năm nhuận đều hợp lệ (server không chặn ngày quá khứ).
+    expect(
+      customerSetExpirySchema.safeParse({ expiryDate: '2020-01-07', reason: 'x' }).success,
+    ).toBe(true);
+    expect(
+      customerSetExpirySchema.safeParse({ expiryDate: '2028-02-29', reason: 'x' }).success,
+    ).toBe(true);
+  });
+
+  it('asks for a date when missing and rejects anything but a real YYYY-MM-DD', () => {
+    const missing = customerSetExpirySchema.safeParse({ reason: 'Bù lỗi' });
+    expect(fields(missing)).toEqual(['expiryDate']);
+    expect(messages(missing)).toEqual(['Chọn ngày hết hạn.']);
+    for (const expiryDate of [
+      '2027-02-30',
+      '15/03/2027',
+      '2027-03-15T10:00',
+      '2027-3-15',
+      '',
+      20270315,
+      null,
+    ]) {
+      const result = customerSetExpirySchema.safeParse({ expiryDate, reason: 'Bù lỗi' });
+      expect(fields(result)).toEqual(['expiryDate']);
+    }
+    expect(
+      messages(customerSetExpirySchema.safeParse({ expiryDate: '2027-02-30', reason: 'x' })),
+    ).toEqual(['Ngày không hợp lệ, cần dạng YYYY-MM-DD.']);
+  });
+
+  it('asks for a reason when missing, empty or only spaces, and caps it at 500 characters', () => {
+    for (const reason of [undefined, '', '   ', null]) {
+      const result = customerSetExpirySchema.safeParse({ expiryDate: '2027-03-15', reason });
+      expect(fields(result)).toEqual(['reason']);
+      expect(messages(result)).toEqual(['Nhập lý do.']);
+    }
+    expect(REASON_MAX_LENGTH).toBe(500);
+    expect(
+      customerSetExpirySchema.safeParse({ expiryDate: '2027-03-15', reason: 'a'.repeat(500) })
+        .success,
+    ).toBe(true);
+    const long = customerSetExpirySchema.safeParse({
+      expiryDate: '2027-03-15',
+      reason: 'a'.repeat(501),
+    });
+    expect(fields(long)).toEqual(['reason']);
+    expect(messages(long)).toEqual(['Lý do tối đa 500 ký tự.']);
+  });
+
+  it('reports both fields of an empty body and keeps .shape for the form', () => {
+    expect(fields(customerSetExpirySchema.safeParse({}))).toEqual(['expiryDate', 'reason']);
+    expect(Object.keys(customerSetExpirySchema.shape)).toEqual(['expiryDate', 'reason']);
+  });
+});
+
+describe('customerTransferOwnerSchema (Story 2.11)', () => {
+  const OTHER = '7a2d0000-0000-4000-8000-000000000001';
+
+  it('lower-cases every id, keeps duplicates for the server and drops unknown keys', () => {
+    expect(
+      customerTransferOwnerSchema.parse({
+        customerIds: [UUID.toUpperCase(), OTHER, UUID],
+        toStaffId: OTHER.toUpperCase(),
+        ownerId: UUID,
+      }),
+    ).toEqual({ customerIds: [UUID, OTHER, UUID], toStaffId: OTHER });
+  });
+
+  it('asks for at least one and at most 100 customers', () => {
+    expect(CUSTOMER_TRANSFER_MAX).toBe(100);
+    for (const customerIds of [undefined, [], null, 'abc']) {
+      const result = customerTransferOwnerSchema.safeParse({ customerIds, toStaffId: UUID });
+      expect(fields(result)).toEqual(['customerIds']);
+      expect(messages(result)).toEqual(['Chọn khách cần chuyển.']);
+    }
+    const max = Array.from({ length: 100 }, () => UUID);
+    expect(
+      customerTransferOwnerSchema.safeParse({ customerIds: max, toStaffId: OTHER }).success,
+    ).toBe(true);
+    const tooMany = customerTransferOwnerSchema.safeParse({
+      customerIds: [...max, UUID],
+      toStaffId: OTHER,
+    });
+    expect(fields(tooMany)).toEqual(['customerIds']);
+    expect(messages(tooMany)).toEqual(['Chuyển tối đa 100 khách mỗi lần.']);
+  });
+
+  it('rejects an element that is not a UUID on its own index', () => {
+    const result = customerTransferOwnerSchema.safeParse({
+      customerIds: [UUID, 'abc', 12],
+      toStaffId: OTHER,
+    });
+    expect(fields(result)).toEqual(['customerIds.1', 'customerIds.2']);
+    expect(messages(result)).toEqual(['Khách không hợp lệ.', 'Khách không hợp lệ.']);
+  });
+
+  it('asks for the receiving staff when missing or not a UUID', () => {
+    for (const toStaffId of [undefined, '', 'abc', null]) {
+      const result = customerTransferOwnerSchema.safeParse({ customerIds: [UUID], toStaffId });
+      expect(fields(result)).toEqual(['toStaffId']);
+      expect(messages(result)).toEqual(['Chọn nhân viên nhận.']);
+    }
+    expect(CUSTOMER_TRANSFER_TARGET_MESSAGE).toBe('Nhân viên nhận không tồn tại hoặc đã bị tắt.');
   });
 });
 

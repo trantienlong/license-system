@@ -85,6 +85,23 @@ export const AuditAction = {
    * đơn như API trả về kèm `customer` (hạn, `isTrial`, gói hiện tại, số máy, ngày kích hoạt mới).
    */
   ORDER_CONFIRM: 'ORDER_CONFIRM',
+  /**
+   * Admin đặt hạn tùy chỉnh (Story 2.11, FR-47): `before` là `{ expiresAt }` cũ, `after` là
+   * `{ expiresAt, reason }` (23:59:59 giờ VN của ngày đã chọn).
+   */
+  CUSTOMER_SET_EXPIRY: 'CUSTOMER_SET_EXPIRY',
+  /**
+   * Admin chuyển người phụ trách (Story 2.11, FR-13): mỗi khách đổi người phụ trách một dòng,
+   * `before` / `after` là `{ ownerId }`. Khách đã thuộc nhân viên nhận thì không có dòng nào.
+   */
+  CUSTOMER_TRANSFER_OWNER: 'CUSTOMER_TRANSFER_OWNER',
+  /**
+   * Admin hủy giao dịch (void) đơn hoàn tất mới nhất của khách (Story 2.11, FR-48). `before` là
+   * `{ status: COMPLETED, customer }` (khách trước khi void), `after` là `{ status: VOIDED,
+   * voidedById, voidedAt, voidReason, customer }` (khách khôi phục từ `prevState`). Không có người
+   * được tính doanh số, tỉ lệ hoa hồng (FR-106).
+   */
+  ORDER_VOID: 'ORDER_VOID',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -122,6 +139,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ORDER_CREATE: 'Tạo đơn',
   ORDER_CANCEL: 'Hủy đơn',
   ORDER_CONFIRM: 'Xác nhận đã thu',
+  CUSTOMER_SET_EXPIRY: 'Đặt hạn tùy chỉnh',
+  CUSTOMER_TRANSFER_OWNER: 'Chuyển người phụ trách',
+  ORDER_VOID: 'Hủy giao dịch',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */

@@ -21,6 +21,7 @@ import {
   OrderStatus,
   type OrderTerms,
   OrderType,
+  type OrderVoid,
   RECEIPT_IMAGE_UNEXPECTED_MESSAGE,
   type ValidationFieldError,
   calcDiscount,
@@ -76,17 +77,27 @@ const ORDER_SELECT = {
   confirmedById: true,
   creditedToId: true,
   commissionRate: true,
+  voidedById: true,
+  voidedAt: true,
+  voidReason: true,
 } as const satisfies Prisma.OrderSelect;
 
 type OrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
 
-/** Cột của khách mà xác nhận đọc, chụp (`prevState`) và ghi. */
-const CONFIRM_CUSTOMER_SELECT = {
+/** Năm cột của khách mà xác nhận chụp vào `prevState` và void khôi phục lại. */
+const SNAPSHOT_CUSTOMER_SELECT = {
   expiresAt: true,
   isTrial: true,
   currentPlanId: true,
   maxDevices: true,
   firstActivatedAt: true,
+} as const satisfies Prisma.CustomerSelect;
+
+type SnapshotCustomerRow = Prisma.CustomerGetPayload<{ select: typeof SNAPSHOT_CUSTOMER_SELECT }>;
+
+/** Cột của khách mà xác nhận đọc, chụp (`prevState`) và ghi. */
+const CONFIRM_CUSTOMER_SELECT = {
+  ...SNAPSHOT_CUSTOMER_SELECT,
   fullName: true,
   code: true,
 } as const satisfies Prisma.CustomerSelect;
@@ -157,6 +168,64 @@ interface CustomerSnapshot {
   firstActivatedAt: string | null;
 }
 
+/** Ảnh chụp năm cột của khách: mốc thời gian thành ISO (UTC) hoặc null. */
+function toSnapshot(customer: SnapshotCustomerRow): CustomerSnapshot {
+  return {
+    expiresAt: customer.expiresAt?.toISOString() ?? null,
+    isTrial: customer.isTrial,
+    currentPlanId: customer.currentPlanId,
+    maxDevices: customer.maxDevices,
+    firstActivatedAt: customer.firstActivatedAt?.toISOString() ?? null,
+  };
+}
+
+function isIsoOrNull(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && !Number.isNaN(Date.parse(value)));
+}
+
+/**
+ * `Order.prevState` đọc từ DB (JSON). Kiểm kiểu từng trường: sai dạng là dữ liệu hỏng, ném `Error`
+ * (500, transaction rollback, không ghi gì) thay vì khôi phục khách sai.
+ */
+function parseSnapshot(value: Prisma.JsonValue | null): CustomerSnapshot {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const { expiresAt, isTrial, currentPlanId, maxDevices, firstActivatedAt } = value;
+    if (
+      isIsoOrNull(expiresAt) &&
+      typeof isTrial === 'boolean' &&
+      (currentPlanId === null || typeof currentPlanId === 'string') &&
+      typeof maxDevices === 'number' &&
+      Number.isInteger(maxDevices) &&
+      isIsoOrNull(firstActivatedAt)
+    ) {
+      return { expiresAt, isTrial, currentPlanId, maxDevices, firstActivatedAt };
+    }
+  }
+  throw new Error('prevState của đơn sai dạng: không khôi phục được khách.');
+}
+
+function voidNotLatest(): AppException {
+  return new AppException(HttpStatus.CONFLICT, ErrorCode.VOID_NOT_LATEST);
+}
+
+/**
+ * Số phiếu thu `PT-YYYYMM-N…` thành `[tháng, số]`. Số cấp tăng dần khi xác nhận (`Counter` theo
+ * tháng giờ VN), nên thứ tự cấp là thứ tự xác nhận. Không đúng dạng (hoặc null) thì null.
+ */
+function receiptRank(receiptNo: string | null): [number, number] | null {
+  const match = receiptNo === null ? null : /^PT-(\d{6})-(\d+)$/.exec(receiptNo);
+  return match ? [Number(match[1]), Number(match[2])] : null;
+}
+
+/** Phiếu `a` được cấp sau phiếu `b` (đơn của `a` xác nhận sau). Thiếu số phiếu thì không so được. */
+function issuedAfter(a: string | null, b: string | null): boolean {
+  const [rankA, rankB] = [receiptRank(a), receiptRank(b)];
+  if (rankA === null || rankB === null) {
+    return false;
+  }
+  return rankA[0] !== rankB[0] ? rankA[0] > rankB[0] : rankA[1] > rankB[1];
+}
+
 /** Ngoài phạm vi, đã xóa, không tồn tại, sai dạng: cùng một lỗi (không lộ bản ghi có tồn tại). */
 function notFound(): AppException {
   return new AppException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND);
@@ -184,6 +253,7 @@ function toOrderItem(row: OrderRow): OrderItem {
     prevExpiresAt: row.prevExpiresAt?.toISOString() ?? null,
     newExpiresAt: row.newExpiresAt?.toISOString() ?? null,
     commissionRate: row.commissionRate === null ? null : Number(row.commissionRate),
+    voidedAt: row.voidedAt?.toISOString() ?? null,
   };
 }
 
@@ -200,11 +270,12 @@ function auditedOrder(item: OrderItem): Partial<OrderItem> {
 }
 
 /**
- * Đơn hàng (FR-40 đến FR-46, FR-50, FR-94). Một nơi tính tiền (`price`) cho báo giá, tạo đơn và tạo
- * khách "Chờ thanh toán". Mọi truy vấn khách, đơn đi qua `CustomerScopeService`; ngoài phạm vi thì
- * 404, không ghi gì. Chỉ xác nhận đã thu (`confirmInTx`, architecture 6.4) đổi hạn dùng,
- * `firstActivatedAt`, `isTrial`, gói hiện tại, số máy của khách (AGENTS.md quy tắc 3) và `usedCount`
- * của mã giảm giá. Mỗi thao tác ghi một dòng nhật ký có `customerId` trong cùng transaction.
+ * Đơn hàng (FR-40 đến FR-46, FR-48, FR-50, FR-94). Một nơi tính tiền (`price`) cho báo giá, tạo đơn
+ * và tạo khách "Chờ thanh toán". Mọi truy vấn khách, đơn đi qua `CustomerScopeService`; ngoài phạm vi
+ * thì 404, không ghi gì. Chỉ xác nhận đã thu (`confirmInTx`, architecture 6.4) và hủy giao dịch
+ * (`void`, khôi phục `prevState`) đổi hạn dùng, `firstActivatedAt`, `isTrial`, gói hiện tại, số máy
+ * của khách (AGENTS.md quy tắc 3) và `usedCount` của mã giảm giá. Mỗi thao tác ghi một dòng nhật ký
+ * có `customerId` trong cùng transaction.
  */
 @Injectable()
 export class OrdersService {
@@ -496,13 +567,7 @@ export class OrdersService {
       order.planId === null
         ? null
         : await tx.plan.findUnique({ where: { id: order.planId }, select: { maxDevices: true } });
-    const prevState: CustomerSnapshot = {
-      expiresAt: customer.expiresAt?.toISOString() ?? null,
-      isTrial: customer.isTrial,
-      currentPlanId: customer.currentPlanId,
-      maxDevices: customer.maxDevices,
-      firstActivatedAt: customer.firstActivatedAt?.toISOString() ?? null,
-    };
+    const prevState = toSnapshot(customer);
     const nextCustomer = {
       expiresAt: newExpiresAt,
       firstActivatedAt: customer.firstActivatedAt ?? now,
@@ -629,6 +694,103 @@ export class OrdersService {
           customerId: current.customerId,
           before: { status: OrderStatus.PENDING },
           after: next,
+        },
+        tx,
+      );
+      return toOrderItem(row);
+    });
+  }
+
+  /**
+   * Hủy giao dịch (void) đơn hoàn tất mới nhất của khách (Story 2.11, FR-48, chỉ ADMIN; architecture
+   * 6.4). Khóa dòng theo thứ tự `Order` → `Customer` → `DiscountCode`, đọc lại trong phạm vi sau mỗi
+   * lần khóa (không có, khách đã xóa: 404). Đơn không `COMPLETED`, `newExpiresAt` của đơn khác hạn
+   * hiện tại của khách (đã có đơn sau, đã đặt hạn tùy chỉnh), hoặc khách còn đơn hoàn tất khác xác
+   * nhận sau đơn này (số phiếu thu cấp sau): 409 `VOID_NOT_LATEST`, không ghi gì. Khôi phục đủ năm cột của khách từ `prevState` (một trong các luồng được đổi hạn dùng,
+   * AGENTS.md quy tắc 3; không cộng ngày), trả lại một lượt mã giảm giá của đơn (chỉ khi `usedCount`
+   * > 0), đơn thành `VOIDED` với người void, thời điểm (`clock.now()`), lý do; giữ `receiptNo` và các
+   * cột đã thu. Nhật ký `ORDER_VOID` có `customerId`, không có người được tính doanh số, hoa hồng.
+   */
+  async void(rawId: string, input: OrderVoid, user: AdminMe): Promise<OrderItem> {
+    const id = parseUuid(rawId);
+    if (id === null) {
+      throw notFound();
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const order = await tx.order.findFirst({
+        where: this.scope.orderWhere(user, { id }),
+        select: {
+          id: true,
+          customerId: true,
+          status: true,
+          newExpiresAt: true,
+          prevState: true,
+          discountCodeId: true,
+          receiptNo: true,
+        },
+      });
+      if (!order) {
+        throw notFound();
+      }
+      if (order.status !== OrderStatus.COMPLETED || order.newExpiresAt === null) {
+        throw voidNotLatest();
+      }
+
+      await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${order.customerId}::uuid FOR UPDATE`;
+      const customer = await tx.customer.findFirst({
+        where: this.scope.customerWhere(user, { id: order.customerId }),
+        select: SNAPSHOT_CUSTOMER_SELECT,
+      });
+      if (!customer) {
+        throw notFound();
+      }
+      // So sau khi khóa khách: xác nhận đơn khác hoặc đặt hạn đang chạy thì chờ, rồi đọc hạn mới.
+      if (customer.expiresAt?.getTime() !== order.newExpiresAt.getTime()) {
+        throw voidNotLatest();
+      }
+      // Cùng hạn chưa đủ: Admin đặt hạn tùy chỉnh giữa hai lần xác nhận thì đơn cũ và đơn sau có thể
+      // cùng `newExpiresAt`. Đơn mới nhất là đơn xác nhận sau cùng (số phiếu thu cấp sau cùng).
+      const others = await tx.order.findMany({
+        where: { customerId: order.customerId, status: OrderStatus.COMPLETED, id: { not: id } },
+        select: { receiptNo: true },
+      });
+      if (others.some((other) => issuedAfter(other.receiptNo, order.receiptNo))) {
+        throw voidNotLatest();
+      }
+      const prev = parseSnapshot(order.prevState);
+
+      if (order.discountCodeId !== null) {
+        await tx.$executeRaw`
+          UPDATE "DiscountCode" SET "usedCount" = "usedCount" - 1
+          WHERE "id" = ${order.discountCodeId}::uuid AND "usedCount" > 0`;
+      }
+      await tx.customer.update({
+        where: { id: order.customerId },
+        data: {
+          expiresAt: prev.expiresAt === null ? null : new Date(prev.expiresAt),
+          isTrial: prev.isTrial,
+          currentPlanId: prev.currentPlanId,
+          maxDevices: prev.maxDevices,
+          firstActivatedAt: prev.firstActivatedAt === null ? null : new Date(prev.firstActivatedAt),
+        },
+        select: { id: true },
+      });
+      const next = {
+        status: OrderStatus.VOIDED,
+        voidedById: user.id,
+        voidedAt: this.clock.now(),
+        voidReason: input.reason,
+      };
+      const row = await tx.order.update({ where: { id }, data: next, select: ORDER_SELECT });
+      await this.audit.log(
+        {
+          action: AuditAction.ORDER_VOID,
+          entityType: AuditEntityType.ORDER,
+          entityId: id,
+          customerId: order.customerId,
+          before: { status: OrderStatus.COMPLETED, customer: toSnapshot(customer) },
+          after: { ...next, customer: prev },
         },
         tx,
       );

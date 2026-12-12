@@ -103,6 +103,30 @@ describe('AuditAction of Story 2.9', () => {
   });
 });
 
+describe('AuditAction of Story 2.11', () => {
+  it('has the Admin tools: set expiry, transfer owner and void', () => {
+    expect(AuditAction).toMatchObject({
+      CUSTOMER_SET_EXPIRY: 'CUSTOMER_SET_EXPIRY',
+      CUSTOMER_TRANSFER_OWNER: 'CUSTOMER_TRANSFER_OWNER',
+      ORDER_VOID: 'ORDER_VOID',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      CUSTOMER_SET_EXPIRY: 'Đặt hạn tùy chỉnh',
+      CUSTOMER_TRANSFER_OWNER: 'Chuyển người phụ trách',
+      ORDER_VOID: 'Hủy giao dịch',
+    });
+  });
+
+  it('keeps them at the end, after ORDER_CONFIRM', () => {
+    expect(Object.keys(AuditAction).slice(-4)).toEqual([
+      'ORDER_CONFIRM',
+      'CUSTOMER_SET_EXPIRY',
+      'CUSTOMER_TRANSFER_OWNER',
+      'ORDER_VOID',
+    ]);
+  });
+});
+
 describe('AUDIT_ACTION_LABELS', () => {
   it('has a non-empty label for every action and nothing else', () => {
     expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());
