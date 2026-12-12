@@ -163,6 +163,13 @@ describe('AuditAction of Story 3.5', () => {
   });
 });
 
+describe('AuditAction of Story 3.6', () => {
+  it('has the password change of a customer in the software', () => {
+    expect(AuditAction.CUSTOMER_PASSWORD_CHANGE).toBe('CUSTOMER_PASSWORD_CHANGE');
+    expect(AUDIT_ACTION_LABELS.CUSTOMER_PASSWORD_CHANGE).toBe('Khách tự đổi mật khẩu');
+  });
+});
+
 describe('AuditAction of Story 3.7', () => {
   it('has the device and session actions', () => {
     expect(AuditAction).toMatchObject({

@@ -5,7 +5,9 @@ import {
   CLIENT_DEVICE_NAME_MAX_LENGTH,
   CLIENT_NONCE_MESSAGE,
   CLIENT_OS_MAX_LENGTH,
+  CURRENT_PASSWORD_REQUIRED_MESSAGE,
   FINGERPRINT_MESSAGE,
+  clientChangePasswordSchema,
   clientLoginSchema,
 } from '../index';
 
@@ -132,5 +134,92 @@ describe('clientLoginSchema', () => {
       os: 'o'.repeat(CLIENT_OS_MAX_LENGTH),
     };
     expect(clientLoginSchema.parse(input)).toEqual(input);
+  });
+});
+
+describe('clientChangePasswordSchema (Story 3.6)', () => {
+  const NEW_PASSWORD = 'matkhaumoi1';
+
+  /** Các lỗi `[trường, thông điệp]` của body. */
+  function changeIssues(input: unknown): [string, string][] {
+    const result = clientChangePasswordSchema.safeParse(input);
+    return (result.error?.issues ?? []).map((issue) => [issue.path.join('.'), issue.message]);
+  }
+
+  it('accepts only newPassword (forced change)', () => {
+    expect(clientChangePasswordSchema.parse({ newPassword: NEW_PASSWORD })).toEqual({
+      newPassword: NEW_PASSWORD,
+    });
+  });
+
+  it('accepts both passwords and keeps them as sent (no trim)', () => {
+    const input = { currentPassword: ' cu ', newPassword: ' Mật khẩu mới ' };
+    expect(clientChangePasswordSchema.parse(input)).toEqual(input);
+  });
+
+  it('accepts an empty currentPassword (the service decides whether it is required)', () => {
+    expect(
+      clientChangePasswordSchema.parse({ currentPassword: '', newPassword: NEW_PASSWORD }),
+    ).toEqual({ currentPassword: '', newPassword: NEW_PASSWORD });
+  });
+
+  it('drops unknown keys', () => {
+    expect(
+      clientChangePasswordSchema.parse({ newPassword: NEW_PASSWORD, customerId: 'x' }),
+    ).toEqual({ newPassword: NEW_PASSWORD });
+  });
+
+  it('accepts the maximum lengths', () => {
+    const input = {
+      currentPassword: 'c'.repeat(ADMIN_PASSWORD_MAX_LENGTH),
+      newPassword: 'n'.repeat(ADMIN_PASSWORD_MAX_LENGTH),
+    };
+    expect(clientChangePasswordSchema.parse(input)).toEqual(input);
+  });
+
+  it.each<[string, Record<string, unknown>, string, string]>([
+    [
+      'a null currentPassword',
+      { currentPassword: null, newPassword: NEW_PASSWORD },
+      'currentPassword',
+      CURRENT_PASSWORD_REQUIRED_MESSAGE,
+    ],
+    [
+      'a numeric currentPassword',
+      { currentPassword: 12345678, newPassword: NEW_PASSWORD },
+      'currentPassword',
+      CURRENT_PASSWORD_REQUIRED_MESSAGE,
+    ],
+    [
+      `a currentPassword of ${ADMIN_PASSWORD_MAX_LENGTH + 1} characters`,
+      { currentPassword: 'c'.repeat(ADMIN_PASSWORD_MAX_LENGTH + 1), newPassword: NEW_PASSWORD },
+      'currentPassword',
+      `Mật khẩu tối đa ${ADMIN_PASSWORD_MAX_LENGTH} ký tự.`,
+    ],
+    ['a missing newPassword', { currentPassword: 'cu' }, 'newPassword', 'Nhập mật khẩu.'],
+    ['an empty newPassword', { newPassword: '' }, 'newPassword', 'Nhập mật khẩu.'],
+    [
+      'a newPassword of 7 characters',
+      { newPassword: 'n'.repeat(7) },
+      'newPassword',
+      'Mật khẩu phải có ít nhất 8 ký tự.',
+    ],
+    [
+      `a newPassword of ${ADMIN_PASSWORD_MAX_LENGTH + 1} characters`,
+      { newPassword: 'n'.repeat(ADMIN_PASSWORD_MAX_LENGTH + 1) },
+      'newPassword',
+      `Mật khẩu tối đa ${ADMIN_PASSWORD_MAX_LENGTH} ký tự.`,
+    ],
+  ])('rejects %s on that field', (_label, input, field, message) => {
+    expect(changeIssues(input)).toEqual([[field, message]]);
+  });
+
+  it('counts spaces: 7 characters padded with spaces is 9 characters', () => {
+    expect(clientChangePasswordSchema.parse({ newPassword: ' abcdefg ' }).newPassword).toBe(
+      ' abcdefg ',
+    );
+    expect(changeIssues({ newPassword: '       ' })).toEqual([
+      ['newPassword', 'Mật khẩu phải có ít nhất 8 ký tự.'],
+    ]);
   });
 });

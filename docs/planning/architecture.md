@@ -724,15 +724,15 @@ Lỗi dùng định dạng chung của mục 7: `{ error: { code, message, detai
 
 | Endpoint | Body | Trả về |
 |---|---|---|
-| `GET /meta` | – | `{ supportPhone, supportZalo, companyName, logoUrl }` (công khai; `logoUrl` là `null` khi chưa có logo) |
-| `GET /logo` | – | ảnh logo công ty (công khai), `404` khi chưa có |
+| `GET /meta` | – | `{ supportPhone, supportZalo, companyName, logoUrl }` (công khai; SĐT, Zalo, tên công ty như đã lưu ở Setting `company`; `logoUrl` là đường dẫn tương đối `/api/client/logo` khi đã có logo, `null` khi chưa có) |
+| `GET /logo` | – | ảnh logo công ty (công khai, `Cache-Control: no-store`), `404 NOT_FOUND` khi chưa có |
 | `POST /auth/login` | `{ username, password, fingerprint, deviceName, os, appVersion, nonce }` | `200 { sessionToken, mustChangePassword, envelope }` · `401 INVALID_CREDENTIALS` · `429 RATE_LIMITED` · `403 LOCKED / DELETED / DEVICE_LIMIT / TRIAL_USED_ON_DEVICE` (có `details.envelope`) · `409 SESSION_ACTIVE_ELSEWHERE` |
-| `POST /auth/logout` | – | `204` |
-| `POST /auth/change-password` | `{ currentPassword?, newPassword }` | `204` |
+| `POST /auth/logout` | – | `204` (kết thúc phiên của request: `endReason` `LOGOUT`; không ghi nhật ký). Khách bị buộc đổi mật khẩu vẫn gọi được |
+| `POST /auth/change-password` | `{ currentPassword?, newPassword }` | `204` (ghi nhật ký `CUSTOMER_PASSWORD_CHANGE`, phiên hiện tại giữ nguyên) · `400 VALIDATION_ERROR` (body sai; `newPassword` theo `customerPasswordSchema`; thiếu hoặc rỗng `currentPassword` khi không bị buộc đổi, lỗi ở trường `currentPassword`; `newPassword` trùng mật khẩu đang dùng, kể cả mật khẩu tạm khi bị buộc đổi, lỗi ở trường `newPassword`) · `400 INVALID_CURRENT_PASSWORD` · `409 CONFLICT` (mật khẩu vừa bị đổi bởi request khác). Khách bị buộc đổi (`mustChangePassword`) thì `currentPassword` bị bỏ qua; route không chịu chặn `MUST_CHANGE_PASSWORD` |
 | `POST /license/check` | `{ nonce }` | `200 { envelope }` (mọi trạng thái, kể cả EXPIRED, LOCKED, DELETED) · `401 SESSION_REVOKED / DEVICE_REVOKED / PASSWORD_RESET` · `403 MUST_CHANGE_PASSWORD` |
 | `POST /license/heartbeat` | `{ nonce }` | giống check, đồng thời cộng thời gian sử dụng |
-| `GET /account` | – | thông tin FR-69 |
-| `GET /renewal-info` | – | `{ plans[], bank{bankName, accountNo, accountName}, transferContent: "GH KH000123", defaultPlanId, qrPngBase64, qrPayload, support{name, phone, zalo} }` |
+| `GET /account` | – | thông tin FR-69: `{ fullName, code, username, planName, firstActivatedAt, expiresAt, daysLeft, status, devices{used, max, currentName}, renewals[{paidAt, planName, durationValue, durationUnit, amount, newExpiresAt}], support{name, phone, zalo} }` (`ClientAccount` của `packages/shared`). `status` tính như envelope (8.1) nhưng không xét phiên bản app (không bao giờ `UPDATE_REQUIRED`); `expiresAt`, `daysLeft` là `null` khi chưa kích hoạt (`PENDING_PAYMENT`); `firstActivatedAt` là `null` khi chưa có đơn trả phí nào được xác nhận, kể cả khách dùng thử (có `expiresAt`); `renewals` là tối đa 5 đơn `COMPLETED` mới nhất theo `paidAt`; `support` là người phụ trách |
+| `GET /renewal-info` | – | `{ plans[], bank{bankName, accountNo, accountName}, transferContent: "GH KH000123", defaultPlanId, qrPngBase64, qrPayload, support{name, phone, zalo} }`. Luôn `200`: `plans` là gói đang bán theo thứ tự sắp xếp; `bank` là `null` khi chưa cấu hình ngân hàng (BIN hoặc số tài khoản rỗng); `defaultPlanId`, `qrPngBase64`, `qrPayload` là `null` khi chưa cấu hình ngân hàng hoặc không có gói mặc định khi gia hạn đang bán (gói mặc định ngừng bán / xóa mềm coi như không có). `qrPayload` là chuỗi VietQR (6.5) với số tiền là giá gói mặc định và nội dung `transferContent`; `qrPngBase64` là base64 thuần của ảnh PNG |
 
 ### 7.3 Luồng xử lý `POST /auth/login`
 
@@ -889,6 +889,10 @@ Bảng duy nhất cho mọi mã của Client API (PRD mục 5.7 trỏ về đây
 | `DEVICE_REVOKED` | 401 (mọi endpoint cần phiên) | Không | "Máy này đã bị gỡ khỏi tài khoản. Đăng nhập lại hoặc liên hệ người bán." |
 | `PASSWORD_RESET` | 401 (mọi endpoint cần phiên) | Không | "Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán." |
 | `MUST_CHANGE_PASSWORD` | 403 (mọi endpoint cần phiên, trừ change-password và logout) | Không | Màn hình Đổi mật khẩu bắt buộc (4.8) |
+| `INVALID_CURRENT_PASSWORD` | 400 (change-password) | Không | "Mật khẩu hiện tại không đúng." (4.8) |
+| `VALIDATION_ERROR` | 400 (body hoặc header sai; change-password: thiếu `currentPassword` khi không bị buộc đổi, `newPassword` ngắn hoặc trùng mật khẩu đang dùng) | Không | Thông điệp của từng trường ở `details.fields[]` (4.8) |
+| `CONFLICT` | 409 (change-password: mật khẩu vừa bị đổi bởi request khác) | Không | "Dữ liệu bị trùng hoặc đã thay đổi." Thử lại |
+| `NOT_FOUND` | 404 (`GET /logo` khi chưa có logo) | Không | Màn hình đăng nhập không hiện logo (4.2) |
 
 Envelope kèm lỗi đăng nhập có payload như mục 8.1 với `status` bằng mã lỗi, `sessionId`, `deviceId`, `offlineValidUntil` bằng `null`, `fingerprint` và `nonce` lấy từ request. Phần mềm không lưu envelope này.
 

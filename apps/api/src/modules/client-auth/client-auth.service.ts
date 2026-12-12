@@ -1,7 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
+  AuditAction,
+  AuditEntityType,
   CLIENT_LOGIN_RATE_LIMITED_MESSAGE,
+  CURRENT_PASSWORD_REQUIRED_MESSAGE,
+  type ClientChangePasswordInput,
   type ClientDeviceSummary,
   type ClientLoginInput,
   type ClientLoginResponse,
@@ -9,12 +13,18 @@ import {
   type LicenseLoginRejectionStatus,
   type LicenseSettings,
   LicenseStatus,
+  NEW_PASSWORD_SAME_MESSAGE,
   SessionPolicy,
   deviceLimitMessage,
   lockedMessage,
 } from '@license-system/shared';
 import type { Request } from 'express';
-import { hashSessionToken } from '../../common/auth/client-request';
+import { AuditService } from '../../common/audit/audit.service';
+import {
+  type ClientSessionContext,
+  hashSessionToken,
+  sessionEndedCode,
+} from '../../common/auth/client-request';
 import { hashPassword, verifyPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import { clientIp } from '../../common/http/client-ip';
@@ -74,6 +84,19 @@ interface LockedCustomer extends LicenseCustomer, AnnouncementAudience {
   mustChangePassword: boolean;
 }
 
+/** Cột của khách đọc dưới khóa khi đổi mật khẩu. */
+interface PasswordRow {
+  passwordHash: string;
+  mustChangePassword: boolean;
+}
+
+/** 400 `VALIDATION_ERROR` ở `newPassword`: mật khẩu mới trùng mật khẩu đang dùng. */
+function samePasswordError(): AppException {
+  return new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
+    fields: [{ field: 'newPassword', message: NEW_PASSWORD_SAME_MESSAGE }],
+  });
+}
+
 /** Các cột chung của `LoginEvent` cho một lần đăng nhập. Không bao giờ có token phiên. */
 interface LoginEventFields {
   usernameAttempted: string;
@@ -86,8 +109,9 @@ interface LoginEventFields {
 }
 
 /**
- * Đăng nhập phần mềm (`POST /api/client/auth/login`, architecture 7.3; Story 3.2). Không ghi
- * `AuditLog`: mỗi lần đăng nhập (trừ body sai, 400) để lại đúng một `LoginEvent`.
+ * Đăng nhập phần mềm (`POST /api/client/auth/login`, architecture 7.3; Story 3.2), đổi mật khẩu và
+ * đăng xuất (Story 3.6). Đăng nhập, đăng xuất không ghi `AuditLog`: mỗi lần đăng nhập (trừ body sai,
+ * 400) để lại đúng một `LoginEvent`; đổi mật khẩu ghi `CUSTOMER_PASSWORD_CHANGE`.
  */
 @Injectable()
 export class ClientAuthService implements OnModuleInit {
@@ -102,6 +126,7 @@ export class ClientAuthService implements OnModuleInit {
     private readonly signer: LicenseSigner,
     private readonly attempts: ClientLoginAttempts,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly audit: AuditService,
   ) {}
 
   onModuleInit(): void {
@@ -372,6 +397,96 @@ export class ClientAuthService implements OnModuleInit {
       mustChangePassword: customer.mustChangePassword,
       envelope: this.signer.sign(payload),
     };
+  }
+
+  /**
+   * `POST /api/client/auth/change-password` (Story 3.6, FR-73, UX 4.8): khách của phiên tự đổi mật
+   * khẩu, kể cả khi bị buộc đổi (route được miễn bước 5 của `ClientSessionGuard`). Không xét
+   * `locked` / `deletedAt`: khách bị buộc đổi rồi bị khóa / xóa mềm đổi xong mới thấy màn hình khóa
+   * qua check.
+   * 1. Đọc hash và cờ của khách (ngoài transaction). Không bị buộc đổi: thiếu hoặc `''`
+   *    `currentPassword` thì 400 `VALIDATION_ERROR` ở `currentPassword`; sai thì 400
+   *    `INVALID_CURRENT_PASSWORD` (không phải 401, để phần mềm không coi là mất phiên). Bị buộc đổi:
+   *    bỏ qua `currentPassword`. Mật khẩu mới trùng mật khẩu đang dùng (so chuỗi với mật khẩu hiện
+   *    tại vừa kiểm, hoặc so với hash khi bị buộc đổi, để mật khẩu tạm của người bán không còn
+   *    dùng được) thì 400 `VALIDATION_ERROR` ở `newPassword`.
+   * 2. Băm mật khẩu mới ngoài transaction (Argon2 chậm, không giữ khóa).
+   * 3. Transaction khóa dòng khách (`SELECT … FOR UPDATE`, cùng thứ tự với reset mật khẩu, login,
+   *    check) rồi đọc phiên: phiên đã kết thúc (ví dụ reset mật khẩu xen giữa) thì 401 theo
+   *    `endReason`; hash đã khác lần đọc ở bước 1 (request khác vừa đổi) thì 409 `CONFLICT`. Còn lại
+   *    ghi hash mới, tắt `mustChangePassword` và nhật ký `CUSTOMER_PASSWORD_CHANGE` (actor null,
+   *    `before` / `after` chỉ có `mustChangePassword`) trong cùng transaction.
+   * Phiên hiện tại và phiên khác của khách giữ nguyên.
+   */
+  async changePassword(ctx: ClientSessionContext, input: ClientChangePasswordInput): Promise<void> {
+    const current = await this.prisma.customer.findUniqueOrThrow({
+      where: { id: ctx.customerId },
+      select: { passwordHash: true, mustChangePassword: true },
+    });
+    if (!current.mustChangePassword) {
+      if (!input.currentPassword) {
+        throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
+          fields: [{ field: 'currentPassword', message: CURRENT_PASSWORD_REQUIRED_MESSAGE }],
+        });
+      }
+      if (!(await verifyPassword(current.passwordHash, input.currentPassword))) {
+        throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_CURRENT_PASSWORD);
+      }
+      if (input.newPassword === input.currentPassword) {
+        throw samePasswordError();
+      }
+    } else if (await verifyPassword(current.passwordHash, input.newPassword)) {
+      throw samePasswordError();
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<PasswordRow[]>`
+        SELECT "passwordHash", "mustChangePassword"
+        FROM "Customer" WHERE "id" = ${ctx.customerId}::uuid FOR UPDATE`;
+      const session = await tx.clientSession.findUnique({
+        where: { id: ctx.sessionId },
+        select: { endedAt: true, endReason: true },
+      });
+      if (!locked || !session || session.endedAt !== null) {
+        throw new AppException(
+          HttpStatus.UNAUTHORIZED,
+          sessionEndedCode(session?.endReason ?? null),
+        );
+      }
+      if (locked.passwordHash !== current.passwordHash) {
+        throw new AppException(HttpStatus.CONFLICT, ErrorCode.CONFLICT);
+      }
+      await tx.customer.update({
+        where: { id: ctx.customerId },
+        data: { passwordHash, mustChangePassword: false },
+        select: { id: true },
+      });
+      await this.audit.log(
+        {
+          action: AuditAction.CUSTOMER_PASSWORD_CHANGE,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: ctx.customerId,
+          customerId: ctx.customerId,
+          before: { mustChangePassword: locked.mustChangePassword },
+          after: { mustChangePassword: false },
+        },
+        tx,
+      );
+    });
+  }
+
+  /**
+   * `POST /api/client/auth/logout` (Story 3.6, FR-74): kết thúc phiên của request (`LOGOUT`,
+   * `endedAt` = now) nếu còn mở. Một lệnh ghi có điều kiện `endedAt IS NULL`, không khóa khách:
+   * phiên vừa kết thúc vì lý do khác (giữa guard và lệnh này) giữ nguyên `endReason`, vẫn 204.
+   * Không ghi nhật ký (thao tác của phần mềm, Notes của epic).
+   */
+  async logout(ctx: ClientSessionContext): Promise<void> {
+    await this.prisma.clientSession.updateMany({
+      where: { id: ctx.sessionId, endedAt: null },
+      data: { endedAt: this.clock.now(), endReason: SessionEndReason.LOGOUT },
+    });
   }
 
   /** Lỗi 403 kèm envelope ký ở `details.envelope` (8.5); mã lỗi bằng `status` của envelope. */
