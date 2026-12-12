@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client';
 import { main } from './main';
 
@@ -14,6 +17,33 @@ describe('cli main', () => {
       expect(createPrisma).not.toHaveBeenCalled();
     },
   );
+
+  it('runs generate-keys without DATABASE_URL and without creating a DB client', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'license-cli-main-'));
+    try {
+      const createPrisma = jest.fn();
+      const log = jest.fn();
+      const error = jest.fn();
+      const path = join(dir, 'k1.pem');
+
+      await expect(
+        main(['generate-keys', '--out', path], {}, { log, error }, createPrisma),
+      ).resolves.toBe(0);
+
+      expect(createPrisma).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      expect(log.mock.calls.join('\n')).toContain('kid: k1');
+
+      // Chạy lại cùng đích: không ghi đè, vẫn không cần DB.
+      await expect(
+        main(['generate-keys', '--out', path], {}, { log, error }, createPrisma),
+      ).resolves.toBe(1);
+      expect(createPrisma).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it('connects with the URL from the env argument and always disconnects', async () => {
     const $disconnect = jest.fn().mockResolvedValue(undefined);

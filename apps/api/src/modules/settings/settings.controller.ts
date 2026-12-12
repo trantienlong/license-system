@@ -21,6 +21,7 @@ import {
   ErrorCode,
   LOGO_MAX_BYTES,
   LOGO_REQUIRED_MESSAGE,
+  type LicensePublicKey,
   type LicenseSettings,
   type PublicSettings,
   type SmtpSettings,
@@ -31,6 +32,7 @@ import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import { AppException } from '../../common/errors/app.exception';
+import { LicenseSigner } from '../license/license-signer';
 import {
   BankSettingsDto,
   CompanySettingsDto,
@@ -58,6 +60,7 @@ export class SettingsController {
   constructor(
     private readonly settings: SettingsService,
     private readonly mail: SmtpMailService,
+    private readonly signer: LicenseSigner,
   ) {}
 
   @Get('public')
@@ -124,6 +127,15 @@ export class SettingsController {
     @CurrentUser() me: AdminMe,
   ): Promise<LicenseSettings> {
     return this.settings.updateLicense(body, me.id);
+  }
+
+  /**
+   * Khóa công khai Ed25519 đang ký license (`kid` của `LICENSE_ACTIVE_KID`), dạng base64 32 byte thô
+   * để nhúng vào phần mềm (FR-134). Không bao giờ trả khóa bí mật. Chỉ đọc nên không ghi nhật ký.
+   */
+  @Get('public-key')
+  getPublicKey(): LicensePublicKey {
+    return this.signer.publicKey();
   }
 
   @Get('smtp')

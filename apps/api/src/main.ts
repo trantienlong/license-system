@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
 import { EnvValidationError, loadEnv } from './config/env';
+import { loadLicenseSigningKey } from './modules/license/license-key';
 
 export type CreateApp = (options: NestApplicationOptions) => Promise<NestExpressApplication>;
 
@@ -14,7 +15,8 @@ const createNestApp: CreateApp = (options) =>
   NestFactory.create<NestExpressApplication>(AppModule, options);
 
 /**
- * Khởi động api. Kiểm tra biến môi trường trước khi tạo Nest: sai thì in lỗi ra `out` và trả 1.
+ * Khởi động api. Kiểm tra biến môi trường và file khóa ký license (`LICENSE_PRIVATE_KEY_PATH`)
+ * trước khi tạo Nest: sai thì in lỗi ra `out` (không in nội dung khóa) và trả 1.
  * `pnpm dev` / `pnpm start` nạp .env ở gốc repo nếu có; biến đã có trong môi trường được ưu tiên.
  */
 export async function main(
@@ -24,7 +26,10 @@ export async function main(
 ): Promise<number> {
   let port: number;
   try {
-    port = loadEnv(rawEnv).PORT;
+    const env = loadEnv(rawEnv);
+    // Thiếu file, không đọc được hay không phải khóa Ed25519 thì dừng trước khi listen (fail fast).
+    loadLicenseSigningKey(env.LICENSE_PRIVATE_KEY_PATH, env.LICENSE_ACTIVE_KID);
+    port = env.PORT;
   } catch (err) {
     if (err instanceof EnvValidationError) {
       out.error(err.message);

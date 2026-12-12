@@ -265,6 +265,9 @@ const ROWS: ScopeRow[] = [
     staffB: 403,
     admin: 200,
   }),
+
+  // Khóa công khai license (Story 3.1): chỉ ADMIN, chỉ đọc, không dính dữ liệu khách.
+  ...rows('GET', '/api/admin/settings/public-key', { staffA: 403, staffB: 403, admin: 200 }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

@@ -5,6 +5,7 @@ import {
   type EditableSettingGroup,
   type EditableSettings,
   type EditableSettingsInput,
+  type LicensePublicKey,
   type PublicSettings,
   type SmtpTestInput,
   type VietQrPreviewQueryInput,
@@ -17,6 +18,7 @@ import { fetchImageDataUrl } from './image';
 
 const SETTINGS_KEY = 'settings';
 const PUBLIC_SETTINGS_KEY = [SETTINGS_KEY, 'public'] as const;
+const LICENSE_PUBLIC_KEY_KEY = [SETTINGS_KEY, 'public-key'] as const;
 const BANKS_KEY = ['banks'] as const;
 const COMPANY_LOGO_KEY = 'company-logo';
 const LOGO_URL = '/settings/company/logo';
@@ -54,6 +56,15 @@ export async function updateSettings<G extends EditableSettingGroup>(
 /** `GET /settings/public` (mọi người đã đăng nhập): công ty và `warnDays`. */
 export async function fetchPublicSettings(): Promise<PublicSettings> {
   const { data } = await http.get<PublicSettings>('/settings/public');
+  return data;
+}
+
+/**
+ * `GET /settings/public-key` (ADMIN): `kid` và khóa công khai Ed25519 đang ký license (base64 32 byte
+ * thô, đúng chuỗi phần mềm nhúng).
+ */
+export async function fetchLicensePublicKey(): Promise<LicensePublicKey> {
+  const { data } = await http.get<LicensePublicKey>('/settings/public-key');
   return data;
 }
 
@@ -122,6 +133,17 @@ export function usePublicSettings() {
     queryKey: PUBLIC_SETTINGS_KEY,
     queryFn: fetchPublicSettings,
     staleTime: PUBLIC_SETTINGS_STALE_TIME,
+  });
+}
+
+/**
+ * Khóa công khai license. staleTime mặc định: mở lại trang Cấu hình thì tải lại (xoay khóa đổi
+ * `LICENSE_ACTIVE_KID` rồi khởi động lại api).
+ */
+export function useLicensePublicKey() {
+  return useQuery({
+    queryKey: LICENSE_PUBLIC_KEY_KEY,
+    queryFn: fetchLicensePublicKey,
   });
 }
 

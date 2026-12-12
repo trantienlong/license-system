@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../generated/prisma/client';
+import { GENERATE_KEYS_SYNOPSIS, generateKeys } from './generate-keys';
 import { resetAdminPassword } from './reset-admin-password';
 import { seedAdmin } from './seed-admin';
 
@@ -16,6 +17,8 @@ export const CLI_USAGE = [
   'Các lệnh:',
   '  seed-admin                        Tạo Admin đầu tiên từ SEED_ADMIN_USERNAME, SEED_ADMIN_PASSWORD, SEED_ADMIN_EMAIL (bỏ qua nếu đã có Admin)',
   '  reset-admin-password <username>   Đặt mật khẩu tạm cho Admin, buộc đổi mật khẩu khi đăng nhập',
+  `  ${GENERATE_KEYS_SYNOPSIS}`,
+  '                                    Sinh cặp khóa Ed25519 ký license: ghi khóa bí mật (mặc định LICENSE_PRIVATE_KEY_PATH, không ghi đè), in kid (mặc định LICENSE_ACTIVE_KID hoặc k1) và khóa công khai. Không cần DB',
 ].join('\n');
 
 function usageError(out: CliOutput, reason?: string): number {
@@ -52,6 +55,10 @@ export async function runCli(args: string[], deps: CliDeps): Promise<number> {
       run = () => resetAdminPassword(username, deps);
       break;
     }
+    case 'generate-keys':
+      // Không chạm DB; tự kiểm đối số và tự báo lỗi ghi file.
+      run = () => Promise.resolve(generateKeys(rest, deps));
+      break;
     case undefined:
       return usageError(deps.out);
     default:
