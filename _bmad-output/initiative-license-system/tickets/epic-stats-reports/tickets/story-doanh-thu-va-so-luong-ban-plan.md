@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-license-system/tickets/epic-stats-reports/tickets/story-doanh-thu-va-so-luong-ban.md'
   - '{project-root}/AGENTS.md'
@@ -168,6 +168,7 @@ deferred: []
 - Web: `fetchRevenue` không parse query bằng schema ở client (khác `fetchOrders`): khoảng quá 5.000 kỳ để server trả 400, trang hiện câu của trường lỗi đầu tiên (`apiFieldErrors`) thay vì lỗi hệ thống của ZodError. Thẻ số đếm nhóm nghìn bằng dấu chấm; trục Y và tooltip của biểu đồ hiện tiền bằng `formatVnd` (trục chỉ có mốc số nguyên); dữ liệu và series của biểu đồ dựng ở `revenue-chart-data.ts` (hàm thuần, có test).
 - Kiểm tra thêm (risk high): `stats-revenue.e2e-spec.ts` thêm 40 đơn "ngẫu nhiên" (PRNG có hạt giống, lặp lại được: trạng thái, loại, gói, người được tính doanh số kể cả null, khách kể cả khách đã xóa mềm; 4 đơn sát hai mốc 00:00 VN đầu và cuối tháng) vào dữ liệu TCCN 3, rồi so `GET /stats/revenue?staffId=<X>&groupBy=month` (tháng 12/2026 theo `FakeClock`) với `GET /staff`: thực thu và số đơn của A và B bằng đúng `monthRevenue`, `monthOrderCount`; tổng không lọc của ADMIN bằng `prisma.order.aggregate` trên cùng khoảng. Kết quả: khớp.
 - Phát hiện ngoài phạm vi (không sửa): `from=0001-01-01` qua `isCalendarDate` nhưng mốc `gte` rơi vào năm 0 mà PostgreSQL không nhận, nên 500 `INTERNAL_ERROR`; `GET /orders?dateField=paidAt&from=0001-01-01&to=0001-01-02` đã lỗi y như vậy từ trước. Nên chặn năm tối thiểu ở `isCalendarDate` hoặc các schema ngày (PO / PM quyết).
+- Phát hiện của review tiếp (không sửa, PO / PM quyết): ô "Gói" dùng `GET /plans` nên thiếu gói đã xóa mềm (cả ADMIN) và gói ngừng bán (STAFF), dù doanh thu của chúng vẫn hiện trên biểu đồ; trang Đơn hàng cũng vậy. `DateRangeFilter` không tự tính lại khoảng khi trang để mở qua 00:00 giờ VN.
 - Kiểm thử thủ công (mở trang Doanh thu bằng ADMIN và một nhân viên, đổi từng mốc và cách nhóm, xem biểu đồ, mở file Excel): chưa làm, chờ người dùng.
 - Ghi chú cho ticket sau cùng epic (`tickets.py note`): đã thêm một dòng vào Notes của Story 6.2, 6.5, 6.6, 6.8 về `RevenueService.revenue`, `CustomerScopeService.creditedStaffId`, `StatsModule`, `DateRangeFilter` / `defaultDateRange` và các hàm kỳ ở `packages/shared/src/schemas/stats.ts`.
 
@@ -182,6 +183,13 @@ deferred: []
   - `[medium]` `[patch]` `apps/admin/src/pages/stats/revenue-page.test.tsx`: không test nào phủ biểu đồ cột chồng của TCCN 6 (chỉ kiểm có `.recharts-responsive-container`; `ResizeObserver` stub nên jsdom không vẽ) — đã sửa: tách `revenueChartSeries` / `revenueChartData` sang `revenue-chart-data.ts` (hàm thuần) và thêm `revenue-chart-data.test.ts` (mỗi gói một series chung `stackId`, "Tự nhập" cho `planId` null, giá trị theo kỳ, mỗi cột cộng bằng thực thu kỳ).
   - `[low]` `[reject]` `packages/shared/src/schemas/stats.ts` refine `from <= to`: ngày sai dạng (ví dụ `from=2026-1-5`) sinh thêm lỗi giả ở `to` (đã thử: hai issue `from` và `to`) — chỉ người gọi API trực tiếp gặp (web luôn gửi `YYYY-MM-DD`, lỗi đúng ở `from` vẫn có), cùng hành vi với `orderListQuerySchema`; sửa cần thêm điều kiện chặn vào refine.
   - `[low]` `[reject]` `apps/api/src/modules/stats/revenue.service.ts` + `isCalendarDate`: `from=0001-01-01` qua validation nhưng mốc rơi vào năm 0, PostgreSQL từ chối, trả 500 — đầu vào vô lý, không ai gặp khi dùng thường; lỗi có sẵn ở `GET /orders?dateField=paidAt`; sửa cần chặn năm tối thiểu cho mọi schema ngày (đã ghi ở Implementation Notes cho PO / PM).
+
+### 2026-12-13 — Review pass (follow-up)
+- verdicts: 3 findings — high 0, medium 0, low 3, false 0, maybe-false 0
+- findings:
+  - `[low]` `[reject]` `apps/admin/src/pages/stats/revenue-page.tsx` ô "Gói": tùy chọn lấy từ `usePlans()` (`GET /plans` bỏ gói đã xóa mềm, STAFF chỉ nhận gói đang bán), nên không lọc được gói đã xóa hay ngừng bán dù SQL và biểu đồ vẫn có doanh thu của chúng — đúng (`plans.service.ts` `listWhere`). Không đáng sửa: doanh thu từng gói đó vẫn xem được trên biểu đồ cột chồng (chú thích, tooltip); lọc theo gói đã ngừng bán không phải việc hằng ngày; trang Đơn hàng có cùng giới hạn. Sửa không phải chỉnh trực tiếp: phải gộp tùy chọn từ `revenue.data.plans` và giữ nhãn gói đang chọn khi khoảng đổi (thêm state). Đã ghi ở Implementation Notes cho PO / PM.
+  - `[low]` `[reject]` `apps/api/src/modules/stats/revenue.service.ts` + `isCalendarDate`: `from=0001-01-01` (hoặc `0000-01-01`) qua validation, mốc `gte` rơi vào năm 0, PostgreSQL từ chối, trả 500 — carried: cùng vị trí, cùng nhận định với dòng của lượt trước; code vẫn như mô tả (đã ghi cho PO / PM ở Implementation Notes).
+  - `[low]` `[reject]` `apps/admin/src/components/date-range-filter.tsx`, `revenue-page.tsx`: khoảng của mốc chỉ tính lúc mở trang (`useState(() => defaultDateRange())`) hoặc lúc đổi mốc. Vì vậy trang để mở qua 00:00 giờ VN vẫn giữ `to` của hôm qua, và bấm lại mốc đang chọn không tính lại (`Segmented` không phát `onChange` cho mục đã chọn) — đúng. Không đáng sửa: phải để trang mở qua nửa đêm mới gặp; tải lại hoặc rời trang rồi quay lại là có khoảng mới. Sửa không phải chỉnh trực tiếp: cần tính lại khoảng theo đồng hồ (timer, hoặc đổi kiểu giá trị của component dùng chung mà Story 6.4–6.8 dùng lại).
 
 ## Design Notes
 
@@ -278,9 +286,12 @@ Status: built
   - 2 bị loại (`low`):
     - Lỗi giả ở `to` khi ngày sai dạng: chỉ gặp khi gọi API trực tiếp, giống schema đơn hàng.
     - `from=0001-01-01` trả 500: đầu vào vô lý, lỗi có sẵn ở `GET /orders`, đã ghi để PO / PM xử lý.
-- **Đề xuất review tiếp:** `true` (patched: high 0, medium 2, low 0).
-  - Rủi ro chưa kiểm chứng: biểu đồ thật trên trình duyệt chưa ai xem. Gồm trục Y `formatVnd` rộng 120 có mốc nguyên, cột chồng theo gói, chú thích "Tự nhập".
-  - Lý do: jsdom không vẽ Recharts. Phần đã sửa chỉ được kiểm qua hàm dựng dữ liệu và typecheck.
+- **Review tiếp (quick, lượt follow-up 2026-12-13):** 3 phát hiện, đều `low`, đều bị loại; 0 patch, 0 deferred.
+  - Ô "Gói" lấy từ `GET /plans` nên thiếu gói đã xóa mềm (ADMIN) và gói ngừng bán (STAFF): doanh thu của chúng vẫn xem được trên biểu đồ, lọc theo gói đã ngừng bán không phải việc hằng ngày, trang Đơn hàng cũng vậy; sửa cần thêm state. Đã ghi cho PO / PM.
+  - `from=0001-01-01` trả 500: carried từ lượt trước, vẫn loại.
+  - `DateRangeFilter` không tự tính lại khoảng khi trang để mở qua 00:00 giờ VN: hiếm, tải lại trang là hết; sửa cần timer hoặc đổi kiểu giá trị của component dùng chung. Đã ghi cho PO / PM.
+  - Mã biểu đồ (trục Y `formatVnd`, cột chồng theo gói, "Tự nhập") được đọc lại trong lượt này: không có phát hiện.
+- **Đề xuất review tiếp:** `false` (lượt follow-up, patched: high 0, medium 0, low 0; công việc đã hội tụ).
 - **Kiểm thử (sau patch):**
   - `pnpm lint`, `pnpm typecheck`: xanh.
   - shared: 727 test xanh.
@@ -289,7 +300,10 @@ Status: built
   - `pnpm --filter api test:e2e` (DB `license_test`): trước patch 56 file / 1129 test xanh. Sau patch có 1 timeout 5000ms ở `settings-api.e2e-spec.ts` (upload PNG 1 MB, không liên quan); chạy riêng file đó thì 73/73 xanh.
   - `stats-revenue.e2e-spec.ts`: 26 test xanh.
   - Phép so với `GET /staff` (risk high): khớp.
+  - Lượt follow-up không đổi code (HEAD vẫn `b419e3dd4b08924e0f1994bcc4e2df24518f3c1d`), nên kết quả trên vẫn đúng; không chạy lại.
 - **Rủi ro còn lại:**
   - Kiểm thử thủ công chưa làm, chờ người dùng: xem trang bằng ADMIN và một nhân viên, mở file Excel.
   - Ô Nhân viên theo phương án (a): không chọn được Admin khác hay nhân viên đã xóa.
   - Ranh giới ngày VN đúng khi phiên DB chạy UTC, như mọi truy vấn Prisma khác.
+  - Biểu đồ thật trên trình duyệt (Recharts) chưa ai xem: jsdom không vẽ; nằm trong kiểm thử thủ công của người dùng.
+  - Ô Gói thiếu gói đã xóa / ngừng bán; khoảng thời gian không tự cập nhật qua nửa đêm (xem Review Triage Log).
