@@ -12,10 +12,14 @@ import { IpThrottlerGuard } from './common/throttle/ip-throttler.guard';
 import { ClockModule } from './common/time/clock';
 import { ConfigModule } from './config/config.module';
 import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { AppVersionsModule } from './modules/app-versions/app-versions.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
+import { ClientAuthModule } from './modules/client-auth/client-auth.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { DiscountCodesModule } from './modules/discount-codes/discount-codes.module';
 import { HealthModule } from './modules/health/health.module';
+import { LicenseModule } from './modules/license/license.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PlansModule } from './modules/plans/plans.module';
 import { SettingsModule } from './modules/settings/settings.module';
@@ -45,6 +49,10 @@ import { PrismaModule } from './prisma/prisma.module';
     DiscountCodesModule,
     OrdersModule,
     VietqrModule,
+    AppVersionsModule,
+    AnnouncementsModule,
+    LicenseModule,
+    ClientAuthModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

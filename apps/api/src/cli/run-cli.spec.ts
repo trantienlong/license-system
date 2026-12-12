@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client';
 import { CLI_USAGE, type CliDeps, runCli } from './run-cli';
 
@@ -36,7 +39,7 @@ describe('runCli', () => {
     expect(touched).toEqual([]);
   });
 
-  it.each([['nope'], ['generate-keys'], ['--help'], ['SEED-ADMIN']])(
+  it.each([['nope'], ['--help'], ['SEED-ADMIN'], ['GENERATE-KEYS']])(
     'prints the unknown command and usage, exits 1 (%s)',
     async (command) => {
       const { deps, touched, error } = makeDeps();
@@ -44,9 +47,43 @@ describe('runCli', () => {
       expect(stderr(error)).toContain(`Lệnh không hợp lệ: ${command}`);
       expect(stderr(error)).toContain('seed-admin');
       expect(stderr(error)).toContain('reset-admin-password <username>');
+      expect(stderr(error)).toContain('generate-keys [--kid <kid>] [--out <đường dẫn>]');
       expect(touched).toEqual([]);
     },
   );
+
+  describe('generate-keys', () => {
+    let dir: string;
+
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'license-run-cli-'));
+    });
+
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('writes the key and prints kid and public key without touching the DB', async () => {
+      const { deps, touched, log, error } = makeDeps();
+      const path = join(dir, 'k2.pem');
+
+      await expect(runCli(['generate-keys', '--kid', 'k2', '--out', path], deps)).resolves.toBe(0);
+
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      const stdout = log.mock.calls.map((call: unknown[]) => call.join(' ')).join('\n');
+      expect(stdout).toMatch(/^kid: k2$/m);
+      expect(stdout).toMatch(/^publicKey: [A-Za-z0-9+/]{43}=$/m);
+      expect(error).not.toHaveBeenCalled();
+      expect(touched).toEqual([]);
+    });
+
+    it('rejects bad arguments with usage, exit 1, without touching the DB', async () => {
+      const { deps, touched, error } = makeDeps();
+      await expect(runCli(['generate-keys', '--nope'], deps)).resolves.toBe(1);
+      expect(stderr(error)).toContain('Đối số không hợp lệ: --nope');
+      expect(touched).toEqual([]);
+    });
+  });
 
   it.each([[[]], [['']], [['   ']], [['admin', 'extra']]])(
     'rejects reset-admin-password with bad arguments %p',

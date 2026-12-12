@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  APP_VERSION_LATEST_REQUIRED_MESSAGE,
+  APP_VERSION_NOT_LISTED_MESSAGE,
+  APP_VERSION_ORDER_MESSAGE,
+  type AppSettings,
   AuditAction,
   AuditEntityType,
   type BankSettings,
@@ -19,7 +23,9 @@ import {
   type SmtpSettings,
   type SmtpSettingsInput,
   UNKNOWN_BANK_MESSAGE,
+  type ValidationFieldError,
 } from '@license-system/shared';
+import { gt } from 'semver';
 import { AuditService } from '../../common/audit/audit.service';
 import { AppException } from '../../common/errors/app.exception';
 import { ENV } from '../../config/config.module';
@@ -94,11 +100,21 @@ const VIEWS: { [G in EditableSettingGroup]: (stored: SettingValues[G]) => Editab
   }),
 };
 
-function validationError(field: string, message: string): AppException {
-  return new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
-    fields: [{ field, message }],
-  });
+/** Dạng API trả về của nhóm `app` (Story 3.4), chỉ gồm hai khóa đã biết. */
+function viewAppSettings({ latestVersion, minSupportedVersion }: AppSettings): AppSettings {
+  return { latestVersion, minSupportedVersion };
 }
+
+function validationErrors(fields: ValidationFieldError[]): AppException {
+  return new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, { fields });
+}
+
+function validationError(field: string, message: string): AppException {
+  return validationErrors([{ field, message }]);
+}
+
+/** Client đọc được bảng `Setting`: `PrismaService` hoặc transaction đang mở. */
+type SettingReader = Pick<Prisma.TransactionClient, 'setting'>;
 
 /**
  * Đọc / ghi cấu hình hệ thống (bảng `Setting`, mỗi nhóm một dòng, khóa là tên nhóm). Mọi lần ghi
@@ -122,10 +138,14 @@ export class SettingsService {
   /**
    * Cấu hình của một nhóm ở dạng lưu: giá trị đã lưu gộp nông lên mặc định, nên khóa chưa lưu lấy
    * mặc định. Chưa có dòng thì trả bản sao của mặc định. Luôn trả object mới. `smtp.pass` là bản
-   * mã hóa (`getSmtpWithPassword` giải mã).
+   * mã hóa (`getSmtpWithPassword` giải mã). `client` là transaction khi cần đọc trong transaction
+   * đang mở (ví dụ xóa phiên bản app, Story 3.4); mặc định `PrismaService`.
    */
-  async get<G extends SettingGroup>(group: G): Promise<SettingValues[G]> {
-    const row = await this.prisma.setting.findUnique({
+  async get<G extends SettingGroup>(
+    group: G,
+    client: SettingReader = this.prisma,
+  ): Promise<SettingValues[G]> {
+    const row = await client.setting.findUnique({
       where: { key: group },
       select: { value: true },
     });
@@ -135,6 +155,11 @@ export class SettingsService {
   /** Cấu hình của một nhóm ở dạng API trả về (`smtp.pass` đã che). */
   async view<G extends EditableSettingGroup>(group: G): Promise<EditableSettings[G]> {
     return VIEWS[group](await this.get(group));
+  }
+
+  /** `GET /settings/app` (Story 3.4): bản mới nhất, bản tối thiểu (null = chưa chọn). */
+  async viewApp(): Promise<AppSettings> {
+    return viewAppSettings(await this.get('app'));
   }
 
   /** `GET /settings/public`: thông tin công ty và `warnDays`, không thêm khóa nào. */
@@ -209,6 +234,56 @@ export class SettingsService {
   }
 
   /**
+   * `PUT /settings/app` (Story 3.4): thay cả nhóm `app`. Trong transaction của `update` (đã khóa dòng
+   * `Setting` `app` FOR UPDATE), khóa các dòng `AppVersion` được chọn `FOR SHARE` (thứ tự khóa:
+   * `Setting` rồi `AppVersion`), để `DELETE /app-versions/:id` (khóa dòng `AppVersion` FOR UPDATE,
+   * không khóa `Setting`) xếp hàng với lần ghi này: xóa trước thì dòng không còn và lần ghi bị 400,
+   * ghi trước thì lần xóa đọc được cấu hình mới và bị 409 `APP_VERSION_IN_USE`.
+   * Lỗi 400 `VALIDATION_ERROR` (rollback, cấu hình không đổi, không nhật ký):
+   * - phiên bản không có trong danh sách: mỗi trường sai một mục trong `fields`;
+   * - có bản tối thiểu mà chưa chọn bản mới nhất: `latestVersion` (UX 4.6 cần link tải);
+   * - bản tối thiểu mới hơn bản mới nhất (semver): `minSupportedVersion`.
+   */
+  async updateApp(input: AppSettings, actorId: string): Promise<AppSettings> {
+    const { latestVersion, minSupportedVersion } = input;
+    const { after } = await this.update('app', actorId, async (_current, tx) => {
+      const wanted = [latestVersion, minSupportedVersion].filter(
+        (version): version is string => version !== null,
+      );
+      const found =
+        wanted.length === 0
+          ? []
+          : await tx.$queryRaw<{ version: string }[]>`
+              SELECT "version" FROM "AppVersion" WHERE "version" = ANY(${wanted}::text[])
+              FOR SHARE`;
+      const listed = new Set(found.map((row) => row.version));
+      const unlisted: ValidationFieldError[] = (
+        [
+          ['latestVersion', latestVersion],
+          ['minSupportedVersion', minSupportedVersion],
+        ] as const
+      )
+        .filter(([, version]) => version !== null && !listed.has(version))
+        .map(([field]) => ({ field, message: APP_VERSION_NOT_LISTED_MESSAGE }));
+      if (unlisted.length > 0) {
+        throw validationErrors(unlisted);
+      }
+      if (minSupportedVersion !== null && latestVersion === null) {
+        throw validationError('latestVersion', APP_VERSION_LATEST_REQUIRED_MESSAGE);
+      }
+      if (
+        minSupportedVersion !== null &&
+        latestVersion !== null &&
+        gt(minSupportedVersion, latestVersion)
+      ) {
+        throw validationError('minSupportedVersion', APP_VERSION_ORDER_MESSAGE);
+      }
+      return { latestVersion, minSupportedVersion };
+    });
+    return viewAppSettings(after);
+  }
+
+  /**
    * Đổi logo công ty: kiểm tra magic bytes (chỉ PNG / JPEG; WebP bị từ chối), lưu file mới với tên
    * UUID, ghi `logoKey`. Ghi DB lỗi thì xóa file vừa lưu rồi ném tiếp. Sau khi commit mới xóa logo
    * cũ; xóa lỗi chỉ ghi log, vì cấu hình đã đổi xong.
@@ -269,12 +344,16 @@ export class SettingsService {
    * Ghi một nhóm. Tạo dòng rỗng nếu chưa có (giá trị `{}`, mặc định do `merge` thêm khi đọc), khóa
    * dòng (`FOR UPDATE`) để hai lần ghi đồng thời không đè nhau (PUT company không làm mất
    * `logoKey` vừa tải lên, `'••••'` giữ đúng mật khẩu mới nhất), rồi ghi giá trị mới, người sửa
-   * và nhật ký trong cùng transaction.
+   * và nhật ký trong cùng transaction. `next` nhận giá trị hiện tại và transaction (để đọc / khóa
+   * thêm dòng khác, ví dụ nhóm `app`), có thể async; ném lỗi thì rollback, không ghi, không nhật ký.
    */
-  private update<G extends EditableSettingGroup>(
+  private update<G extends SettingGroup>(
     group: G,
     actorId: string,
-    next: (current: SettingValues[G]) => SettingValues[G],
+    next: (
+      current: SettingValues[G],
+      tx: Prisma.TransactionClient,
+    ) => SettingValues[G] | Promise<SettingValues[G]>,
   ): Promise<SettingChange<G>> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`
@@ -284,7 +363,7 @@ export class SettingsService {
       const rows = await tx.$queryRaw<{ value: unknown }[]>`
         SELECT "value" FROM "Setting" WHERE "key" = ${group} FOR UPDATE`;
       const before = merge(group, rows[0]?.value);
-      const after = next(before);
+      const after = await next(before, tx);
       await tx.setting.update({
         where: { key: group },
         data: { value: after as unknown as Prisma.InputJsonObject, updatedById: actorId },

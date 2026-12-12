@@ -16,11 +16,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   type AdminMe,
   AdminRole,
+  type AppSettings,
   type BankSettings,
   type CompanySettings,
   ErrorCode,
   LOGO_MAX_BYTES,
   LOGO_REQUIRED_MESSAGE,
+  type LicensePublicKey,
   type LicenseSettings,
   type PublicSettings,
   type SmtpSettings,
@@ -32,7 +34,9 @@ import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import { AppException } from '../../common/errors/app.exception';
 import type { MemoryFile } from '../files/uploaded-file';
+import { LicenseSigner } from '../license/license-signer';
 import {
+  AppSettingsDto,
   BankSettingsDto,
   CompanySettingsDto,
   LicenseSettingsDto,
@@ -44,7 +48,8 @@ import { SmtpMailService } from './smtp-mail.service';
 
 /**
  * Cấu hình hệ thống (`/api/admin/settings`, ADMIN; riêng `GET public` cho mọi người đã đăng nhập).
- * Route tĩnh theo từng nhóm: nhóm khác (`app`, nhóm lạ) không có route nên trả 404.
+ * Route tĩnh theo từng nhóm: nhóm lạ không có route nên trả 404. Nhóm `app` (bản mới nhất, bản tối
+ * thiểu; Story 3.4) có route riêng cho trang Phiên bản app, không nằm trong trang Cấu hình.
  */
 @Controller('admin/settings')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -53,6 +58,7 @@ export class SettingsController {
   constructor(
     private readonly settings: SettingsService,
     private readonly mail: SmtpMailService,
+    private readonly signer: LicenseSigner,
   ) {}
 
   @Get('public')
@@ -119,6 +125,30 @@ export class SettingsController {
     @CurrentUser() me: AdminMe,
   ): Promise<LicenseSettings> {
     return this.settings.updateLicense(body, me.id);
+  }
+
+  /** Bản mới nhất, bản tối thiểu đang chọn (Story 3.4); null = chưa chọn. */
+  @Get('app')
+  getApp(): Promise<AppSettings> {
+    return this.settings.viewApp();
+  }
+
+  /**
+   * Thay cả nhóm `app`: mỗi khóa null hoặc một phiên bản có trong danh sách; bản tối thiểu cần bản
+   * mới nhất và không mới hơn nó. Sai thì 400 `VALIDATION_ERROR` ở đúng trường, cấu hình không đổi.
+   */
+  @Put('app')
+  updateApp(@Body() body: AppSettingsDto, @CurrentUser() me: AdminMe): Promise<AppSettings> {
+    return this.settings.updateApp(body, me.id);
+  }
+
+  /**
+   * Khóa công khai Ed25519 đang ký license (`kid` của `LICENSE_ACTIVE_KID`), dạng base64 32 byte thô
+   * để nhúng vào phần mềm (FR-134). Không bao giờ trả khóa bí mật. Chỉ đọc nên không ghi nhật ký.
+   */
+  @Get('public-key')
+  getPublicKey(): LicensePublicKey {
+    return this.signer.publicKey();
   }
 
   @Get('smtp')

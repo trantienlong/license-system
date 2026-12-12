@@ -57,6 +57,22 @@ const SAMPLE_IN_PRODUCTION_MESSAGE =
   'đang là giá trị mẫu trong .env.example, phải đổi khi chạy production';
 const SETTINGS_ENC_KEY_MESSAGE = 'phải là khóa 32 byte mã hóa base64 (44 ký tự)';
 const UPLOAD_DIR_MESSAGE = 'phải là đường dẫn thư mục';
+const LICENSE_PRIVATE_KEY_PATH_MESSAGE = 'phải là đường dẫn file khóa bí mật Ed25519 (PEM)';
+const LICENSE_ACTIVE_KID_MESSAGE = 'phải gồm 1–32 ký tự chữ, số, - hoặc _, ví dụ k1';
+/** Thông điệp khi biến đường dẫn khóa chứa nội dung khóa. Không bao giờ kèm giá trị. */
+export const KEY_CONTENT_INSTEAD_OF_PATH_MESSAGE =
+  'phải là đường dẫn file khóa, không phải nội dung khóa';
+
+/**
+ * Giá trị trông như nội dung khóa (dán cả PEM vào biến đường dẫn): có xuống dòng hoặc `-----BEGIN`.
+ * Giá trị như vậy không được dùng làm đường dẫn hay in ra (lộ khóa bí mật vào log).
+ */
+export function looksLikeKeyContent(value: string): boolean {
+  return /[\r\n]/.test(value) || value.includes('-----BEGIN');
+}
+
+/** Mã khóa ký license (`kid` của envelope, architecture 8.1, 8.2): `LICENSE_ACTIVE_KID`, `--kid`. */
+export const LICENSE_KID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
 /** 32 byte mã hóa base64 chuẩn: 43 ký tự rồi một dấu `=`. */
 const BASE64_32_BYTES_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
@@ -157,6 +173,19 @@ export const envSchema = z
       .regex(BASE64_32_BYTES_PATTERN, SETTINGS_ENC_KEY_MESSAGE),
     /** Thư mục của FileStorage bản local. Sau khi kiểm tra là đường dẫn tuyệt đối. */
     UPLOAD_DIR: z.string(invalid(UPLOAD_DIR_MESSAGE)).transform((value) => resolve(value)),
+    /**
+     * File PEM (PKCS#8) khóa bí mật Ed25519 ký envelope license. Sau khi kiểm tra là đường dẫn
+     * tuyệt đối; nội dung file được kiểm khi khởi động (`loadLicenseSigningKey`, main.ts).
+     */
+    LICENSE_PRIVATE_KEY_PATH: z
+      .string(invalid(LICENSE_PRIVATE_KEY_PATH_MESSAGE))
+      .refine((value) => !looksLikeKeyContent(value), KEY_CONTENT_INSTEAD_OF_PATH_MESSAGE)
+      .transform((value) => resolve(value)),
+    /** `kid` của khóa đang ký (xoay khóa: đổi sang `k2`, architecture 8.2). */
+    LICENSE_ACTIVE_KID: z
+      .string(invalid(LICENSE_ACTIVE_KID_MESSAGE))
+      .regex(LICENSE_KID_PATTERN, LICENSE_ACTIVE_KID_MESSAGE)
+      .default('k1'),
   })
   .refine(
     (env) => !usesSampleInProduction(env, 'JWT_ACCESS_SECRET'),

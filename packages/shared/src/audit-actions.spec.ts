@@ -117,13 +117,49 @@ describe('AuditAction of Story 2.11', () => {
     });
   });
 
-  it('keeps them at the end, after ORDER_CONFIRM', () => {
-    expect(Object.keys(AuditAction).slice(-4)).toEqual([
+  it('keeps them right after ORDER_CONFIRM', () => {
+    const keys = Object.keys(AuditAction);
+    const start = keys.indexOf('ORDER_CONFIRM');
+    expect(keys.slice(start, start + 4)).toEqual([
       'ORDER_CONFIRM',
       'CUSTOMER_SET_EXPIRY',
       'CUSTOMER_TRANSFER_OWNER',
       'ORDER_VOID',
     ]);
+  });
+});
+
+describe('AuditAction of Story 3.4', () => {
+  it('has the app version actions', () => {
+    expect(AuditAction).toMatchObject({
+      APP_VERSION_CREATE: 'APP_VERSION_CREATE',
+      APP_VERSION_UPDATE: 'APP_VERSION_UPDATE',
+      APP_VERSION_DELETE: 'APP_VERSION_DELETE',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      APP_VERSION_CREATE: 'Thêm phiên bản app',
+      APP_VERSION_UPDATE: 'Sửa phiên bản app',
+      APP_VERSION_DELETE: 'Xóa phiên bản app',
+    });
+  });
+});
+
+describe('AuditAction of Story 3.5', () => {
+  it('has the announcement actions', () => {
+    expect(AuditAction).toMatchObject({
+      ANNOUNCEMENT_CREATE: 'ANNOUNCEMENT_CREATE',
+      ANNOUNCEMENT_UPDATE: 'ANNOUNCEMENT_UPDATE',
+      ANNOUNCEMENT_ACTIVATE: 'ANNOUNCEMENT_ACTIVATE',
+      ANNOUNCEMENT_DEACTIVATE: 'ANNOUNCEMENT_DEACTIVATE',
+      ANNOUNCEMENT_DELETE: 'ANNOUNCEMENT_DELETE',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      ANNOUNCEMENT_CREATE: 'Tạo thông báo app',
+      ANNOUNCEMENT_UPDATE: 'Sửa thông báo app',
+      ANNOUNCEMENT_ACTIVATE: 'Bật thông báo app',
+      ANNOUNCEMENT_DEACTIVATE: 'Tắt thông báo app',
+      ANNOUNCEMENT_DELETE: 'Xóa thông báo app',
+    });
   });
 });
 
@@ -149,12 +185,16 @@ describe('AuditEntityType', () => {
       CUSTOMER: 'Customer',
       DISCOUNT_CODE: 'DiscountCode',
       ORDER: 'Order',
+      APP_VERSION: 'AppVersion',
+      ANNOUNCEMENT: 'Announcement',
     });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
     expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');
     expect(AUDIT_ENTITY_TYPE_LABELS.Customer).toBe('Khách hàng');
     expect(AUDIT_ENTITY_TYPE_LABELS.DiscountCode).toBe('Mã giảm giá');
     expect(AUDIT_ENTITY_TYPE_LABELS.Order).toBe('Đơn hàng');
+    expect(AUDIT_ENTITY_TYPE_LABELS.AppVersion).toBe('Phiên bản app');
+    expect(AUDIT_ENTITY_TYPE_LABELS.Announcement).toBe('Thông báo app');
   });
 });
 

@@ -1,0 +1,24 @@
+{
+  "rootDir": "..",
+  "moduleFileExtensions": ["ts", "js", "json"],
+  "roots": ["<rootDir>/test"],
+  "testRegex": "\\.load-spec\\.ts$",
+  "testTimeout": 180000,
+  "transform": {
+    "^.+\\.ts$": [
+      "ts-jest",
+      {
+        "tsconfig": {
+          "module": "commonjs",
+          "moduleResolution": "bundler"
+        }
+      }
+    ]
+  },
+  "testEnvironment": "node",
+  "testEnvironmentOptions": {
+    "customExportConditions": ["@license-system/source", "node", "node-addons"]
+  },
+  "globalSetup": "<rootDir>/test/setup/global-setup.ts",
+  "setupFilesAfterEnv": ["<rootDir>/test/setup/reset-db.ts"]
+}

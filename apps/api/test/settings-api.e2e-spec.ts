@@ -281,7 +281,8 @@ describe('Settings API (e2e)', () => {
       expect((await storedValue('company'))?.logoKey).toBe(logoKey);
     });
 
-    it.each(['app', 'foo'])('has no route for the group %s', async (group) => {
+    // Nhóm `app` có route riêng từ Story 3.4 (app-versions.e2e-spec.ts).
+    it.each(['foo'])('has no route for the group %s', async (group) => {
       await get(`${BASE}/${group}`).expect(404, NOT_FOUND);
       await put(`${BASE}/${group}`, { latestVersion: '1.0.0' }).expect(404, NOT_FOUND);
       expect(await prisma.setting.count()).toBe(0);

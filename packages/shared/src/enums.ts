@@ -65,3 +65,20 @@ export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
  */
 export const PaymentMethod = { BANK_TRANSFER: 'BANK_TRANSFER', CASH: 'CASH' } as const;
 export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
+
+/**
+ * Mức độ của thông báo app (FR-110, Story 3.5): phần mềm tô xanh cho Thông tin, cam cho Cảnh báo
+ * (UX 4.7). Cùng dạng enum Prisma `AnnouncementLevel` nên gán qua lại được. Nhãn tiếng Việt ở
+ * `ANNOUNCEMENT_LEVEL_LABELS`.
+ */
+export const AnnouncementLevel = { INFO: 'INFO', WARNING: 'WARNING' } as const;
+export type AnnouncementLevel = (typeof AnnouncementLevel)[keyof typeof AnnouncementLevel];
+
+/**
+ * Đối tượng của thông báo app (FR-110, Story 3.5): mọi khách, khách đang dùng một gói
+ * (`currentPlanId = planId`), hoặc khách do người tạo thông báo phụ trách (`ownerId = createdById`).
+ * Cùng dạng enum Prisma `AnnouncementTarget` nên gán qua lại được. Nhãn ở
+ * `ANNOUNCEMENT_TARGET_LABELS`.
+ */
+export const AnnouncementTarget = { ALL: 'ALL', PLAN: 'PLAN', OWNER: 'OWNER' } as const;
+export type AnnouncementTarget = (typeof AnnouncementTarget)[keyof typeof AnnouncementTarget];

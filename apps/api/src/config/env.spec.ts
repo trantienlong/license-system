@@ -1,18 +1,22 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import {
   EnvValidationError,
+  KEY_CONTENT_INSTEAD_OF_PATH_MESSAGE,
+  LICENSE_KID_PATTERN,
   SAMPLE_JWT_ACCESS_SECRET,
   SAMPLE_SETTINGS_ENC_KEY,
   durationToSeconds,
   loadEnv,
+  looksLikeKeyContent,
 } from './env';
 
 const SECRET = 'x'.repeat(32);
 const ENC_KEY = randomBytes(32).toString('base64');
 const UPLOAD_DIR = '/data/uploads';
+const KEY_PATH = '/run/keys/license_ed25519.pem';
 
 const VALID = {
   DATABASE_URL: 'postgresql://license:license@localhost:5432/license',
@@ -20,6 +24,7 @@ const VALID = {
   JWT_ACCESS_SECRET: SECRET,
   SETTINGS_ENC_KEY: ENC_KEY,
   UPLOAD_DIR,
+  LICENSE_PRIVATE_KEY_PATH: KEY_PATH,
 };
 
 function readEnvExample(): Record<string, string | undefined> {
@@ -52,6 +57,8 @@ describe('loadEnv', () => {
       REFRESH_TTL_DAYS: 7,
       SETTINGS_ENC_KEY: ENC_KEY,
       UPLOAD_DIR,
+      LICENSE_PRIVATE_KEY_PATH: KEY_PATH,
+      LICENSE_ACTIVE_KID: 'k1',
     });
   });
 
@@ -65,6 +72,7 @@ describe('loadEnv', () => {
       ADMIN_ORIGIN: 'https://admin.example.com',
       JWT_ACCESS_TTL: '1h',
       REFRESH_TTL_DAYS: '30',
+      LICENSE_ACTIVE_KID: 'k2',
       SEED_ADMIN_PASSWORD: 'not-part-of-the-schema',
     });
     expect(env).toEqual({
@@ -78,6 +86,8 @@ describe('loadEnv', () => {
       REFRESH_TTL_DAYS: 30,
       SETTINGS_ENC_KEY: ENC_KEY,
       UPLOAD_DIR,
+      LICENSE_PRIVATE_KEY_PATH: KEY_PATH,
+      LICENSE_ACTIVE_KID: 'k2',
     });
     expect(Object.isFrozen(env)).toBe(true);
   });
@@ -94,12 +104,20 @@ describe('loadEnv', () => {
 
   it('treats an empty optional variable as not set (default applies)', () => {
     expect(
-      loadEnv({ ...VALID, PORT: '', LOG_LEVEL: '', JWT_ACCESS_TTL: ' ', REFRESH_TTL_DAYS: '' }),
+      loadEnv({
+        ...VALID,
+        PORT: '',
+        LOG_LEVEL: '',
+        JWT_ACCESS_TTL: ' ',
+        REFRESH_TTL_DAYS: '',
+        LICENSE_ACTIVE_KID: '',
+      }),
     ).toMatchObject({
       PORT: 3000,
       LOG_LEVEL: 'info',
       JWT_ACCESS_TTL: 900,
       REFRESH_TTL_DAYS: 7,
+      LICENSE_ACTIVE_KID: 'k1',
     });
   });
 
@@ -113,6 +131,7 @@ describe('loadEnv', () => {
         '- JWT_ACCESS_SECRET: thiếu',
         '- SETTINGS_ENC_KEY: thiếu',
         '- UPLOAD_DIR: thiếu',
+        '- LICENSE_PRIVATE_KEY_PATH: thiếu',
       ].join('\n'),
     );
   });
@@ -287,6 +306,99 @@ describe('loadEnv', () => {
 
     it('ships ./uploads in .env.example', () => {
       expect(readEnvExample().UPLOAD_DIR).toBe('./uploads');
+    });
+  });
+
+  describe('LICENSE_PRIVATE_KEY_PATH', () => {
+    it.each([
+      ['not set', undefined],
+      ['empty', ''],
+      ['blank', '  '],
+    ])('is reported missing when %s', (_name, value) => {
+      const err = loadError({ ...VALID, LICENSE_PRIVATE_KEY_PATH: value });
+      expect(err.issues).toEqual([{ variable: 'LICENSE_PRIVATE_KEY_PATH', message: 'thiếu' }]);
+      expect(err.message).toBe(
+        'Cấu hình môi trường không hợp lệ:\n- LICENSE_PRIVATE_KEY_PATH: thiếu',
+      );
+    });
+
+    it('keeps an absolute path', () => {
+      expect(loadEnv(VALID).LICENSE_PRIVATE_KEY_PATH).toBe(KEY_PATH);
+    });
+
+    it('resolves a relative path against the working directory of the api', () => {
+      expect(
+        loadEnv({ ...VALID, LICENSE_PRIVATE_KEY_PATH: './keys/license_ed25519.pem' })
+          .LICENSE_PRIVATE_KEY_PATH,
+      ).toBe(resolve(process.cwd(), 'keys/license_ed25519.pem'));
+    });
+
+    describe('pasted key content instead of a path', () => {
+      const pem = generateKeyPairSync('ed25519').privateKey.export({
+        format: 'pem',
+        type: 'pkcs8',
+      }) as string;
+      const body = pem.split('\n')[1]!;
+
+      it.each([
+        ['the whole PEM', pem],
+        ['the PEM without line breaks', pem.replace(/\n/g, ' ')],
+        ['the base64 body split over lines', `${body.slice(0, 20)}\n${body.slice(20)}`],
+      ])('rejects %s without echoing it', (_name, value) => {
+        const err = loadError({ ...VALID, LICENSE_PRIVATE_KEY_PATH: value });
+
+        expect(err.issues).toEqual([
+          { variable: 'LICENSE_PRIVATE_KEY_PATH', message: KEY_CONTENT_INSTEAD_OF_PATH_MESSAGE },
+        ]);
+        expect(err.message).toBe(
+          `Cấu hình môi trường không hợp lệ:\n- LICENSE_PRIVATE_KEY_PATH: ${KEY_CONTENT_INSTEAD_OF_PATH_MESSAGE}`,
+        );
+        expect(err.message).not.toContain('BEGIN');
+        for (const line of pem.split('\n').filter(Boolean)) {
+          expect(err.message).not.toContain(line);
+        }
+        expect(err.message).not.toContain(body.slice(0, 20));
+      });
+
+      it('tells key content apart from paths', () => {
+        expect(looksLikeKeyContent(pem)).toBe(true);
+        expect(looksLikeKeyContent('-----BEGIN PRIVATE KEY-----')).toBe(true);
+        expect(looksLikeKeyContent('./keys/k.pem\r')).toBe(true);
+        for (const path of ['./keys/license_ed25519.pem', '/run/keys/k-1.pem', 'C:\\keys\\k.pem']) {
+          expect(looksLikeKeyContent(path)).toBe(false);
+        }
+      });
+    });
+
+    it('ships ./keys/license_ed25519.pem in .env.example', () => {
+      expect(readEnvExample().LICENSE_PRIVATE_KEY_PATH).toBe('./keys/license_ed25519.pem');
+    });
+  });
+
+  describe('LICENSE_ACTIVE_KID', () => {
+    const KID_MESSAGE = 'phải gồm 1–32 ký tự chữ, số, - hoặc _, ví dụ k1';
+
+    it('defaults to k1 when not set and reads k2', () => {
+      expect(loadEnv(VALID).LICENSE_ACTIVE_KID).toBe('k1');
+      expect(loadEnv({ ...VALID, LICENSE_ACTIVE_KID: 'k2' }).LICENSE_ACTIVE_KID).toBe('k2');
+      const longest = 'K_-9'.repeat(8);
+      expect(loadEnv({ ...VALID, LICENSE_ACTIVE_KID: longest }).LICENSE_ACTIVE_KID).toBe(longest);
+    });
+
+    it.each(['k 1', ' k1', 'k1 ', 'k/1', 'k.1', 'khóa', 'k'.repeat(33)])('rejects %p', (kid) => {
+      const err = loadError({ ...VALID, LICENSE_ACTIVE_KID: kid });
+      expect(err.issues).toEqual([{ variable: 'LICENSE_ACTIVE_KID', message: KID_MESSAGE }]);
+      expect(err.message).toBe(
+        `Cấu hình môi trường không hợp lệ:\n- LICENSE_ACTIVE_KID: ${KID_MESSAGE}`,
+      );
+      expect(LICENSE_KID_PATTERN.test(kid)).toBe(false);
+    });
+
+    it('is commented out in .env.example (default k1)', () => {
+      expect(readEnvExample().LICENSE_ACTIVE_KID).toBeUndefined();
+      expect(readFileSync(resolve(__dirname, '../../../../.env.example'), 'utf8')).toMatch(
+        /^# LICENSE_ACTIVE_KID=k1$/m,
+      );
     });
   });
 

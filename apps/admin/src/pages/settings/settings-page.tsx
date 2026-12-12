@@ -8,8 +8,8 @@ import { SmtpCard } from './smtp-card';
 const { Title } = Typography;
 
 /**
- * Trang Cấu hình (chỉ ADMIN, UX mục 3.12): mỗi nhóm một Card, tải và lưu riêng. Chưa có xem trước
- * QR mẫu (Story 2.8) và nội dung khóa công khai (Story 3.1).
+ * Trang Cấu hình (chỉ ADMIN, UX mục 3.12): mỗi nhóm một Card, tải và lưu riêng. Card Khóa công khai
+ * chỉ đọc (khóa ký license hiện hành, nút sao chép).
  */
 export function SettingsPage() {
   return (

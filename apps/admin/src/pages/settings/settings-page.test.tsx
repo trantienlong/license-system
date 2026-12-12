@@ -11,7 +11,7 @@ import {
 } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryClient } from '../../api/query-client';
 import {
   ADMIN_ME,
@@ -56,6 +56,9 @@ const BANKS: Bank[] = [
 const NEW_LOGO_KEY = 'logos/2f1d6c3e-1111-4111-8111-111111111111.png';
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const CARD_TITLES = ['Công ty', 'Ngân hàng', 'License', 'SMTP', 'Khóa công khai'];
+/** Khóa công khai Ed25519 dạng base64 32 byte thô (44 ký tự), như `GET /settings/public-key`. */
+const PUBLIC_KEY = 'BwoNEBMWGRwfIiUoKy4xNDc6PUBDRklMT1JVWFteYWQ=';
+const PUBLIC_KEY_URL = '/settings/public-key';
 const VIETCOMBANK = 'Vietcombank - Ngân hàng TMCP Ngoại Thương Việt Nam';
 const PREVIEW_URL = '/vietqr/preview.png';
 const PREVIEW_HINT = 'Chọn ngân hàng và nhập số tài khoản để xem QR mẫu.';
@@ -88,6 +91,8 @@ function settingsApi(overrides: Overrides = {}): FakeApi {
         return { status: 200, data: SMTP };
       case 'get /banks':
         return { status: 200, data: BANKS };
+      case `get ${PUBLIC_KEY_URL}`:
+        return { status: 200, data: { kid: 'k1', publicKey: PUBLIC_KEY } };
       case 'put /settings/company':
         return { status: 200, data: { ...body(config), logoKey: null } };
       case 'put /settings/bank':
@@ -142,6 +147,12 @@ async function chooseBank(title: string) {
   fireEvent.click(option);
 }
 
+/** Giả `navigator.clipboard.writeText` (jsdom không có clipboard). */
+function mockClipboard(writeText = vi.fn(() => Promise.resolve())) {
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  return writeText;
+}
+
 /** Mở trang bằng tài khoản ADMIN và chờ cả bốn Card cấu hình có dữ liệu. */
 async function renderLoaded(api: FakeApi = settingsApi()): Promise<FakeApi> {
   renderApp('/settings', { me: ADMIN_ME });
@@ -162,7 +173,11 @@ function chooseLogo(file: File) {
 }
 
 describe('SettingsPage', () => {
-  it('shows the five cards, the QR preview hint without an image, and an empty public key without calling its API', async () => {
+  afterEach(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  });
+
+  it('shows the five cards, the QR preview hint without an image, and the public key from its API', async () => {
     const api = await renderLoaded();
 
     expect(screen.getByRole('heading', { name: 'Cấu hình' })).toBeInTheDocument();
@@ -173,13 +188,13 @@ describe('SettingsPage', () => {
     expect(within(card('Ngân hàng')).getByText(PREVIEW_HINT)).toBeInTheDocument();
     expect(document.querySelector('canvas, img')).toBeNull();
 
-    const publicKey = screen.getByLabelText('Khóa công khai');
-    expect(publicKey).toHaveValue('');
+    const publicKey = await within(card('Khóa công khai')).findByLabelText('Khóa công khai');
+    expect(publicKey).toHaveValue(PUBLIC_KEY);
     expect(publicKey).toHaveAttribute('readonly');
-    expect(publicKey).toHaveAttribute('placeholder', 'Chưa có khóa công khai.');
-    expect(screen.getByRole('button', { name: 'Sao chép' })).toBeDisabled();
+    expect(within(card('Khóa công khai')).getByText('Mã khóa (kid): k1')).toBeInTheDocument();
+    expect(within(card('Khóa công khai')).getByRole('button', { name: 'Sao chép' })).toBeEnabled();
 
-    expect(api.calls.map((call) => call.url)).not.toContain('/settings/public-key');
+    expect(callsOf(api, 'get', PUBLIC_KEY_URL)).toHaveLength(1);
     expect(api.calls.every((call) => call.method === 'get')).toBe(true);
   });
 
@@ -614,6 +629,56 @@ describe('SettingsPage', () => {
 
       expect(await screen.findByText(text)).toBeInTheDocument();
       expect(screen.queryByAltText('Logo công ty')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Public key card', () => {
+    it('copies the public key to the clipboard and confirms', async () => {
+      const writeText = mockClipboard();
+      await renderLoaded();
+      const button = await within(card('Khóa công khai')).findByRole('button', {
+        name: 'Sao chép',
+      });
+
+      fireEvent.click(button);
+
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText).toHaveBeenCalledWith(PUBLIC_KEY);
+      expect(await screen.findByText('Đã sao chép khóa công khai.')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['the clipboard API is missing', undefined],
+      ['writing to the clipboard fails', vi.fn(() => Promise.reject(new Error('denied')))],
+    ])('asks to copy by hand when %s', async (_name, writeText) => {
+      if (writeText) {
+        mockClipboard(writeText);
+      }
+      await renderLoaded();
+      const button = await within(card('Khóa công khai')).findByRole('button', {
+        name: 'Sao chép',
+      });
+
+      fireEvent.click(button);
+
+      expect(
+        await screen.findByText('Không sao chép được. Chọn nội dung rồi sao chép thủ công.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Đã sao chép khóa công khai.')).not.toBeInTheDocument();
+    });
+
+    it('shows an Alert in the card and no copy button when the public key fails to load', async () => {
+      settingsApi({ [`get ${PUBLIC_KEY_URL}`]: () => apiError(500, ErrorCode.INTERNAL_ERROR) });
+      renderApp('/settings', { me: ADMIN_ME });
+
+      await within(card('Khóa công khai')).findByText(ERROR_MESSAGES.INTERNAL_ERROR);
+      expect(card('Khóa công khai').querySelector('.ant-alert-error')).not.toBeNull();
+      expect(
+        within(card('Khóa công khai')).queryByRole('button', { name: 'Sao chép' }),
+      ).not.toBeInTheDocument();
+      expect(within(card('Khóa công khai')).queryByLabelText('Khóa công khai')).toBeNull();
+      // Các Card khác vẫn tải bình thường.
+      await screen.findByLabelText('Tên công ty');
     });
   });
 

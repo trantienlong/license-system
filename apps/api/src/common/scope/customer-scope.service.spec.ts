@@ -86,6 +86,40 @@ describe('CustomerScopeService.customerWhere', () => {
   });
 });
 
+describe('CustomerScopeService.announcementWhere', () => {
+  const { scope } = setup();
+  const ID = '9c4f0000-0000-4000-8000-000000000001';
+
+  it('limits STAFF to the live announcements they created', () => {
+    expect(scope.announcementWhere(STAFF_A)).toEqual({
+      AND: [{ deletedAt: null, createdById: STAFF_A.id }, {}],
+    });
+  });
+
+  it('lets ADMIN see every live announcement', () => {
+    expect(scope.announcementWhere(ADMIN, { id: ID })).toEqual({
+      AND: [{ deletedAt: null }, { id: ID }],
+    });
+  });
+
+  it('ANDs extra next to the scope so it cannot override createdById or deletedAt', () => {
+    const extra = { createdById: STAFF_B.id, deletedAt: { not: null } };
+    expect(scope.announcementWhere(STAFF_A, extra)).toEqual({
+      AND: [{ deletedAt: null, createdById: STAFF_A.id }, extra],
+    });
+    expect(scope.announcementWhere(ADMIN, extra)).toEqual({
+      AND: [{ deletedAt: null }, extra],
+    });
+  });
+
+  it('fails closed: any role other than ADMIN is limited to its own announcements', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.announcementWhere(unknownRole)).toEqual({
+      AND: [{ deletedAt: null, createdById: STAFF_A.id }, {}],
+    });
+  });
+});
+
 describe('CustomerScopeService.orderWhere', () => {
   const { scope } = setup();
 

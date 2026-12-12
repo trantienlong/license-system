@@ -178,6 +178,16 @@ export interface PublicSettings {
   license: Pick<LicenseSettings, 'warnDays'>;
 }
 
+/**
+ * `GET /settings/public-key` (ADMIN): khóa công khai Ed25519 đang ký license. `publicKey` là base64
+ * chuẩn của 32 byte thô (44 ký tự), đúng chuỗi phần mềm nhúng vào `PUBLIC_KEYS` (architecture 8.2,
+ * 8.3), không phải PEM.
+ */
+export interface LicensePublicKey {
+  kid: string;
+  publicKey: string;
+}
+
 /** Một ngân hàng của `GET /banks` (VietQR, mã BIN NAPAS). */
 export interface Bank {
   bin: string;

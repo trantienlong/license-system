@@ -35,6 +35,11 @@ export const ErrorCode = {
   ORDER_NOT_PENDING: 'ORDER_NOT_PENDING',
   // VietQR (Story 2.8): chưa lưu ngân hàng nhận tiền (BIN, số tài khoản) nên không sinh được QR (409).
   BANK_NOT_CONFIGURED: 'BANK_NOT_CONFIGURED',
+  // Client API, phiên phần mềm đã kết thúc hoặc không dùng được (Story 3.3, architecture 7.4, 8.5;
+  // 401, không có envelope). `PASSWORD_RESET` khác hằng số nhật ký `AuditAction.PASSWORD_RESET`.
+  SESSION_REVOKED: 'SESSION_REVOKED',
+  DEVICE_REVOKED: 'DEVICE_REVOKED',
+  PASSWORD_RESET: 'PASSWORD_RESET',
   // Xác nhận đã thu (Story 2.9, 422): thiếu ảnh biên lai khi Cấu hình bắt buộc
   // (`license.requireReceiptImage`), mã giảm giá của đơn đã hết lượt lúc xác nhận.
   RECEIPT_REQUIRED: 'RECEIPT_REQUIRED',
@@ -44,6 +49,18 @@ export const ErrorCode = {
   VOID_NOT_LATEST: 'VOID_NOT_LATEST',
   // Phiếu thu (Story 2.13, 409): chỉ in được phiếu thu của đơn hoàn tất hoặc đã hủy giao dịch.
   ORDER_NOT_COMPLETED: 'ORDER_NOT_COMPLETED',
+  // Đăng nhập phần mềm (Story 3.2, architecture 7.3, 8.5). `LOCKED`, `DELETED`, `DEVICE_LIMIT`,
+  // `TRIAL_USED_ON_DEVICE`: 403 kèm envelope ký ở `details.envelope` (cùng tên với `status` của
+  // envelope); `SESSION_ACTIVE_ELSEWHERE`: 409 không envelope (chính sách `REJECT_NEW`).
+  DEVICE_LIMIT: 'DEVICE_LIMIT',
+  TRIAL_USED_ON_DEVICE: 'TRIAL_USED_ON_DEVICE',
+  SESSION_ACTIVE_ELSEWHERE: 'SESSION_ACTIVE_ELSEWHERE',
+  LOCKED: 'LOCKED',
+  DELETED: 'DELETED',
+  // Phiên bản app (Story 3.4, 409): tạo trùng số phiên bản đã có, xóa phiên bản đang được chọn làm
+  // bản mới nhất hoặc tối thiểu (`PUT /settings/app`).
+  APP_VERSION_TAKEN: 'APP_VERSION_TAKEN',
+  APP_VERSION_IN_USE: 'APP_VERSION_IN_USE',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

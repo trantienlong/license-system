@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import {
+  APP_VERSION_LATEST_REQUIRED_MESSAGE,
+  APP_VERSION_NOT_LISTED_MESSAGE,
+  APP_VERSION_ORDER_MESSAGE,
   AuditAction,
   AuditEntityType,
   ErrorCode,
@@ -30,10 +33,14 @@ interface SetupOptions {
   updateError?: Error;
   /** `storage.delete` ném lỗi này. */
   deleteError?: Error;
+  /** Số phiên bản có dòng `AppVersion` (truy vấn `FOR SHARE` của `updateApp` thấy). */
+  listedVersions?: string[];
 }
 
+const SHARE_SQL = 'SELECT "version" FROM "AppVersion" WHERE "version" = ANY(?::text[]) FOR SHARE';
+
 /** Service với Prisma, nhật ký và FileStorage giả. `steps` ghi thứ tự các bước. */
-function setup({ stored = {}, updateError, deleteError }: SetupOptions = {}) {
+function setup({ stored = {}, updateError, deleteError, listedVersions = [] }: SetupOptions = {}) {
   const steps: string[] = [];
   const files = new Map<string, Buffer>();
   const tx = {
@@ -41,11 +48,23 @@ function setup({ stored = {}, updateError, deleteError }: SetupOptions = {}) {
       steps.push('insert');
       return Promise.resolve(0);
     }),
-    $queryRaw: jest.fn((_strings: TemplateStringsArray, group: string) => {
+    $queryRaw: jest.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?').replace(/\s+/g, ' ').trim();
+      if (sql.includes('"AppVersion"')) {
+        steps.push('share');
+        const wanted = values[0] as string[];
+        return Promise.resolve(
+          listedVersions.filter((v) => wanted.includes(v)).map((version) => ({ version })),
+        );
+      }
       steps.push('lock');
-      return Promise.resolve([{ value: stored[group] ?? {} }]);
+      return Promise.resolve([{ value: stored[values[0] as string] ?? {} }]);
     }),
     setting: {
+      findUnique: jest.fn(({ where }: { where: { key: string } }) => {
+        steps.push('tx-read');
+        return Promise.resolve(where.key in stored ? { value: stored[where.key] } : null);
+      }),
       update: jest.fn(() => {
         steps.push('update');
         return updateError ? Promise.reject(updateError) : Promise.resolve({});
@@ -420,5 +439,180 @@ describe('SettingsService.readCompanyLogo', () => {
     expect(err).toBeInstanceOf(AppException);
     expect((err as AppException).getStatus()).toBe(404);
     expect((err as AppException).code).toBe(ErrorCode.NOT_FOUND);
+  });
+});
+
+describe('SettingsService app group (Story 3.4)', () => {
+  const LISTED = ['1.2.0', '1.4.0'];
+
+  async function validationErrorOf(promise: Promise<unknown>): Promise<AppException> {
+    const err = await promise.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppException);
+    expect((err as AppException).getStatus()).toBe(400);
+    expect((err as AppException).code).toBe(ErrorCode.VALIDATION_ERROR);
+    return err as AppException;
+  }
+
+  it('views only the two keys, null by default', async () => {
+    await expect(setup().service.viewApp()).resolves.toEqual({
+      latestVersion: null,
+      minSupportedVersion: null,
+    });
+    const { service } = setup({
+      stored: { app: { latestVersion: '1.4.0', minSupportedVersion: '1.2.0', extra: 1 } },
+    });
+    await expect(service.viewApp()).resolves.toEqual({
+      latestVersion: '1.4.0',
+      minSupportedVersion: '1.2.0',
+    });
+  });
+
+  it('reads a group through the given transaction client', async () => {
+    const { service, prisma, tx } = setup({ stored: { app: { latestVersion: '1.4.0' } } });
+
+    await expect(service.get('app', tx as never)).resolves.toEqual({
+      latestVersion: '1.4.0',
+      minSupportedVersion: null,
+    });
+    expect(tx.setting.findUnique).toHaveBeenCalledWith({
+      where: { key: 'app' },
+      select: { value: true },
+    });
+    expect(prisma.setting.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('locks the setting row, then the chosen versions FOR SHARE, writes and audits the whole group', async () => {
+    const { service, tx, audit, steps } = setup({
+      stored: { app: { latestVersion: '1.2.0', minSupportedVersion: null } },
+      listedVersions: LISTED,
+    });
+
+    const result = await service.updateApp(
+      { latestVersion: '1.4.0', minSupportedVersion: '1.2.0' },
+      ACTOR_ID,
+    );
+
+    expect(result).toEqual({ latestVersion: '1.4.0', minSupportedVersion: '1.2.0' });
+    expect(steps).toEqual(['begin', 'insert', 'lock', 'share', 'update', 'audit', 'commit']);
+    const share = tx.$queryRaw.mock.calls[1] as unknown as [TemplateStringsArray, string[]];
+    expect(share[0].join('?').replace(/\s+/g, ' ').trim()).toBe(SHARE_SQL);
+    expect(share[1]).toEqual(['1.4.0', '1.2.0']);
+    expect(tx.setting.update).toHaveBeenCalledWith({
+      where: { key: 'app' },
+      data: {
+        value: { latestVersion: '1.4.0', minSupportedVersion: '1.2.0' },
+        updatedById: ACTOR_ID,
+      },
+    });
+    expect(audit.log).toHaveBeenCalledTimes(1);
+    expect(audit.log).toHaveBeenCalledWith(
+      {
+        action: AuditAction.SETTINGS_UPDATE,
+        entityType: AuditEntityType.SETTING,
+        entityId: 'app',
+        before: { latestVersion: '1.2.0', minSupportedVersion: null },
+        after: { latestVersion: '1.4.0', minSupportedVersion: '1.2.0' },
+      },
+      tx,
+    );
+  });
+
+  it('allows the same version as latest and minimum', async () => {
+    const { service } = setup({ listedVersions: LISTED });
+    await expect(
+      service.updateApp({ latestVersion: '1.4.0', minSupportedVersion: '1.4.0' }, ACTOR_ID),
+    ).resolves.toEqual({ latestVersion: '1.4.0', minSupportedVersion: '1.4.0' });
+  });
+
+  it('writes null / null without looking up versions', async () => {
+    const { service, tx, audit, steps } = setup({
+      stored: { app: { latestVersion: '1.4.0', minSupportedVersion: '1.2.0' } },
+      listedVersions: LISTED,
+    });
+
+    const result = await service.updateApp(
+      { latestVersion: null, minSupportedVersion: null },
+      ACTOR_ID,
+    );
+
+    expect(result).toEqual({ latestVersion: null, minSupportedVersion: null });
+    expect(steps).toEqual(['begin', 'insert', 'lock', 'update', 'audit', 'commit']);
+    expect(tx.setting.update).toHaveBeenCalledTimes(1);
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityId: 'app',
+        before: { latestVersion: '1.4.0', minSupportedVersion: '1.2.0' },
+        after: { latestVersion: null, minSupportedVersion: null },
+      }),
+      tx,
+    );
+  });
+
+  it('names both fields when neither version is listed, without writing or auditing', async () => {
+    const { service, tx, audit } = setup({ listedVersions: LISTED });
+
+    const err = await validationErrorOf(
+      service.updateApp({ latestVersion: '1.5.0', minSupportedVersion: '1.1.0' }, ACTOR_ID),
+    );
+
+    expect(err.details).toEqual({
+      fields: [
+        { field: 'latestVersion', message: APP_VERSION_NOT_LISTED_MESSAGE },
+        { field: 'minSupportedVersion', message: APP_VERSION_NOT_LISTED_MESSAGE },
+      ],
+    });
+    expect(tx.setting.update).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('names only the field whose version is not listed', async () => {
+    const { service } = setup({ listedVersions: LISTED });
+
+    const err = await validationErrorOf(
+      service.updateApp({ latestVersion: '1.5.0', minSupportedVersion: '1.2.0' }, ACTOR_ID),
+    );
+
+    expect(err.details).toEqual({
+      fields: [{ field: 'latestVersion', message: APP_VERSION_NOT_LISTED_MESSAGE }],
+    });
+  });
+
+  it('rejects a minimum newer than the latest (semver) on minSupportedVersion', async () => {
+    const { service, tx, audit } = setup({ listedVersions: [...LISTED, '1.10.0', '1.9.0'] });
+
+    const err = await validationErrorOf(
+      service.updateApp({ latestVersion: '1.2.0', minSupportedVersion: '1.4.0' }, ACTOR_ID),
+    );
+    expect(err.details).toEqual({
+      fields: [{ field: 'minSupportedVersion', message: APP_VERSION_ORDER_MESSAGE }],
+    });
+    expect(tx.setting.update).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+
+    // So semver, không so chuỗi: 1.9.0 cũ hơn 1.10.0.
+    await expect(
+      service.updateApp({ latestVersion: '1.10.0', minSupportedVersion: '1.9.0' }, ACTOR_ID),
+    ).resolves.toEqual({ latestVersion: '1.10.0', minSupportedVersion: '1.9.0' });
+  });
+
+  it('rejects a minimum without a latest version on latestVersion', async () => {
+    const { service, tx, audit } = setup({ listedVersions: LISTED });
+
+    const err = await validationErrorOf(
+      service.updateApp({ latestVersion: null, minSupportedVersion: '1.2.0' }, ACTOR_ID),
+    );
+
+    expect(err.details).toEqual({
+      fields: [{ field: 'latestVersion', message: APP_VERSION_LATEST_REQUIRED_MESSAGE }],
+    });
+    expect(tx.setting.update).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('allows a latest version without a minimum', async () => {
+    const { service } = setup({ listedVersions: LISTED });
+    await expect(
+      service.updateApp({ latestVersion: '1.4.0', minSupportedVersion: null }, ACTOR_ID),
+    ).resolves.toEqual({ latestVersion: '1.4.0', minSupportedVersion: null });
   });
 });

@@ -20,7 +20,7 @@ function notFound(): AppException {
 
 /**
  * Phạm vi dữ liệu theo vai trò (architecture 6.3, AGENTS.md quy tắc 1). Mọi truy vấn và thao tác
- * dính tới khách, đơn và dữ liệu treo dưới khách lấy điều kiện ở đây.
+ * dính tới khách, đơn, dữ liệu treo dưới khách và thông báo app lấy điều kiện ở đây.
  * - Chỉ ADMIN thấy mọi khách; vai trò khác chỉ thấy khách có `ownerId = user.id` (fail closed).
  * - Mặc định loại khách đã xóa mềm. Đơn chỉ thấy khi khách của đơn trong phạm vi.
  * - Ngoài phạm vi trả 404 `NOT_FOUND`, giống hệt id không tồn tại (không trả 403).
@@ -42,6 +42,22 @@ export class CustomerScopeService {
     const scope: Prisma.CustomerWhereInput = {
       ...(opts.includeDeleted ? {} : { deletedAt: null }),
       ...(user.role === AdminRole.ADMIN ? {} : { ownerId: user.id }),
+    };
+    return { AND: [scope, extra] };
+  }
+
+  /**
+   * Điều kiện thông báo app trong phạm vi (Story 3.5): chưa xóa mềm; vai trò khác ADMIN chỉ thông
+   * báo do chính mình tạo (`createdById = user.id`, fail closed như `customerWhere`). Ghép với
+   * `extra` bằng `AND`: `extra` chỉ thu hẹp, không đè được `createdById` hay `deletedAt`.
+   */
+  announcementWhere(
+    user: ScopeUser,
+    extra: Prisma.AnnouncementWhereInput = {},
+  ): Prisma.AnnouncementWhereInput {
+    const scope: Prisma.AnnouncementWhereInput = {
+      deletedAt: null,
+      ...(user.role === AdminRole.ADMIN ? {} : { createdById: user.id }),
     };
     return { AND: [scope, extra] };
   }
