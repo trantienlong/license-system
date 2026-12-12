@@ -51,8 +51,11 @@ function checkHeader(
  * 3. `X-Device-Fingerprint` không phải hex chữ thường 64 ký tự, `X-App-Version` không phải semver:
  *    400 `VALIDATION_ERROR`, `details.fields[].field` là tên header (sai cả hai thì có cả hai).
  * 4. Fingerprint khác thiết bị của phiên: 401 `SESSION_REVOKED`.
- * Mỗi lần từ chối ghi một dòng log warn (`logClientRejection`). Guard chỉ đọc DB: không kết thúc
- * phiên, không chặn khách bị khóa hay đã xóa mềm (service trả envelope `LOCKED` / `DELETED`).
+ * 5. Khách đang bị buộc đổi mật khẩu (`mustChangePassword`, FR-73): 403 `MUST_CHANGE_PASSWORD`
+ *    (Story 3.2). Story 3.6 thêm ngoại lệ cho `POST /auth/change-password`, `POST /auth/logout`.
+ * Mỗi lần từ chối ghi một dòng log warn (`logClientRejection`). Guard chỉ đọc DB (một truy vấn
+ * phiên kèm thiết bị và cờ của khách): không kết thúc phiên, không chặn khách bị khóa hay đã xóa
+ * mềm (service trả envelope `LOCKED` / `DELETED`).
  * Qua được thì gắn `ClientSessionContext` vào `req.clientSession` (`@CurrentClientSession()`).
  */
 @Injectable()
@@ -77,6 +80,7 @@ export class ClientSessionGuard implements CanActivate {
             endedAt: true,
             endReason: true,
             device: { select: { fingerprintHash: true, revokedAt: true } },
+            customer: { select: { mustChangePassword: true } },
           },
         })
       : null;
@@ -105,6 +109,9 @@ export class ClientSessionGuard implements CanActivate {
     }
     if (fingerprint !== session.device.fingerprintHash) {
       throw this.reject(req, HttpStatus.UNAUTHORIZED, ErrorCode.SESSION_REVOKED, found);
+    }
+    if (session.customer.mustChangePassword) {
+      throw this.reject(req, HttpStatus.FORBIDDEN, ErrorCode.MUST_CHANGE_PASSWORD, found);
     }
 
     req.clientSession = {

@@ -3,15 +3,17 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { CLIENT_HEADER, type LicenseSettings } from '@license-system/shared';
 import request from 'supertest';
 import { hashSessionToken } from '../../src/common/auth/client-request';
+import { hashPassword } from '../../src/common/auth/password';
 import type {
   ClientSession,
+  Customer,
   Device,
   Prisma,
   SessionEndReason,
 } from '../../src/generated/prisma/client';
 import { SETTING_DEFAULTS } from '../../src/modules/settings/defaults';
 import type { PrismaService } from '../../src/prisma/prisma.service';
-import { createDevice } from './sales-data';
+import { type CreateCustomerInput, createCustomer, createDevice } from './sales-data';
 
 /** Phiên bản phần mềm mặc định gửi trong `X-App-Version`. */
 export const DEFAULT_APP_VERSION = '1.2.0';
@@ -137,4 +139,94 @@ export async function setLicenseSettings(
     create: { key: 'license', value },
     update: { value },
   });
+}
+
+/** Dấu vân tay hợp lệ mới (hex chữ thường 64 ký tự của 32 byte ngẫu nhiên): mỗi lần một máy mới. */
+export function randomFingerprint(): string {
+  return randomBytes(32).toString('hex');
+}
+
+/** Mật khẩu mặc định của khách tạo bằng `createLoginCustomer`. */
+export const DEFAULT_CLIENT_PASSWORD = 'matkhau123';
+
+/** Hash Argon2 theo mật khẩu, băm một lần cho cả file test (Argon2 chậm). */
+const passwordHashes = new Map<string, Promise<string>>();
+
+function passwordHashOf(password: string): Promise<string> {
+  let hash = passwordHashes.get(password);
+  if (!hash) {
+    hash = hashPassword(password);
+    passwordHashes.set(password, hash);
+  }
+  return hash;
+}
+
+/**
+ * Khách đăng nhập được bằng `password` (mặc định `DEFAULT_CLIENT_PASSWORD`): `createCustomer` rồi
+ * đặt `passwordHash` thật (Argon2, như API tạo khách).
+ */
+export async function createLoginCustomer(
+  prisma: PrismaService,
+  { password = DEFAULT_CLIENT_PASSWORD, ...input }: CreateCustomerInput & { password?: string },
+): Promise<Customer> {
+  const [customer, passwordHash] = await Promise.all([
+    createCustomer(prisma, input),
+    passwordHashOf(password),
+  ]);
+  return prisma.customer.update({ where: { id: customer.id }, data: { passwordHash } });
+}
+
+/**
+ * Tùy chọn của `clientLogin`. `undefined` dùng mặc định hợp lệ; `null` bỏ hẳn trường đó khỏi body.
+ * Mặc định: `password` `DEFAULT_CLIENT_PASSWORD`, `fingerprint` một máy mới (`randomFingerprint()`),
+ * `deviceName` `Máy thử`, `os` `macOS 15.1`, `appVersion` `DEFAULT_APP_VERSION`, `nonce`
+ * `randomNonce()`.
+ */
+export interface ClientLoginOptions {
+  username: string | null;
+  password?: string | null;
+  fingerprint?: string | null;
+  deviceName?: string | null;
+  os?: string | null;
+  appVersion?: string | null;
+  nonce?: string | null;
+  /** `X-Forwarded-For`; mặc định `nextClientIp()`. */
+  ip?: string;
+}
+
+/** `POST /api/client/auth/login` như phần mềm gọi (không có token phiên). */
+export function clientLogin(
+  app: NestExpressApplication,
+  { ip = nextClientIp(), ...fields }: ClientLoginOptions,
+): request.Test {
+  const defaults: Record<string, string> = {
+    password: DEFAULT_CLIENT_PASSWORD,
+    fingerprint: randomFingerprint(),
+    deviceName: 'Máy thử',
+    os: 'macOS 15.1',
+    appVersion: DEFAULT_APP_VERSION,
+    nonce: randomNonce(),
+  };
+  const body: Record<string, string> = {};
+  for (const key of [
+    'username',
+    'password',
+    'fingerprint',
+    'deviceName',
+    'os',
+    'appVersion',
+    'nonce',
+  ] as const) {
+    const value = fields[key];
+    if (value !== null) {
+      const resolved = value ?? defaults[key];
+      if (resolved !== undefined) {
+        body[key] = resolved;
+      }
+    }
+  }
+  return request(app.getHttpServer())
+    .post('/api/client/auth/login')
+    .set('X-Forwarded-For', ip)
+    .send(body);
 }

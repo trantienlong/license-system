@@ -13,6 +13,7 @@ import { ClockModule } from './common/time/clock';
 import { ConfigModule } from './config/config.module';
 import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
+import { ClientAuthModule } from './modules/client-auth/client-auth.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { DiscountCodesModule } from './modules/discount-codes/discount-codes.module';
 import { HealthModule } from './modules/health/health.module';
@@ -47,6 +48,7 @@ import { PrismaModule } from './prisma/prisma.module';
     OrdersModule,
     VietqrModule,
     LicenseModule,
+    ClientAuthModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

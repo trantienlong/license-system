@@ -28,6 +28,7 @@ interface SessionRow {
   endedAt: Date | null;
   endReason: SessionEndReason | null;
   device: { fingerprintHash: string; revokedAt: Date | null };
+  customer: { mustChangePassword: boolean };
 }
 
 function sessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
@@ -38,6 +39,7 @@ function sessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
     endedAt: null,
     endReason: null,
     device: { fingerprintHash: FINGERPRINT, revokedAt: null },
+    customer: { mustChangePassword: false },
     ...overrides,
   };
 }
@@ -150,7 +152,10 @@ describe('ClientSessionGuard', () => {
     await expect(guard.canActivate(contextOf(req))).resolves.toBe(true);
 
     expect(findUnique).toHaveBeenCalledTimes(1);
-    expect(findUnique.mock.calls[0][0]).toMatchObject({ where: { tokenHash: TOKEN_HASH } });
+    expect(findUnique.mock.calls[0][0]).toMatchObject({
+      where: { tokenHash: TOKEN_HASH },
+      select: { customer: { select: { mustChangePassword: true } } },
+    });
     expect(req.clientSession).toEqual({
       sessionId: SESSION_ID,
       customerId: CUSTOMER_ID,
@@ -163,8 +168,9 @@ describe('ClientSessionGuard', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('lets a locked or deleted customer through (the guard does not read the customer)', async () => {
-    // Prisma giả chặn mọi model khác `clientSession`: qua được nghĩa là guard không đọc khách.
+  it('lets a locked or deleted customer through (the guard reads only the session row)', async () => {
+    // Prisma giả chặn mọi model khác `clientSession`: guard chỉ đọc cờ `mustChangePassword` của
+    // khách qua quan hệ của phiên, không đọc `locked` / `deletedAt`.
     const { guard } = setup(sessionRow());
     await expect(guard.canActivate(contextOf(request()))).resolves.toBe(true);
   });
@@ -342,5 +348,80 @@ describe('ClientSessionGuard', () => {
     const fields = logLine(warn);
     expect(fields.fingerprint).toBe('x'.repeat(CLIENT_LOG_HEADER_MAX_LENGTH));
     expect(fields.appVersion).toBe('x'.repeat(CLIENT_LOG_HEADER_MAX_LENGTH));
+  });
+
+  describe('must change password (Story 3.2 TCCN 13)', () => {
+    const mustChange = { customer: { mustChangePassword: true } };
+
+    it.each(['/api/client/license/check', '/api/client/license/heartbeat'])(
+      'rejects %s with 403 MUST_CHANGE_PASSWORD and logs it',
+      async (path) => {
+        const { guard, warn } = setup(sessionRow(mustChange));
+        const req = { ...request(), path } as ClientRequest;
+
+        const err = await errorOf(guard.canActivate(contextOf(req)));
+
+        expect(err.getStatus()).toBe(403);
+        expect(err.code).toBe(ErrorCode.MUST_CHANGE_PASSWORD);
+        expect(err.message).toBe(ERROR_MESSAGES.MUST_CHANGE_PASSWORD);
+        expect(err.details).toEqual({});
+        expect(req.clientSession).toBeUndefined();
+        expect(logLine(warn)).toEqual({
+          event: 'client_request_rejected',
+          code: ErrorCode.MUST_CHANGE_PASSWORD,
+          status: 403,
+          method: 'POST',
+          path,
+          sessionId: SESSION_ID,
+          customerId: CUSTOMER_ID,
+          ip: IP,
+          fingerprint: FINGERPRINT,
+          appVersion: '1.2.0',
+        });
+      },
+    );
+
+    it.each<[string, Partial<SessionRow>, Record<string, string | undefined>, number, ErrorCode]>([
+      [
+        'an ended session',
+        { endedAt: new Date(), endReason: 'PASSWORD_RESET' },
+        {},
+        401,
+        ErrorCode.PASSWORD_RESET,
+      ],
+      [
+        'a revoked device',
+        { device: { fingerprintHash: FINGERPRINT, revokedAt: new Date() } },
+        {},
+        401,
+        ErrorCode.DEVICE_REVOKED,
+      ],
+      ['an invalid header', {}, { 'x-app-version': 'v1' }, 400, ErrorCode.VALIDATION_ERROR],
+      [
+        'another fingerprint',
+        {},
+        { 'x-device-fingerprint': OTHER_FINGERPRINT },
+        401,
+        ErrorCode.SESSION_REVOKED,
+      ],
+    ])('answers %s first (%i %s)', async (_label, overrides, headers, status, code) => {
+      const { guard, warn } = setup(sessionRow({ ...mustChange, ...overrides }));
+
+      const err = await errorOf(guard.canActivate(contextOf(request(headers))));
+
+      expect(err.getStatus()).toBe(status);
+      expect(err.code).toBe(code);
+      expect(logLine(warn)).toMatchObject({ code, status });
+    });
+
+    it('lets the session through when the flag is false', async () => {
+      const { guard, warn } = setup(sessionRow({ customer: { mustChangePassword: false } }));
+      const req = request();
+
+      await expect(guard.canActivate(contextOf(req))).resolves.toBe(true);
+
+      expect(req.clientSession?.sessionId).toBe(SESSION_ID);
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 });

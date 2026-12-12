@@ -1,14 +1,16 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   CustomerStatus,
+  ErrorCode,
   LICENSE_PAYLOAD_KEYS,
   LICENSE_PAYLOAD_VERSION,
+  type LicenseLoginRejectionStatus,
   type LicensePayloadV1,
   LicenseStatus,
 } from './index';
 
 describe('LicenseStatus', () => {
-  it('has exactly the seven statuses of architecture 8.1, values equal to keys', () => {
+  it('has exactly the nine statuses of architecture 8.1 (two only for login errors), values equal to keys', () => {
     expect(Object.keys(LicenseStatus)).toEqual([
       'ACTIVE',
       'TRIAL',
@@ -17,9 +19,21 @@ describe('LicenseStatus', () => {
       'LOCKED',
       'DELETED',
       'UPDATE_REQUIRED',
+      'DEVICE_LIMIT',
+      'TRIAL_USED_ON_DEVICE',
     ]);
     for (const [key, value] of Object.entries(LicenseStatus)) {
       expect(value).toBe(key);
+    }
+  });
+
+  it('names each login rejection status after its error code', () => {
+    expectTypeOf<LicenseLoginRejectionStatus>().toEqualTypeOf<
+      'LOCKED' | 'DELETED' | 'DEVICE_LIMIT' | 'TRIAL_USED_ON_DEVICE'
+    >();
+    expectTypeOf<LicenseLoginRejectionStatus>().toExtend<ErrorCode>();
+    for (const status of ['LOCKED', 'DELETED', 'DEVICE_LIMIT', 'TRIAL_USED_ON_DEVICE'] as const) {
+      expect(LicenseStatus[status]).toBe(ErrorCode[status]);
     }
   });
 

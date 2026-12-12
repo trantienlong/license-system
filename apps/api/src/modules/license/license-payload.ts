@@ -1,10 +1,10 @@
 import {
   LICENSE_PAYLOAD_VERSION,
+  type LicenseLoginRejectionStatus,
   type LicensePayloadV1,
   type LicenseSettings,
   LicenseStatus,
 } from '@license-system/shared';
-import type { ClientSessionContext } from '../../common/auth/client-request';
 import { daysLeft } from '../../common/time/vnTime';
 
 const MINUTE_MS = 60_000;
@@ -45,9 +45,19 @@ export function licenseStatus(
   return customer.isTrial ? LicenseStatus.TRIAL : LicenseStatus.ACTIVE;
 }
 
+/**
+ * Phiên và thiết bị của envelope. `sessionId`, `deviceId` là `null` chỉ trong envelope kèm lỗi đăng
+ * nhập (`buildLoginRejectionPayload`); `fingerprint` luôn là chuỗi client gửi.
+ */
+export interface LicensePayloadSession {
+  sessionId: string | null;
+  deviceId: string | null;
+  fingerprint: string;
+}
+
 export interface BuildLicensePayloadInput {
   customer: LicenseCustomer;
-  session: Pick<ClientSessionContext, 'sessionId' | 'deviceId' | 'fingerprint'>;
+  session: LicensePayloadSession;
   license: Pick<LicenseSettings, 'warnDays' | 'offlineGraceHours' | 'heartbeatIntervalMinutes'>;
   now: Date;
   nonce: string;
@@ -95,6 +105,30 @@ export function buildLicensePayload({
     nonce,
     update: null,
     announcements: [],
+  };
+}
+
+/** Đầu vào của envelope kèm lỗi đăng nhập: như `buildLicensePayload`, chỉ có `fingerprint` của request. */
+export type LoginRejectionPayloadInput = Omit<BuildLicensePayloadInput, 'session'> & {
+  fingerprint: string;
+};
+
+/**
+ * Payload của envelope kèm lỗi 403 khi đăng nhập (architecture 8.1, 8.5; Story 3.2): như
+ * `buildLicensePayload` (cùng thứ tự khóa `LICENSE_PAYLOAD_KEYS`, gán lại khóa đã có không đổi thứ
+ * tự) với `status` bằng mã lỗi, `sessionId`, `deviceId`, `offlineValidUntil` là `null`, `fingerprint`
+ * và `nonce` của request; `reason` là lý do khóa chỉ khi `LOCKED`. `expiresAt`, `daysLeft`, `warn` vẫn
+ * theo khách (ví dụ `DEVICE_LIMIT` của khách còn hạn).
+ */
+export function buildLoginRejectionPayload(
+  { fingerprint, ...input }: LoginRejectionPayloadInput,
+  status: LicenseLoginRejectionStatus,
+): LicensePayloadV1 {
+  return {
+    ...buildLicensePayload({ ...input, session: { sessionId: null, deviceId: null, fingerprint } }),
+    status,
+    reason: status === LicenseStatus.LOCKED ? input.customer.lockedReason : null,
+    offlineValidUntil: null,
   };
 }
 

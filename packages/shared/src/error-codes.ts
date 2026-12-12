@@ -44,6 +44,14 @@ export const ErrorCode = {
   // (`license.requireReceiptImage`), mã giảm giá của đơn đã hết lượt lúc xác nhận.
   RECEIPT_REQUIRED: 'RECEIPT_REQUIRED',
   DISCOUNT_EXHAUSTED: 'DISCOUNT_EXHAUSTED',
+  // Đăng nhập phần mềm (Story 3.2, architecture 7.3, 8.5). `LOCKED`, `DELETED`, `DEVICE_LIMIT`,
+  // `TRIAL_USED_ON_DEVICE`: 403 kèm envelope ký ở `details.envelope` (cùng tên với `status` của
+  // envelope); `SESSION_ACTIVE_ELSEWHERE`: 409 không envelope (chính sách `REJECT_NEW`).
+  DEVICE_LIMIT: 'DEVICE_LIMIT',
+  TRIAL_USED_ON_DEVICE: 'TRIAL_USED_ON_DEVICE',
+  SESSION_ACTIVE_ELSEWHERE: 'SESSION_ACTIVE_ELSEWHERE',
+  LOCKED: 'LOCKED',
+  DELETED: 'DELETED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ERROR_MESSAGES, ErrorCode } from './index';
+import {
+  CLIENT_LOGIN_RATE_LIMITED_MESSAGE,
+  ERROR_MESSAGES,
+  ErrorCode,
+  deviceLimitMessage,
+  lockedMessage,
+} from './index';
 
 describe('ErrorCode', () => {
   it('has values equal to keys', () => {
@@ -107,10 +113,65 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.DISCOUNT_EXHAUSTED).toBe('Mã giảm giá đã hết lượt.');
   });
 
+  it('has the client login messages of Story 3.2 (architecture 8.5, UX 4.2)', () => {
+    for (const code of [
+      'DEVICE_LIMIT',
+      'TRIAL_USED_ON_DEVICE',
+      'SESSION_ACTIVE_ELSEWHERE',
+      'LOCKED',
+      'DELETED',
+    ] as const) {
+      expect(ErrorCode[code]).toBe(code);
+    }
+    expect(ERROR_MESSAGES.DEVICE_LIMIT).toBe(
+      'Tài khoản đã dùng hết số máy cho phép. Liên hệ người bán để gỡ bớt máy.',
+    );
+    expect(ERROR_MESSAGES.TRIAL_USED_ON_DEVICE).toBe(
+      'Máy này đã dùng thử trước đó. Vui lòng mua gói để tiếp tục.',
+    );
+    expect(ERROR_MESSAGES.SESSION_ACTIVE_ELSEWHERE).toBe(
+      'Tài khoản đang được dùng trên máy khác. Thoát ở máy đó rồi thử lại.',
+    );
+    expect(ERROR_MESSAGES.LOCKED).toBe('Tài khoản đã bị khóa. Liên hệ người bán.');
+    expect(ERROR_MESSAGES.DELETED).toBe('Tài khoản không còn tồn tại.');
+  });
+
+  it('keeps the generic RATE_LIMITED message and has the client login one', () => {
+    expect(ERROR_MESSAGES.RATE_LIMITED).toBe('Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.');
+    expect(CLIENT_LOGIN_RATE_LIMITED_MESSAGE).toBe(
+      'Bạn nhập sai quá nhiều lần. Thử lại sau 15 phút.',
+    );
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(
       'Nhân viên còn khách phụ trách. Chuyển khách sang nhân viên khác trước khi xóa.',
+    );
+  });
+});
+
+describe('lockedMessage', () => {
+  it('adds the lock reason (trimmed) to the LOCKED message', () => {
+    expect(lockedMessage('Nợ tiền')).toBe('Tài khoản đã bị khóa: Nợ tiền. Liên hệ người bán.');
+    expect(lockedMessage('  Nợ tiền \n')).toBe('Tài khoản đã bị khóa: Nợ tiền. Liên hệ người bán.');
+  });
+
+  it.each([null, undefined, '', '   '])('falls back to the generic message for %j', (reason) => {
+    expect(lockedMessage(reason)).toBe(ERROR_MESSAGES.LOCKED);
+  });
+});
+
+describe('deviceLimitMessage', () => {
+  it('names the maximum and the devices in the given order', () => {
+    expect(deviceLimitMessage(2, ['Máy văn phòng', 'Laptop nhà'])).toBe(
+      'Tài khoản đang dùng trên tối đa 2 máy: Máy văn phòng, Laptop nhà. Liên hệ người bán để gỡ bớt máy.',
+    );
+  });
+
+  it('works with a single device', () => {
+    expect(deviceLimitMessage(1, ['MacBook'])).toBe(
+      'Tài khoản đang dùng trên tối đa 1 máy: MacBook. Liên hệ người bán để gỡ bớt máy.',
     );
   });
 });

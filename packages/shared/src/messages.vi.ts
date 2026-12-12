@@ -31,4 +31,32 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   PASSWORD_RESET: 'Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán.',
   RECEIPT_REQUIRED: 'Cần đính kèm ảnh biên lai.',
   DISCOUNT_EXHAUSTED: 'Mã giảm giá đã hết lượt.',
+  DEVICE_LIMIT: 'Tài khoản đã dùng hết số máy cho phép. Liên hệ người bán để gỡ bớt máy.',
+  TRIAL_USED_ON_DEVICE: 'Máy này đã dùng thử trước đó. Vui lòng mua gói để tiếp tục.',
+  SESSION_ACTIVE_ELSEWHERE: 'Tài khoản đang được dùng trên máy khác. Thoát ở máy đó rồi thử lại.',
+  LOCKED: 'Tài khoản đã bị khóa. Liên hệ người bán.',
+  DELETED: 'Tài khoản không còn tồn tại.',
 });
+
+/**
+ * Thông điệp 429 của đăng nhập phần mềm khi khóa tạm (architecture 8.5, UX 4.2). Thông điệp chung
+ * `ERROR_MESSAGES.RATE_LIMITED` giữ nguyên cho throttler.
+ */
+export const CLIENT_LOGIN_RATE_LIMITED_MESSAGE = 'Bạn nhập sai quá nhiều lần. Thử lại sau 15 phút.';
+
+/**
+ * Thông điệp 403 `LOCKED` của đăng nhập phần mềm (architecture 8.5, UX 4.2): kèm lý do khóa (đã
+ * trim) khi có, không thì `ERROR_MESSAGES.LOCKED`.
+ */
+export function lockedMessage(reason: string | null | undefined): string {
+  const text = reason?.trim() ?? '';
+  return text === '' ? ERROR_MESSAGES.LOCKED : `Tài khoản đã bị khóa: ${text}. Liên hệ người bán.`;
+}
+
+/**
+ * Thông điệp 403 `DEVICE_LIMIT` của đăng nhập phần mềm (architecture 8.5, UX 4.2): số máy tối đa
+ * và tên các máy đang dùng, theo thứ tự truyền vào.
+ */
+export function deviceLimitMessage(maxDevices: number, names: readonly string[]): string {
+  return `Tài khoản đang dùng trên tối đa ${maxDevices} máy: ${names.join(', ')}. Liên hệ người bán để gỡ bớt máy.`;
+}

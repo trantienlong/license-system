@@ -9,6 +9,7 @@ export * from './messages.vi';
 export * from './money';
 export * from './schemas/admin-auth';
 export * from './schemas/audit-logs';
+export * from './schemas/client-auth';
 export * from './schemas/client-license';
 export * from './schemas/customers';
 export * from './schemas/discount-codes';

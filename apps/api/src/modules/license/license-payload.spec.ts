@@ -1,8 +1,14 @@
-import { LICENSE_PAYLOAD_KEYS, LicenseStatus } from '@license-system/shared';
+import {
+  ErrorCode,
+  LICENSE_PAYLOAD_KEYS,
+  type LicenseLoginRejectionStatus,
+  LicenseStatus,
+} from '@license-system/shared';
 import {
   type BuildLicensePayloadInput,
   type LicenseCustomer,
   buildLicensePayload,
+  buildLoginRejectionPayload,
   heartbeatMinutes,
   licenseStatus,
 } from './license-payload';
@@ -191,6 +197,94 @@ describe('buildLicensePayload', () => {
         expect(build({ expiresAt: endOfVnDayPlus(days) }).status).toBe('ACTIVE');
       }
     });
+  });
+});
+
+describe('buildLoginRejectionPayload', () => {
+  function reject(c: Partial<LicenseCustomer>, status: LicenseLoginRejectionStatus) {
+    return buildLoginRejectionPayload(
+      {
+        customer: customer(c),
+        fingerprint: SESSION.fingerprint,
+        license: LICENSE,
+        now: NOW,
+        nonce: NONCE,
+      },
+      status,
+    );
+  }
+
+  const deleted = { deletedAt: new Date(NOW.getTime() - HOUR) };
+  const locked = { locked: true, lockedReason: 'Nợ tiền' };
+
+  it.each<[LicenseLoginRejectionStatus, Partial<LicenseCustomer>]>([
+    ['DELETED', deleted],
+    ['LOCKED', locked],
+    ['DEVICE_LIMIT', {}],
+    ['TRIAL_USED_ON_DEVICE', { isTrial: true }],
+  ])(
+    'builds %s with the 17 keys of 8.1 in order, no session, device or offline validity',
+    (status, c) => {
+      const payload = reject(c, status);
+
+      expect(Object.keys(payload)).toEqual([...LICENSE_PAYLOAD_KEYS]);
+      const json = JSON.stringify(payload);
+      const positions = LICENSE_PAYLOAD_KEYS.map((key) => json.indexOf(`"${key}":`));
+      expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+      expect(payload).toMatchObject({
+        v: 1,
+        status,
+        customerId: '6f1c0000-0000-4000-8000-000000000002',
+        customerCode: 'KH000123',
+        deviceId: null,
+        fingerprint: SESSION.fingerprint,
+        sessionId: null,
+        serverTime: NOW.toISOString(),
+        offlineValidUntil: null,
+        heartbeatSec: 300,
+        nonce: NONCE,
+        update: null,
+        announcements: [],
+      });
+      // Mỗi trạng thái từ chối cũng là mã lỗi của lần từ chối đó.
+      expect(ErrorCode[status]).toBe(status);
+    },
+  );
+
+  it('carries the lock reason only with LOCKED', () => {
+    expect(reject(locked, 'LOCKED').reason).toBe('Nợ tiền');
+    expect(reject({ ...deleted, ...locked }, 'DELETED').reason).toBeNull();
+    expect(reject(locked, 'DEVICE_LIMIT').reason).toBeNull();
+    expect(reject({ ...locked, isTrial: true }, 'TRIAL_USED_ON_DEVICE').reason).toBeNull();
+  });
+
+  it('keeps expiresAt, daysLeft and warn of a customer still in term (DEVICE_LIMIT)', () => {
+    expect(reject({}, 'DEVICE_LIMIT')).toMatchObject({
+      status: 'DEVICE_LIMIT',
+      expiresAt: '2026-12-20T16:59:59.000Z',
+      daysLeft: 10,
+      warn: false,
+      offlineValidUntil: null,
+    });
+    expect(reject({ expiresAt: endOfVnDayPlus(1) }, 'DEVICE_LIMIT')).toMatchObject({
+      daysLeft: 1,
+      warn: true,
+    });
+  });
+
+  it('has null expiresAt and daysLeft for a customer never activated', () => {
+    expect(reject({ expiresAt: null }, 'DEVICE_LIMIT')).toMatchObject({
+      expiresAt: null,
+      daysLeft: null,
+      warn: false,
+    });
+  });
+
+  it('never carries a status of check or heartbeat', () => {
+    for (const status of ['DELETED', 'LOCKED', 'DEVICE_LIMIT', 'TRIAL_USED_ON_DEVICE'] as const) {
+      expect(reject({}, status).status).toBe(status);
+      expect(reject({}, status).status).not.toBe(LicenseStatus.ACTIVE);
+    }
   });
 });
 

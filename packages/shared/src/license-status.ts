@@ -6,7 +6,9 @@
 
 /**
  * `status` của payload. Thứ tự ưu tiên khi xây payload: `DELETED` > `LOCKED` > `EXPIRED` /
- * `PENDING_PAYMENT` > `UPDATE_REQUIRED` (Story 3.4) > `TRIAL` / `ACTIVE`.
+ * `PENDING_PAYMENT` > `UPDATE_REQUIRED` (Story 3.4) > `TRIAL` / `ACTIVE`. `DEVICE_LIMIT`,
+ * `TRIAL_USED_ON_DEVICE` chỉ có trong envelope kèm lỗi đăng nhập (8.1, 8.5; Story 3.2), không bao
+ * giờ trong envelope của check / heartbeat.
  */
 export const LicenseStatus = {
   ACTIVE: 'ACTIVE',
@@ -16,8 +18,19 @@ export const LicenseStatus = {
   LOCKED: 'LOCKED',
   DELETED: 'DELETED',
   UPDATE_REQUIRED: 'UPDATE_REQUIRED',
+  DEVICE_LIMIT: 'DEVICE_LIMIT',
+  TRIAL_USED_ON_DEVICE: 'TRIAL_USED_ON_DEVICE',
 } as const;
 export type LicenseStatus = (typeof LicenseStatus)[keyof typeof LicenseStatus];
+
+/**
+ * `status` của envelope kèm lỗi 403 khi đăng nhập phần mềm (architecture 8.5): cũng là mã lỗi
+ * (`ErrorCode`) của lần từ chối đó.
+ */
+export type LicenseLoginRejectionStatus = Extract<
+  LicenseStatus,
+  'LOCKED' | 'DELETED' | 'DEVICE_LIMIT' | 'TRIAL_USED_ON_DEVICE'
+>;
 
 /** Phiên bản định dạng payload (`v`). Đổi định dạng thì tăng số này và cập nhật `PROTOCOL.md`. */
 export const LICENSE_PAYLOAD_VERSION = 1;
