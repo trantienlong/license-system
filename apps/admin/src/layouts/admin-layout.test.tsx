@@ -3,7 +3,15 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { queryClient } from '../api/query-client';
 import { useAuthStore } from '../auth/auth-store';
-import { ADMIN_ME, STAFF_ME, apiError, authHeader, mockApi, renderApp } from '../test-utils';
+import {
+  ADMIN_ME,
+  STAFF_ME,
+  apiError,
+  authHeader,
+  isNotificationRequest,
+  mockApi,
+  renderApp,
+} from '../test-utils';
 
 /** Menu gốc của sidebar (menu con mở ra cũng có role `menu`). */
 function sidebar(): HTMLElement {
@@ -178,7 +186,8 @@ describe('AdminLayout', () => {
     expect(screen.getByRole('button', { name: 'Quay lại' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Đơn hàng' })).not.toBeInTheDocument();
     expect(screen.queryByText('License Admin')).not.toBeInTheDocument();
-    expect(api.calls).toHaveLength(0);
+    // Bỏ qua request của chuông thông báo (có ở mọi trang trong khung).
+    expect(api.calls.filter((call) => !isNotificationRequest(call))).toHaveLength(0);
   });
 
   it.each([

@@ -145,6 +145,7 @@ model Customer {
   orders     Order[]
   devices    Device[]
   sessions   ClientSession[]
+  notifications Notification[]
 
   @@index([ownerId, deletedAt])
   @@index([expiresAt])
@@ -305,6 +306,7 @@ model Notification {
   readAt      DateTime? @db.Timestamptz(3)
   createdAt   DateTime         @default(now()) @db.Timestamptz(3)
   recipient   AdminUser        @relation(fields: [recipientId], references: [id])
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: Cascade)
   @@unique([recipientId, dedupeKey])
   @@index([recipientId, readAt, createdAt])
 }

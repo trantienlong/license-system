@@ -6,6 +6,7 @@ import { CustomerScopeService } from '../../common/scope/customer-scope.service'
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { RefreshTokensService } from '../admin-auth/refresh-tokens.service';
+import type { NotificationsGateway } from '../notifications/notifications.gateway';
 import { StaffService } from './staff.service';
 
 const STAFF_ID = '6f1c0000-0000-4000-8000-000000000002';
@@ -36,7 +37,7 @@ function staffRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** Service với Prisma, nhật ký, token, cache giả. `steps` ghi thứ tự các bước. */
+/** Service với Prisma, nhật ký, token, cache, gateway giả. `steps` ghi thứ tự các bước. */
 function setup({ existing = staffRow() as unknown, createError = null as unknown } = {}) {
   const steps: string[] = [];
   const tx = {
@@ -83,6 +84,7 @@ function setup({ existing = staffRow() as unknown, createError = null as unknown
     }),
   };
   const users = { invalidate: jest.fn(() => steps.push('invalidate')) };
+  const gateway = { disconnectUser: jest.fn(() => steps.push('disconnect')) };
   const service = new StaffService(
     prisma as unknown as PrismaService,
     new CustomerScopeService(prisma as unknown as PrismaService),
@@ -90,8 +92,9 @@ function setup({ existing = staffRow() as unknown, createError = null as unknown
     refreshTokens as unknown as RefreshTokensService,
     users as unknown as AdminUserCache,
     { now: () => NOW },
+    gateway as unknown as NotificationsGateway,
   );
-  return { service, prisma, tx, audit, refreshTokens, users, steps };
+  return { service, prisma, tx, audit, refreshTokens, users, gateway, steps };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -158,7 +161,7 @@ describe('StaffService.create', () => {
 
 describe('StaffService.update', () => {
   it('does not write or audit when nothing changes (decimal compared as a number)', async () => {
-    const { service, prisma, audit, users } = setup();
+    const { service, prisma, audit, users, gateway } = setup();
     const item = await service.update(
       STAFF_ID,
       {
@@ -173,10 +176,11 @@ describe('StaffService.update', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(audit.log).not.toHaveBeenCalled();
     expect(users.invalidate).not.toHaveBeenCalled();
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
   });
 
   it('audits only the changed fields as STAFF_UPDATE and invalidates the cache after commit', async () => {
-    const { service, audit, steps, refreshTokens } = setup();
+    const { service, audit, steps, refreshTokens, gateway } = setup();
     await service.update(STAFF_ID, { fullName: 'An', phone: '0901', commissionRate: 10.5 }, ADMIN);
     expect(audit.log).toHaveBeenCalledWith(
       {
@@ -189,11 +193,13 @@ describe('StaffService.update', () => {
       expect.anything(),
     );
     expect(refreshTokens.revokeUserTokensIn).not.toHaveBeenCalled();
+    // Sửa tên, SĐT không ngắt socket thông báo (Story 5.2 TCCN 9).
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
     expect(steps).toEqual(['begin', 'update', 'audit', 'commit', 'invalidate']);
   });
 
-  it('deactivates with STAFF_DEACTIVATE, revoking tokens inside the locked transaction', async () => {
-    const { service, audit, steps } = setup();
+  it('deactivates with STAFF_DEACTIVATE, revoking tokens inside the locked transaction and disconnecting sockets after commit', async () => {
+    const { service, audit, steps, gateway } = setup();
     await service.update(STAFF_ID, { isActive: false }, ADMIN);
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -203,27 +209,50 @@ describe('StaffService.update', () => {
       }),
       expect.anything(),
     );
-    expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
+    expect(steps).toEqual([
+      'begin',
+      'lock',
+      'update',
+      'revoke',
+      'audit',
+      'commit',
+      'invalidate',
+      'disconnect',
+    ]);
+    expect(gateway.disconnectUser).toHaveBeenCalledWith(STAFF_ID);
   });
 
-  it('activates with STAFF_ACTIVATE', async () => {
-    const { service, audit, refreshTokens } = setup({ existing: staffRow({ isActive: false }) });
+  it('activates with STAFF_ACTIVATE without disconnecting sockets', async () => {
+    const { service, audit, refreshTokens, gateway } = setup({
+      existing: staffRow({ isActive: false }),
+    });
     await service.update(STAFF_ID, { isActive: true }, ADMIN);
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: AuditAction.STAFF_ACTIVATE }),
       expect.anything(),
     );
     expect(refreshTokens.revokeUserTokensIn).not.toHaveBeenCalled();
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
   });
 
   it('uses STAFF_UPDATE when isActive changes along with other fields', async () => {
-    const { service, audit, refreshTokens } = setup();
+    const { service, audit, refreshTokens, gateway } = setup();
     await service.update(STAFF_ID, { isActive: false, zalo: 'an' }, ADMIN);
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: AuditAction.STAFF_UPDATE }),
       expect.anything(),
     );
     expect(refreshTokens.revokeUserTokensIn).toHaveBeenCalled();
+    expect(gateway.disconnectUser).toHaveBeenCalledWith(STAFF_ID);
+  });
+
+  it('does not disconnect sockets when the update fails', async () => {
+    const { service, tx, gateway } = setup();
+    tx.adminUser.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect((await errorOf(service.update(STAFF_ID, { isActive: false }, ADMIN))).code).toBe(
+      ErrorCode.NOT_FOUND,
+    );
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
   });
 });
 
@@ -247,11 +276,12 @@ describe('StaffService not found', () => {
 });
 
 describe('StaffService id case', () => {
-  it('uses the lowercase id for the token lock, the guard cache and the audit row', async () => {
-    const { service, tx, users, audit } = setup();
+  it('uses the lowercase id for the token lock, the guard cache, the socket room and the audit row', async () => {
+    const { service, tx, users, audit, gateway } = setup();
     await service.update(STAFF_ID.toUpperCase(), { isActive: false }, ADMIN);
     expect(tx.$executeRaw).toHaveBeenCalledWith(expect.anything(), expect.anything(), STAFF_ID);
     expect(users.invalidate).toHaveBeenCalledWith(STAFF_ID);
+    expect(gateway.disconnectUser).toHaveBeenCalledWith(STAFF_ID);
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ entityId: STAFF_ID }),
       expect.anything(),
@@ -259,10 +289,11 @@ describe('StaffService id case', () => {
   });
 
   it('removes and resets with the lowercase id', async () => {
-    const { service, users, refreshTokens } = setup();
+    const { service, users, refreshTokens, gateway } = setup();
     await service.resetPassword(STAFF_ID.toUpperCase());
     await service.remove(STAFF_ID.toUpperCase(), ADMIN);
     expect(users.invalidate.mock.calls).toEqual([[STAFF_ID], [STAFF_ID]]);
+    expect(gateway.disconnectUser.mock.calls).toEqual([[STAFF_ID]]);
     expect(
       refreshTokens.revokeUserTokensIn.mock.calls.map((call) => (call as unknown[])[1]),
     ).toEqual([STAFF_ID, STAFF_ID]);
@@ -271,7 +302,7 @@ describe('StaffService id case', () => {
 
 describe('StaffService.resetPassword', () => {
   it('returns a 12-character password, revokes tokens and audits only mustChangePassword', async () => {
-    const { service, audit, steps, tx } = setup();
+    const { service, audit, steps, tx, gateway } = setup();
     const { tempPassword } = await service.resetPassword(STAFF_ID);
     expect(tempPassword).toHaveLength(12);
     expect(tx.adminUser.updateMany).toHaveBeenCalledWith({
@@ -287,13 +318,15 @@ describe('StaffService.resetPassword', () => {
       expect.anything(),
     );
     expect(JSON.stringify(audit.log.mock.calls)).not.toContain(tempPassword);
+    // Reset mật khẩu không ngắt socket (Story 5.2): lần bắt tay sau mới bị MUST_CHANGE_PASSWORD.
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
     expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
   });
 });
 
 describe('StaffService.remove', () => {
   it('answers STAFF_HAS_CUSTOMERS with the count and changes nothing', async () => {
-    const { service, tx, users } = setup();
+    const { service, tx, users, gateway } = setup();
     tx.customer.count.mockResolvedValueOnce(2);
     const err = await errorOf(service.remove(STAFF_ID, ADMIN));
     expect(err.code).toBe(ErrorCode.STAFF_HAS_CUSTOMERS);
@@ -305,10 +338,11 @@ describe('StaffService.remove', () => {
     });
     expect(tx.adminUser.updateMany).not.toHaveBeenCalled();
     expect(users.invalidate).not.toHaveBeenCalled();
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
   });
 
-  it('soft-deletes at the clock time, revokes tokens and audits', async () => {
-    const { service, tx, audit, steps } = setup();
+  it('soft-deletes at the clock time, revokes tokens, audits and disconnects sockets after commit', async () => {
+    const { service, tx, audit, steps, gateway } = setup();
     await service.remove(STAFF_ID, ADMIN);
     expect(tx.adminUser.updateMany).toHaveBeenCalledWith({
       where: { id: STAFF_ID, role: 'STAFF', deletedAt: null },
@@ -322,7 +356,17 @@ describe('StaffService.remove', () => {
       }),
       expect.anything(),
     );
-    expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
+    expect(steps).toEqual([
+      'begin',
+      'lock',
+      'update',
+      'revoke',
+      'audit',
+      'commit',
+      'invalidate',
+      'disconnect',
+    ]);
+    expect(gateway.disconnectUser).toHaveBeenCalledWith(STAFF_ID);
   });
 });
 

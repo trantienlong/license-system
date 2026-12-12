@@ -23,6 +23,7 @@ import { parseUuid } from '../../common/validation/uuid';
 import { AdminRole, OrderStatus, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RefreshTokensService, lockUserTokens } from '../admin-auth/refresh-tokens.service';
+import { NotificationsGateway } from '../notifications/notifications.gateway';
 
 const STAFF_SELECT = {
   id: true,
@@ -130,6 +131,8 @@ function pick(source: EditableFields, keys: readonly EditableKey[]): Partial<Edi
  * Quản lý nhân viên (FR-10 đến FR-12, FR-14). Chỉ thao tác trên tài khoản STAFF chưa xóa; còn lại
  * 404. Tắt, xóa, reset mật khẩu thu hồi mọi refresh token trong cùng transaction (đã giữ
  * `lockUserTokens`), rồi xóa cache của `JwtAdminGuard` sau commit để access token cũ bị chặn ngay.
+ * Tắt và xóa còn ngắt ngay mọi socket thông báo của nhân viên (FR-06, Story 5.2); reset mật khẩu
+ * không ngắt.
  * Đếm khách theo điều kiện của `CustomerScopeService` với người gọi (`user`, luôn là ADMIN vì
  * controller chỉ cho ADMIN).
  */
@@ -142,6 +145,7 @@ export class StaffService {
     private readonly refreshTokens: RefreshTokensService,
     private readonly users: AdminUserCache,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly notificationsGateway: NotificationsGateway,
   ) {}
 
   /** Trang nhân viên, mới tạo trước, kèm số liệu (chỉ tính cho các nhân viên của trang). */
@@ -229,7 +233,8 @@ export class StaffService {
 
   /**
    * Sửa các trường gửi lên. Không có gì đổi thì không ghi DB, không ghi nhật ký. Chỉ đổi
-   * `isActive` thì ghi `STAFF_ACTIVATE` / `STAFF_DEACTIVATE`; tắt thì thu hồi mọi refresh token.
+   * `isActive` thì ghi `STAFF_ACTIVATE` / `STAFF_DEACTIVATE`; tắt thì thu hồi mọi refresh token và
+   * ngắt socket sau commit.
    */
   async update(rawId: string, input: StaffUpdate, user: AdminMe): Promise<StaffItem> {
     const id = parseStaffId(rawId);
@@ -272,6 +277,9 @@ export class StaffService {
     });
 
     this.users.invalidate(id);
+    if (deactivating) {
+      this.notificationsGateway.disconnectUser(id);
+    }
     return this.withStats(row, user);
   }
 
@@ -352,6 +360,7 @@ export class StaffService {
     });
 
     this.users.invalidate(id);
+    this.notificationsGateway.disconnectUser(id);
   }
 
   /** `id` đã qua `parseStaffId`. */

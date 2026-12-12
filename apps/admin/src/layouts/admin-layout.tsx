@@ -1,8 +1,9 @@
-import { Button, Dropdown, Layout, Menu, theme, Typography, type MenuProps } from 'antd';
+import { Button, Dropdown, Flex, Layout, Menu, theme, Typography, type MenuProps } from 'antd';
 import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useLogout } from '../api/admin-auth';
 import { CHANGE_PASSWORD_PATH } from '../auth/require-auth';
+import { NotificationBell } from '../components/notification-bell';
 import { useMe } from '../hooks/use-me';
 import { menuItems, pageForPath, submenuKeyForPath } from '../navigation';
 
@@ -18,7 +19,10 @@ const userMenuItems: MenuProps['items'] = [
   { key: LOGOUT_KEY, label: 'Đăng xuất' },
 ];
 
-/** Khung web admin (UX mục 2): header cố định, sidebar theo vai trò, nội dung trang. */
+/**
+ * Khung web admin (UX mục 2): header cố định (chuông thông báo trước menu người dùng), sidebar theo
+ * vai trò, nội dung trang. Socket thông báo sống cùng chuông, tức cùng khung này.
+ */
 export function AdminLayout() {
   const me = useMe();
   const location = useLocation();
@@ -69,11 +73,14 @@ export function AdminLayout() {
         <Typography.Text strong style={{ fontSize: 18 }}>
           License Admin
         </Typography.Text>
-        <Dropdown menu={{ items: userMenuItems, onClick: onUserMenuClick }} trigger={['click']}>
-          <Button type="text" loading={logout.isPending}>
-            {me.fullName} ▾
-          </Button>
-        </Dropdown>
+        <Flex align="center" gap={8}>
+          <NotificationBell />
+          <Dropdown menu={{ items: userMenuItems, onClick: onUserMenuClick }} trigger={['click']}>
+            <Button type="text" loading={logout.isPending}>
+              {me.fullName} ▾
+            </Button>
+          </Dropdown>
+        </Flex>
       </Header>
       <Layout>
         <Sider

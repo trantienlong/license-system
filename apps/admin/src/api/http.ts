@@ -48,7 +48,7 @@ function bearer(token: string): string {
 }
 
 /** Server từ chối refresh token (401 / 403): phiên không còn dùng được. */
-function rejectsSession(err: unknown): boolean {
+export function rejectsSession(err: unknown): boolean {
   const status = axios.isAxiosError(err) ? err.response?.status : undefined;
   return status === 401 || status === 403;
 }
@@ -77,7 +77,7 @@ export function signOutSession(): void {
  * Server báo phải đổi mật khẩu (403 `MUST_CHANGE_PASSWORD`, ví dụ vừa bị reset mật khẩu): bật cờ
  * của người dùng trong store, `RequireAuth` đưa sang `/change-password`.
  */
-function markMustChangePassword(): void {
+export function markMustChangePassword(): void {
   const { me, setMe } = useAuthStore.getState();
   if (me && !me.mustChangePassword) {
     setMe({ ...me, mustChangePassword: true });

@@ -91,6 +91,10 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | qrcode · @types/qrcode (Story 2.8) | 1.5.4 · 1.5.6 | – |
 | jsqr · pngjs · @types/pngjs (Story 2.8, devDependency của api; ngoài danh sách mục này: giải mã ảnh QR PNG trong test để so với chuỗi EMVCo) | 1.4.0 · 7.0.0 · 6.0.5 | – |
 | autocannon · @types/autocannon (Story 3.3, devDependency của api; ngoài danh sách: đo tải check / heartbeat NFR-02, chạy bằng `pnpm --filter api test:load`, không nằm trong `pnpm test`) | 9.0.0 · 7.12.7 | – |
+| @nestjs/websockets · @nestjs/platform-socket.io (Story 5.2) | 11.2.12 · 11.2.12 | Cùng bản NestJS core (xem mục định dạng module) |
+| socket.io (Story 5.2, api; ngoài danh sách: import kiểu `Server` / `Socket` cho gateway và `AdminIoAdapter`) | 4.8.3 | Ghim đúng bản `@nestjs/platform-socket.io` 11.2.12 kéo về để chỉ có một bản |
+| socket.io-client (Story 5.2: admin; devDependency của api để e2e kết nối gateway như web admin) | 4.8.4 | – |
+| @ant-design/icons (Story 5.2, admin; ngoài danh sách: icon chuông và icon theo loại thông báo, UX 3.11) | 6.3.4 | Ghim đúng bản antd 6.7.2 đang kéo về để chỉ có một bản |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -321,6 +325,7 @@ model Customer {
   orders     Order[]
   devices    Device[]
   sessions   ClientSession[]
+  notifications Notification[]
 
   @@index([ownerId, deletedAt])
   @@index([expiresAt])
@@ -481,6 +486,9 @@ model Notification {
   readAt      DateTime? @db.Timestamptz(3)
   createdAt   DateTime         @default(now()) @db.Timestamptz(3)
   recipient   AdminUser        @relation(fields: [recipientId], references: [id])
+  // Story 5.2: lọc theo phạm vi khách của người nhận và trả `customer` qua quan hệ; xóa vĩnh viễn khách
+  // (Story 7.1) thì thông báo của khách đi theo.
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: Cascade)
   @@unique([recipientId, dedupeKey])
   @@index([recipientId, readAt, createdAt])
 }

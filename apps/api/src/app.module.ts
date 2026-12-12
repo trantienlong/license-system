@@ -18,6 +18,7 @@ import { CustomersModule } from './modules/customers/customers.module';
 import { DiscountCodesModule } from './modules/discount-codes/discount-codes.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PlansModule } from './modules/plans/plans.module';
 import { SettingsModule } from './modules/settings/settings.module';
@@ -49,6 +50,7 @@ import { PrismaModule } from './prisma/prisma.module';
     VietqrModule,
     LicenseModule,
     ClientAuthModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

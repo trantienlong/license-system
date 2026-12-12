@@ -11,6 +11,7 @@ import {
   ADMIN_ME,
   STAFF_ME,
   apiError,
+  isNotificationRequest,
   mockApi,
   renderApp,
   type FakeApi,
@@ -529,8 +530,9 @@ describe('CustomerDetailPage', () => {
   it('loads the audit tab only when opened, with Vietnamese action labels and a before / after table', async () => {
     const api = await renderLoaded();
 
-    // Các tab khung không gọi API.
-    const before = api.calls.length;
+    // Các tab khung không gọi API (bỏ qua request của chuông thông báo trên header).
+    const pageCalls = () => api.calls.filter((call) => !isNotificationRequest(call)).length;
+    const before = pageCalls();
     for (const label of [
       'Giao dịch',
       'Thiết bị',
@@ -544,7 +546,7 @@ describe('CustomerDetailPage', () => {
       );
       expect(screen.getAllByText(PLACEHOLDER_TEXT).length).toBeGreaterThan(0);
     }
-    expect(api.calls.length).toBe(before);
+    expect(pageCalls()).toBe(before);
     expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Nhật ký' }));

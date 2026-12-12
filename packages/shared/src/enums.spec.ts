@@ -4,6 +4,8 @@ import {
   CustomerStatus,
   DiscountType,
   DurationUnit,
+  NOTIFICATION_TYPE_LABELS,
+  NotificationType,
   OrderStatus,
   OrderType,
   PaymentMethod,
@@ -108,5 +110,33 @@ describe('PaymentMethod', () => {
   it('is usable as a type', () => {
     const method: PaymentMethod = PaymentMethod.CASH;
     expect(Object.values(PaymentMethod)).toContain(method);
+  });
+});
+
+describe('NotificationType', () => {
+  it('has exactly the five Prisma values, with values equal to keys', () => {
+    expect(NotificationType).toEqual({
+      EXPIRING_SOON: 'EXPIRING_SOON',
+      EXPIRED: 'EXPIRED',
+      ORDER_COMPLETED_BY_STAFF: 'ORDER_COMPLETED_BY_STAFF',
+      ORDER_PENDING_LONG: 'ORDER_PENDING_LONG',
+      SYSTEM: 'SYSTEM',
+    });
+  });
+
+  it('is usable as a type', () => {
+    const type: NotificationType = NotificationType.EXPIRED;
+    expect(Object.values(NotificationType)).toContain(type);
+  });
+
+  it('has a frozen, non-empty Vietnamese label for every type', () => {
+    expect(Object.keys(NOTIFICATION_TYPE_LABELS).sort()).toEqual(
+      Object.values(NotificationType).sort(),
+    );
+    for (const type of Object.values(NotificationType)) {
+      expect(NOTIFICATION_TYPE_LABELS[type].trim()).not.toBe('');
+    }
+    expect(NOTIFICATION_TYPE_LABELS.EXPIRING_SOON).toBe('Sắp hết hạn');
+    expect(Object.isFrozen(NOTIFICATION_TYPE_LABELS)).toBe(true);
   });
 });

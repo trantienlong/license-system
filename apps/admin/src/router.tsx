@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import { Route, Routes } from 'react-router';
 import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/require-auth';
 import { RequireRole } from './auth/require-role';
+import { ALL_NOTIFICATIONS_PATH } from './components/notification-bell';
 import { AdminLayout } from './layouts/admin-layout';
 import { PAGES, type AppPage } from './navigation';
 import { AuditPage } from './pages/audit/audit-page';
@@ -59,6 +60,11 @@ export function AppRoutes() {
           {PAGES.filter((page) => !page.adminOnly).map(pageRoute)}
           {/* Trang con: menu chọn mục cha theo `pageForPath` (`/customers/:id` → Khách hàng). */}
           <Route path="/customers/:id" element={<CustomerDetailPage />} />
+          {/* Ngoài menu (UX mục 2), mở từ [Xem tất cả] của chuông. Story 5.3 thay bằng trang thật. */}
+          <Route
+            path={ALL_NOTIFICATIONS_PATH}
+            element={<PlaceholderPage title="Tất cả thông báo" />}
+          />
           <Route element={<RequireRole roles={ADMIN_ONLY} />}>
             {PAGES.filter((page) => page.adminOnly).map(pageRoute)}
           </Route>
