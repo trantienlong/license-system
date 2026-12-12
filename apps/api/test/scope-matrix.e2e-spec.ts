@@ -1,9 +1,14 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { OrderStatus, PaymentMethod } from '../src/generated/prisma/client';
+import { FILE_STORAGE, type FileStorage } from '../src/modules/files/file-storage';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
 import { createTestApp } from './support/create-test-app';
+import { rgbaPng } from './support/png-images';
 import { createCustomer, createDiscountCode, createOrder, createPlan } from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
@@ -78,6 +83,8 @@ interface Fixtures {
   orderToVoid: string;
   /** Đơn hoàn tất của khách A có số phiếu thu, đích của phiếu thu PDF (Story 2.13). */
   orderCompletedA: string;
+  /** Đơn hoàn tất của khách A có ảnh biên lai PNG đã ghi, đích của ảnh biên lai (Story 2.12). */
+  orderWithImageA: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -363,6 +370,21 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+  // Lịch sử giao dịch (Story 2.12): chỉ đọc, theo phạm vi. Danh sách đơn trả 200 cho mọi vai trò
+  // (STAFF chỉ thấy đơn của khách mình, nội dung kiểm ở orders-list.e2e-spec.ts); lịch sử của một
+  // khách, một đơn và ảnh biên lai ngoài phạm vi nhận 404.
+  ...rows('GET', '/api/admin/customers/:customerA/orders', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/orders', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/orders/:orderA', { staffA: 200, staffB: 404, admin: 200 }),
+  ...rows('GET', '/api/admin/orders/:orderWithImageA/receipt-image', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
   ...rows('GET', '/api/admin/vietqr/preview.png?bin=970436&accountNo=0123456789', {
     staffA: 403,
     staffB: 403,
@@ -389,8 +411,14 @@ describe('Scope matrix (e2e)', () => {
   let app: NestExpressApplication;
   let actors: ScopeActors;
   let fx: Fixtures;
+  let uploadDir: string;
+  const originalUploadDir = process.env.UPLOAD_DIR;
 
   beforeAll(async () => {
+    // Ảnh biên lai của fixture ghi dưới một `UPLOAD_DIR` tạm, không để file trong `uploads/`. ENV đọc
+    // process.env khi app được dựng, nên phải đặt trước createTestApp.
+    uploadDir = await mkdtemp(join(tmpdir(), 'license-scope-matrix-e2e-'));
+    process.env.UPLOAD_DIR = uploadDir;
     app = await createTestApp();
     const prisma = app.get(PrismaService);
     actors = await createScopeActors(app);
@@ -474,6 +502,17 @@ describe('Scope matrix (e2e)', () => {
       paymentMethod: PaymentMethod.BANK_TRANSFER,
       confirmedById: actors.staffA.id,
     });
+    const imageKey = 'receipts/scope-matrix.png';
+    await app.get<FileStorage>(FILE_STORAGE).put(imageKey, rgbaPng());
+    const orderWithImageA = await createOrder(prisma, {
+      customerId: customerA.id,
+      createdById: actors.staffA.id,
+      status: OrderStatus.COMPLETED,
+      paidAt: new Date('2030-01-16T03:00:00.000Z'),
+      paymentMethod: PaymentMethod.BANK_TRANSFER,
+      confirmedById: actors.staffA.id,
+      receiptImageKey: imageKey,
+    });
     fx = {
       staff: staff.id,
       staffToDelete: staffToDelete.id,
@@ -494,11 +533,18 @@ describe('Scope matrix (e2e)', () => {
       customerWithVoid: customerWithVoid.id,
       orderToVoid: orderToVoid.id,
       orderCompletedA: orderCompletedA.id,
+      orderWithImageA: orderWithImageA.id,
     };
   });
 
   afterAll(async () => {
     await app.close();
+    await rm(uploadDir, { recursive: true, force: true });
+    if (originalUploadDir === undefined) {
+      delete process.env.UPLOAD_DIR;
+    } else {
+      process.env.UPLOAD_DIR = originalUploadDir;
+    }
   });
 
   const clientOf = (role: Role): ScopeClient =>

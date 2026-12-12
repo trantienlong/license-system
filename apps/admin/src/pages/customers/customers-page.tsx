@@ -4,7 +4,6 @@ import {
   CustomerStatusFilter,
   DEFAULT_CUSTOMER_SORT,
   DEFAULT_PAGE_SIZE,
-  type AdminMe,
   type CustomerCounts,
   type CustomerListItem,
   type CustomerListQueryInput,
@@ -32,10 +31,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useCustomers } from '../../api/customers';
 import { usePlans } from '../../api/plans';
-import { useStaffList } from '../../api/staff';
 import { CUSTOMER_STATUS_LABELS } from '../../components/customer-color';
 import { DateTimeText } from '../../components/date-time-text';
 import { DaysLeftTag } from '../../components/days-left-tag';
+import { StaffSelect } from '../../components/staff-select';
 import { StatusTag } from '../../components/status-tag';
 import { useMe } from '../../hooks/use-me';
 import { useWarnDays } from '../../hooks/use-warn-days';
@@ -56,8 +55,6 @@ const SEARCH_PLACEHOLDER = 'Tìm theo mã, tên, username, SĐT';
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const DATE_FORMAT = 'DD/MM/YYYY';
 const QUERY_DATE_FORMAT = 'YYYY-MM-DD';
-/** Số nhân viên tối đa của ô lọc Người phụ trách (một trang `GET /staff`). */
-const OWNER_OPTIONS_PAGE_SIZE = 100;
 
 /** Thẻ lọc nhanh: Tất cả, rồi từng bộ lọc trạng thái theo thứ tự UX 3.3. */
 const ALL = 'ALL';
@@ -117,34 +114,6 @@ function toQuery(
 function quickFilterLabel(filter: QuickFilter, counts: CustomerCounts | undefined): string {
   const label = QUICK_FILTER_LABELS[filter];
   return counts ? `${label} (${counts[filter]})` : label;
-}
-
-interface OwnerSelectProps {
-  me: AdminMe;
-  value: string | undefined;
-  onChange: (ownerId: string | undefined) => void;
-}
-
-/** Ô lọc Người phụ trách (chỉ ADMIN): chính mình và các nhân viên. Chỉ render cho ADMIN. */
-function OwnerSelect({ me, value, onChange }: OwnerSelectProps) {
-  const staff = useStaffList({ page: 1, pageSize: OWNER_OPTIONS_PAGE_SIZE });
-  const options = [
-    { value: me.id, label: me.fullName },
-    ...(staff.data?.items ?? []).map((item) => ({ value: item.id, label: item.fullName })),
-  ];
-  return (
-    <Select
-      aria-label="Người phụ trách"
-      allowClear
-      showSearch={{ optionFilterProp: 'label' }}
-      placeholder="Người phụ trách"
-      options={options}
-      loading={staff.isLoading}
-      value={value}
-      onChange={(ownerId?: string) => onChange(ownerId)}
-      style={{ width: 200 }}
-    />
-  );
 }
 
 /**
@@ -334,8 +303,9 @@ export function CustomersPage() {
           style={{ width: 180 }}
         />
         {isAdmin && me && (
-          <OwnerSelect
+          <StaffSelect
             me={me}
+            label="Người phụ trách"
             value={filters.ownerId}
             onChange={(ownerId) => updateFilters({ ownerId })}
           />

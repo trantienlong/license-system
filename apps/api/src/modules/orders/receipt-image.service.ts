@@ -15,10 +15,17 @@ const RECEIPT_EXTENSIONS: Readonly<Record<ImageType, string>> = {
   'image/webp': 'webp',
 };
 
+/** Ảnh biên lai đã lưu: nội dung và loại ảnh theo magic bytes (làm `Content-Type`). */
+export interface ReceiptImage {
+  data: Buffer;
+  contentType: ImageType;
+}
+
 /**
  * Ảnh biên lai khi xác nhận đã thu (Story 2.9, architecture 6.4): kiểm tra loại theo magic bytes
  * (JPEG, PNG, WebP), ghi qua `FileStorage` trước khi mở transaction với khóa do server sinh
- * (`receipts/<uuid>.<đuôi>`), và xóa file khi phần việc sau đó lỗi, để không còn file mồ côi.
+ * (`receipts/<uuid>.<đuôi>`), và xóa file khi phần việc sau đó lỗi, để không còn file mồ côi. Đọc lại
+ * ảnh cho `GET /orders/:id/receipt-image` (Story 2.12) bằng `read`.
  */
 @Injectable()
 export class ReceiptImageService {
@@ -49,6 +56,19 @@ export class ReceiptImageService {
       await this.deleteQuietly(key);
       throw err;
     }
+  }
+
+  /**
+   * Ảnh của `key` và loại ảnh theo magic bytes. Không có file, hoặc nội dung không phải ảnh JPEG / PNG
+   * / WebP (không dựa vào đuôi của khóa): null.
+   */
+  async read(key: string): Promise<ReceiptImage | null> {
+    const data = await this.storage.get(key);
+    if (data === null) {
+      return null;
+    }
+    const contentType = detectImageType(data);
+    return contentType === null ? null : { data, contentType };
   }
 
   /** Xóa file, lỗi chỉ ghi log cảnh báo (không có nội dung file trong log). */

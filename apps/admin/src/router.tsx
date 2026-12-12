@@ -13,6 +13,7 @@ import { DiscountsPage } from './pages/discounts/discounts-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
+import { OrdersPage } from './pages/orders/orders-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
 import { PlansPage } from './pages/plans/plans-page';
 import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
@@ -26,6 +27,7 @@ const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/audit': AuditPage,
   '/customers': CustomersPage,
   '/discounts': DiscountsPage,
+  '/orders': OrdersPage,
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,

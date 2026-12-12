@@ -25,6 +25,7 @@ import {
   type CustomerTempPassword,
   type CustomerTransferOwnerResult,
   type CustomerTrialDays,
+  type OrderListItem,
   type Paginated,
 } from '@license-system/shared';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
@@ -32,6 +33,8 @@ import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import type { MemoryFile } from '../files/uploaded-file';
+import { CustomerOrdersQueryDto } from '../orders/dto/order.dto';
+import { OrderListService } from '../orders/order-list.service';
 import {
   CustomerAuditQueryDto,
   CustomerCreateDto,
@@ -52,7 +55,10 @@ import { CustomersService } from './customers.service';
 @Controller('admin/customers')
 @UseGuards(JwtAdminGuard, RolesGuard)
 export class CustomersController {
-  constructor(private readonly customers: CustomersService) {}
+  constructor(
+    private readonly customers: CustomersService,
+    private readonly orderList: OrderListService,
+  ) {}
 
   @Get()
   list(@Query() query: CustomerListQueryDto, @CurrentUser() me: AdminMe): Promise<CustomerList> {
@@ -174,5 +180,18 @@ export class CustomersController {
     @CurrentUser() me: AdminMe,
   ): Promise<Paginated<AuditLogItem>> {
     return this.customers.auditLog(id, query, me);
+  }
+
+  /**
+   * Lịch sử giao dịch của khách (Story 2.12, FR-51): mọi đơn của khách, mới nhất trước, có phân trang,
+   * cùng dạng dòng của `GET /orders`. Chỉ đọc.
+   */
+  @Get(':id/orders')
+  orders(
+    @Param('id') id: string,
+    @Query() query: CustomerOrdersQueryDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<Paginated<OrderListItem>> {
+    return this.orderList.listForCustomer(id, query, me);
   }
 }

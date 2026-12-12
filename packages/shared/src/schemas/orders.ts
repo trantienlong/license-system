@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { DurationUnit, type OrderStatus, type OrderType, PaymentMethod } from '../enums';
+import { DurationUnit, OrderStatus, type OrderType, PaymentMethod } from '../enums';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, isCalendarDate } from './audit-logs';
 import { DISCOUNT_CODE_MAX_LENGTH } from './discount-codes';
 import { intInRange, optionalText, reasonText, trimmedText } from './fields';
 import {
@@ -308,4 +309,85 @@ export interface OrderQuoteResult {
   prevExpiresAt: string | null;
   /** Hạn sau khi đơn được xác nhận nếu xác nhận ngay bây giờ: 23:59:59 giờ VN. */
   newExpiresAt: string;
+}
+
+/** Nhãn tiếng Việt của trạng thái đơn (Story 2.12: bảng Giao dịch, trang Đơn hàng, ô lọc). */
+export const ORDER_STATUS_LABELS: Readonly<Record<OrderStatus, string>> = Object.freeze({
+  PENDING: 'Chờ thanh toán',
+  COMPLETED: 'Hoàn tất',
+  CANCELLED: 'Đã hủy',
+  VOIDED: 'Đã hủy giao dịch',
+});
+
+/** Nhãn tiếng Việt của loại đơn. */
+export const ORDER_TYPE_LABELS: Readonly<Record<OrderType, string>> = Object.freeze({
+  NEW: 'Mua mới',
+  RENEWAL: 'Gia hạn',
+});
+
+/** Mốc thời gian mà bộ lọc khoảng ngày của `GET /orders` so: ngày tạo đơn hoặc ngày nhận tiền. */
+export const ORDER_DATE_FIELDS = ['createdAt', 'paidAt'] as const;
+export type OrderDateField = (typeof ORDER_DATE_FIELDS)[number];
+
+const calendarDate = z
+  .string()
+  .refine(isCalendarDate, { error: 'Ngày không hợp lệ, cần dạng YYYY-MM-DD.' });
+
+/**
+ * Query của `GET /orders` (Story 2.12, FR-53), dùng chung cho bộ lọc trang Đơn hàng. Số trang nhận
+ * chuỗi (query string) rồi đổi sang số. `from`, `to` là ngày theo giờ VN, tính cả hai đầu, so theo
+ * `dateField` (mặc định ngày tạo; đơn chưa thu không khớp khi lọc theo ngày thu). `createdById` chỉ có
+ * tác dụng với ADMIN (STAFF luôn chỉ thấy đơn của khách mình phụ trách). Khóa lạ bị bỏ.
+ */
+export const orderListQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+    status: z.enum(OrderStatus).optional(),
+    planId: z.uuid().toLowerCase().optional(),
+    createdById: z.uuid().toLowerCase().optional(),
+    dateField: z.enum(ORDER_DATE_FIELDS).default('createdAt'),
+    from: calendarDate.optional(),
+    to: calendarDate.optional(),
+  })
+  .refine((query) => !query.from || !query.to || query.from <= query.to, {
+    path: ['to'],
+    error: 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.',
+  });
+export type OrderListQueryInput = z.input<typeof orderListQuerySchema>;
+export type OrderListQuery = z.output<typeof orderListQuerySchema>;
+
+/** Query của `GET /customers/:id/orders` (lịch sử giao dịch của một khách): chỉ phân trang. */
+export const customerOrdersQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+});
+export type CustomerOrdersQueryInput = z.input<typeof customerOrdersQuerySchema>;
+export type CustomerOrdersQuery = z.output<typeof customerOrdersQuerySchema>;
+
+/** Người tạo, người xác nhận của đơn (kể cả người dùng đã xóa mềm: lịch sử giữ tên). */
+export interface OrderPerson {
+  id: string;
+  fullName: string;
+}
+
+/**
+ * Một dòng của `GET /orders`, `GET /customers/:id/orders` và phản hồi của `GET /orders/:id` (Story
+ * 2.12): `OrderItem` kèm khách, tên gói, người tạo, người xác nhận và cờ có ảnh biên lai (không trả
+ * khóa ảnh). STAFF không nhận khóa `creditedToId`, `commissionRate` của đơn không tính doanh số cho
+ * chính họ (FR-106).
+ */
+export interface OrderListItem extends Omit<OrderItem, 'creditedToId' | 'commissionRate'> {
+  /** Vắng khi người gọi là STAFF và đơn không tính doanh số cho họ. */
+  creditedToId?: string | null;
+  /** Vắng khi người gọi là STAFF và đơn không tính doanh số cho họ. */
+  commissionRate?: number | null;
+  customer: { id: string; code: string; fullName: string };
+  /** Tên gói của đơn; null khi đơn tự nhập thời hạn. */
+  planName: string | null;
+  /** null khi tài khoản người tạo đã bị xóa hẳn. */
+  createdBy: OrderPerson | null;
+  /** null khi đơn chưa xác nhận (hoặc tài khoản đã bị xóa hẳn). */
+  confirmedBy: OrderPerson | null;
+  hasReceiptImage: boolean;
 }

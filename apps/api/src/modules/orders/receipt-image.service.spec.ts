@@ -122,3 +122,43 @@ describe('ReceiptImageService.run', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('disk gone'));
   });
 });
+
+describe('ReceiptImageService.read (Story 2.12)', () => {
+  it.each([
+    ['PNG', PNG, 'image/png'],
+    ['JPEG', JPEG, 'image/jpeg'],
+    ['WebP', WEBP, 'image/webp'],
+  ])('returns the stored %s bytes with their type from the magic bytes', async (_n, data, type) => {
+    const { service, storage } = setup();
+    storage.get.mockResolvedValue(data);
+
+    await expect(service.read('receipts/a.jpg')).resolves.toEqual({ data, contentType: type });
+    expect(storage.get).toHaveBeenCalledWith('receipts/a.jpg');
+  });
+
+  it('returns null when the file is gone', async () => {
+    const { service, storage } = setup();
+    storage.get.mockResolvedValue(null);
+
+    await expect(service.read('receipts/gone.png')).resolves.toBeNull();
+  });
+
+  it.each([
+    ['text', Buffer.from('not an image')],
+    ['GIF', Buffer.from('GIF89a\x01\x00', 'latin1')],
+    ['empty', Buffer.alloc(0)],
+  ])('returns null when the stored bytes are %s, not an image', async (_n, data) => {
+    const { service, storage } = setup();
+    storage.get.mockResolvedValue(data);
+
+    await expect(service.read('receipts/x.png')).resolves.toBeNull();
+  });
+
+  it('lets a storage error through', async () => {
+    const { service, storage } = setup();
+    const failure = new Error('disk gone');
+    storage.get.mockRejectedValue(failure);
+
+    await expect(service.read('receipts/x.png')).rejects.toBe(failure);
+  });
+});

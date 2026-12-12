@@ -25,6 +25,7 @@ import { formatVnDate } from '../../utils/vn-time';
 import { CustomerActions } from './customer-actions';
 import { CustomerAuditTab } from './customer-audit-tab';
 import { CustomerEditDrawer } from './customer-edit-drawer';
+import { CustomerOrdersTab } from './customer-orders-tab';
 import { RENEW_TITLE, RenewModal } from './renew-modal';
 
 const { Title, Text } = Typography;
@@ -33,14 +34,14 @@ const EMPTY = '—';
 const NOT_FOUND_TEXT = 'Không tìm thấy khách hàng.';
 const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 const INFO_TAB = 'info';
+const ORDERS_TAB = 'orders';
 const AUDIT_TAB = 'audit';
 
 /**
- * Các tab theo thứ tự UX 3.5. Giao dịch (Story 2.12), Thiết bị và Phiên đăng nhập (3.7), Lịch sử
- * đăng nhập (6.6), Sử dụng (6.5) mới có khung, chưa gọi API.
+ * Các tab khung theo thứ tự UX 3.5, giữa Giao dịch và Nhật ký: Thiết bị và Phiên đăng nhập (3.7),
+ * Lịch sử đăng nhập (6.6), Sử dụng (6.5) mới có khung, chưa gọi API.
  */
 const PLACEHOLDER_TABS = [
-  { key: 'orders', label: 'Giao dịch' },
   { key: 'devices', label: 'Thiết bị' },
   { key: 'sessions', label: 'Phiên đăng nhập' },
   { key: 'logins', label: 'Lịch sử đăng nhập' },
@@ -126,6 +127,12 @@ function CustomerView({ customer }: CustomerViewProps) {
           extra={<Button onClick={() => setEditOpen(true)}>Sửa thông tin</Button>}
         />
       ),
+    },
+    {
+      key: ORDERS_TAB,
+      label: 'Giao dịch',
+      // Chỉ gọi API lịch sử giao dịch khi tab được chọn.
+      children: tab === ORDERS_TAB ? <CustomerOrdersTab customerId={customer.id} /> : null,
     },
     ...PLACEHOLDER_TABS.map(({ key, label }) => ({
       key,

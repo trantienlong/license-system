@@ -9,6 +9,13 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  COMPLETED_ORDER,
+  CUSTOMER_ORDERS,
+  PENDING_ORDER,
+  VOIDED_ORDER,
+  CANCELLED_ORDER,
+} from '../../test-orders';
+import {
   ADMIN_ME,
   STAFF_ME,
   apiError,
@@ -54,6 +61,7 @@ const LOCKED: CustomerDetail = {
 };
 const DETAIL_URL = `/customers/${MOT.id}`;
 const AUDIT_URL = `${DETAIL_URL}/audit`;
+const ORDERS_URL = `${DETAIL_URL}/orders`;
 const TEMP_PASSWORD = 'Ab3dEf7hJk9m';
 const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 
@@ -129,6 +137,11 @@ function detailApi(overrides: Overrides = {}): FakeApi {
         return {
           status: 200,
           data: { items: AUDIT_ITEMS, total: AUDIT_ITEMS.length, page: 1, pageSize: 20 },
+        };
+      case `get ${ORDERS_URL}`:
+        return {
+          status: 200,
+          data: { items: CUSTOMER_ORDERS, total: CUSTOMER_ORDERS.length, page: 1, pageSize: 20 },
         };
       case 'get /customers':
         return {
@@ -747,13 +760,7 @@ describe('CustomerDetailPage', () => {
 
     // Các tab khung không gọi API.
     const before = api.calls.length;
-    for (const label of [
-      'Giao dịch',
-      'Thiết bị',
-      'Phiên đăng nhập',
-      'Lịch sử đăng nhập',
-      'Sử dụng',
-    ]) {
+    for (const label of ['Thiết bị', 'Phiên đăng nhập', 'Lịch sử đăng nhập', 'Sử dụng']) {
       fireEvent.click(screen.getByRole('tab', { name: label }));
       await waitFor(() =>
         expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true'),
@@ -762,6 +769,7 @@ describe('CustomerDetailPage', () => {
     }
     expect(api.calls.length).toBe(before);
     expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(0);
+    expect(callsOf(api, 'get', ORDERS_URL)).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Nhật ký' }));
     await waitFor(() => expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(1));
@@ -794,5 +802,197 @@ describe('CustomerDetailPage', () => {
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
     ).toEqual(['lockedReason', 'null', 'Nợ phí']);
+  });
+  describe('Giao dịch tab (Story 2.12)', () => {
+    /** Dòng của bảng Giao dịch chứa mã chuyển khoản `transferCode`. */
+    function orderRow(transferCode: string): HTMLElement {
+      const row = screen.getByText(transferCode).closest<HTMLElement>('tr');
+      if (!row) {
+        throw new Error(`Không thấy dòng ${transferCode}`);
+      }
+      return row;
+    }
+
+    function buttonsOf(row: HTMLElement): string[] {
+      return within(row)
+        .queryAllByRole('button')
+        .map((button) => button.textContent ?? '');
+    }
+
+    async function openOrdersTab(api: FakeApi): Promise<void> {
+      fireEvent.click(screen.getByRole('tab', { name: 'Giao dịch' }));
+      await waitFor(() => expect(callsOf(api, 'get', ORDERS_URL)).toHaveLength(1));
+      await screen.findByText(PENDING_ORDER.transferCode);
+    }
+
+    it('lists the four orders newest first with every column, VND amounts and VN times (TCCN 1)', async () => {
+      const api = await renderLoaded();
+
+      // Chưa mở tab thì chưa gọi API lịch sử giao dịch.
+      expect(callsOf(api, 'get', ORDERS_URL)).toHaveLength(0);
+      await openOrdersTab(api);
+      expect(callsOf(api, 'get', ORDERS_URL)[0]!.params).toEqual({ page: 1, pageSize: 20 });
+
+      const table = orderRow(PENDING_ORDER.transferCode).closest('table')!;
+      expect(
+        within(table)
+          .getAllByRole('columnheader')
+          .map((th) => th.textContent),
+      ).toEqual([
+        'Ngày',
+        'Loại',
+        'Gói / thời hạn',
+        'Giá gốc',
+        'Giảm giá',
+        'Thực thu',
+        'Mã CK',
+        'Người tạo',
+        'Người xác nhận',
+        'Hạn trước → hạn sau',
+        'Ảnh biên lai',
+        'Trạng thái',
+        'Thao tác',
+      ]);
+      const codes = within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.querySelectorAll('td')[6]?.textContent);
+      expect(codes).toEqual(CUSTOMER_ORDERS.map((order) => order.transferCode));
+
+      // Chữ của từng ô; `formatVnd` dùng khoảng trắng không ngắt, đổi về dấu cách để so.
+      const cells = (transferCode: string) =>
+        [...orderRow(transferCode).querySelectorAll('td')].map((td) =>
+          td.textContent?.replace(/\u00a0/g, ' '),
+        );
+      // Cột Thao tác (cuối) kiểm riêng theo nút.
+      expect(cells(COMPLETED_ORDER.transferCode).slice(0, 12)).toEqual([
+        '12/12/2026 10:00Thu: 12/12/2026 11:30',
+        'Gia hạn',
+        'Gói 1 tháng',
+        '500.000 ₫',
+        '50.000 ₫',
+        '450.000 ₫',
+        'LIC0DONE2',
+        STAFF_ME.fullName,
+        ADMIN_ME.fullName,
+        '03/01/2027 → 03/02/2027',
+        'Có',
+        'Hoàn tất',
+      ]);
+      expect(cells(PENDING_ORDER.transferCode).slice(0, 12)).toEqual([
+        '11/12/2026 10:00',
+        'Gia hạn',
+        'Gói 1 tháng',
+        '500.000 ₫',
+        '0 ₫',
+        '—',
+        'LIC0PEND1',
+        STAFF_ME.fullName,
+        '—',
+        '—',
+        '—',
+        'Chờ thanh toán',
+      ]);
+      expect(cells(VOIDED_ORDER.transferCode).slice(0, 12)).toEqual([
+        '14/12/2026 10:00Thu: 14/12/2026 10:15',
+        'Mua mới',
+        '15 ngày',
+        '120.000 ₫',
+        '0 ₫',
+        '120.000 ₫',
+        'LIC0VOID4',
+        STAFF_ME.fullName,
+        STAFF_ME.fullName,
+        'Chưa kích hoạt → 29/12/2026',
+        '—',
+        'Đã hủy giao dịch',
+      ]);
+      expect(cells(CANCELLED_ORDER.transferCode)[11]).toBe('Đã hủy');
+    });
+
+    it('shows the buttons of each status, [Hủy giao dịch] only to ADMIN (TCCN 2)', async () => {
+      const api = await renderLoaded();
+      await openOrdersTab(api);
+
+      expect(buttonsOf(orderRow(PENDING_ORDER.transferCode))).toEqual([
+        'Xem QR',
+        'Xác nhận đã thu',
+        'Hủy đơn',
+      ]);
+      expect(buttonsOf(orderRow(COMPLETED_ORDER.transferCode))).toEqual([
+        'Tải phiếu thu PDF',
+        'Hủy giao dịch',
+        'Xem ảnh biên lai',
+      ]);
+      expect(buttonsOf(orderRow(VOIDED_ORDER.transferCode))).toEqual(['Tải phiếu thu PDF']);
+      expect(buttonsOf(orderRow(CANCELLED_ORDER.transferCode))).toEqual([]);
+    });
+
+    it('hides [Hủy giao dịch] from STAFF', async () => {
+      const api = await renderLoaded(detailApi(), STAFF_ME);
+      await openOrdersTab(api);
+
+      expect(buttonsOf(orderRow(COMPLETED_ORDER.transferCode))).toEqual([
+        'Tải phiếu thu PDF',
+        'Xem ảnh biên lai',
+      ]);
+      expect(buttonsOf(orderRow(PENDING_ORDER.transferCode))).toEqual([
+        'Xem QR',
+        'Xác nhận đã thu',
+        'Hủy đơn',
+      ]);
+    });
+
+    it('says the customer has no orders yet', async () => {
+      await renderLoaded(
+        detailApi({
+          [`get ${ORDERS_URL}`]: () => ({
+            status: 200,
+            data: { items: [], total: 0, page: 1, pageSize: 20 },
+          }),
+        }),
+      );
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Giao dịch' }));
+
+      expect(await screen.findByText('Khách chưa có giao dịch nào.')).toBeInTheDocument();
+    });
+
+    it('shows the API error when the history fails to load', async () => {
+      await renderLoaded(
+        detailApi({ [`get ${ORDERS_URL}`]: () => apiError(500, ErrorCode.INTERNAL_ERROR) }),
+      );
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Giao dịch' }));
+
+      expect(await screen.findByText(ERROR_MESSAGES.INTERNAL_ERROR)).toBeInTheDocument();
+    });
+
+    it('cancels a pending order after confirming, then reloads the table and the header (TCCN 2)', async () => {
+      const cancelUrl = `/orders/${PENDING_ORDER.id}/cancel`;
+      const api = await renderLoaded(
+        detailApi({
+          [`post ${cancelUrl}`]: () => ({
+            status: 200,
+            data: { ...PENDING_ORDER, status: 'CANCELLED' },
+          }),
+        }),
+      );
+      await openOrdersTab(api);
+      const detailCalls = callsOf(api, 'get', DETAIL_URL).length;
+
+      fireEvent.click(
+        within(orderRow(PENDING_ORDER.transferCode)).getByRole('button', { name: 'Hủy đơn' }),
+      );
+      const confirm = await dialog(`Hủy đơn ${PENDING_ORDER.transferCode}?`);
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Hủy đơn' }));
+
+      expect(await screen.findByText('Đã hủy đơn.')).toBeInTheDocument();
+      expect(callsOf(api, 'post', cancelUrl)).toHaveLength(1);
+      await waitFor(() => expect(callsOf(api, 'get', ORDERS_URL)).toHaveLength(2));
+      await waitFor(() =>
+        expect(callsOf(api, 'get', DETAIL_URL).length).toBeGreaterThan(detailCalls),
+      );
+    });
   });
 });

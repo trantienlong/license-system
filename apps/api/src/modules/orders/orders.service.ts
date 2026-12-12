@@ -50,7 +50,7 @@ export const TRANSFER_CODE_LOCK_NS = 0x4f_52_44_52; // "ORDR"
 /** Số lần sinh lại tối đa khi mã chuyển khoản trùng đơn đã có. */
 export const TRANSFER_CODE_MAX_ATTEMPTS = 10;
 
-const ORDER_SELECT = {
+export const ORDER_SELECT = {
   id: true,
   customerId: true,
   transferCode: true,
@@ -82,7 +82,7 @@ const ORDER_SELECT = {
   voidReason: true,
 } as const satisfies Prisma.OrderSelect;
 
-type OrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
+export type OrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
 
 /** Năm cột của khách mà xác nhận chụp vào `prevState` và void khôi phục lại. */
 const SNAPSHOT_CUSTOMER_SELECT = {
@@ -244,7 +244,7 @@ function validationError(fields: ValidationFieldError[]): AppException {
   return new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, { fields });
 }
 
-function toOrderItem(row: OrderRow): OrderItem {
+export function toOrderItem(row: OrderRow): OrderItem {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),

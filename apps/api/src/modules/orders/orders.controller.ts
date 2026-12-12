@@ -19,8 +19,10 @@ import {
   type AdminMe,
   type OrderConfirmPreview,
   type OrderItem,
+  type OrderListItem,
   type OrderPaymentInfo,
   type OrderQuoteResult,
+  type Paginated,
   RECEIPT_IMAGE_MAX_BYTES,
 } from '@license-system/shared';
 import type { Response } from 'express';
@@ -34,9 +36,11 @@ import {
   OrderConfirmDto,
   OrderCreateDto,
   OrderCreateQueryDto,
+  OrderListQueryDto,
   OrderQuoteDto,
   OrderVoidDto,
 } from './dto/order.dto';
+import { OrderListService } from './order-list.service';
 import { OrderPaymentService } from './order-payment.service';
 import { OrdersService } from './orders.service';
 
@@ -59,9 +63,24 @@ const ReceiptImageInterceptor = FileInterceptor('receiptImage', {
 export class OrdersController {
   constructor(
     private readonly orders: OrdersService,
+    private readonly orderList: OrderListService,
     private readonly payment: OrderPaymentService,
     private readonly receipts: ReceiptsService,
   ) {}
+
+  /**
+   * Danh sách đơn trong phạm vi (Story 2.12, FR-53), mới nhất trước, có phân trang. Lọc theo
+   * `status`, `planId`, `createdById` (bỏ qua với STAFF), khoảng ngày VN `from`–`to` theo `dateField`
+   * (`createdAt` mặc định hoặc `paidAt`). STAFF không nhận `creditedToId`, `commissionRate` của đơn
+   * tính doanh số cho người khác. Chỉ đọc.
+   */
+  @Get()
+  list(
+    @Query() query: OrderListQueryDto,
+    @CurrentUser() me: AdminMe,
+  ): Promise<Paginated<OrderListItem>> {
+    return this.orderList.list(query, me);
+  }
 
   /** Báo giá: không ghi gì. Mã giảm giá không dùng được thì 422 `DISCOUNT_INVALID`. */
   @Post('quote')
@@ -154,6 +173,27 @@ export class OrdersController {
       length: pdf.length,
       disposition: `inline; filename="${fileName}"`,
     });
+  }
+
+  /**
+   * Ảnh biên lai của đơn (Story 2.12): đúng byte đã lưu, `Content-Type` theo magic bytes, không cache
+   * (dữ liệu khách). Đơn không có ảnh hoặc file đã mất: 404 như đơn không tồn tại. Chỉ đọc.
+   */
+  @Get(':id/receipt-image')
+  async receiptImage(
+    @Param('id') id: string,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { data, contentType } = await this.orderList.receiptImage(id, me);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return new StreamableFile(data, { type: contentType, length: data.length });
+  }
+
+  /** Một đơn trong phạm vi (Story 2.12), cùng dạng dòng của danh sách. Chỉ đọc. */
+  @Get(':id')
+  get(@Param('id') id: string, @CurrentUser() me: AdminMe): Promise<OrderListItem> {
+    return this.orderList.get(id, me);
   }
 
   /** Hủy đơn chờ. Đơn không còn chờ thì 409 `ORDER_NOT_PENDING`. */

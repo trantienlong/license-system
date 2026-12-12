@@ -2,7 +2,7 @@ import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import { describe, expect, it } from 'vitest';
 import { mockApi } from '../test-utils';
 import { apiErrorCode, apiErrorMessage } from '../utils/api-error';
-import { fetchImageDataUrl } from './image';
+import { fetchBlob, fetchImageDataUrl } from './image';
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
@@ -48,5 +48,38 @@ describe('fetchImageDataUrl', () => {
 
     expect(apiErrorCode(err)).toBeNull();
     expect(apiErrorMessage(err)).toBe(ERROR_MESSAGES.INTERNAL_ERROR);
+  });
+});
+
+describe('fetchBlob', () => {
+  it('gets the file as a blob with the params, as it came', async () => {
+    const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    const api = mockApi(() => ({ status: 200, data: pdf }));
+
+    const blob = await fetchBlob('/orders/x/receipt.pdf', { a: '1' });
+
+    expect(blob).toBe(pdf);
+    expect(api.calls[0]!.url).toBe('/orders/x/receipt.pdf');
+    expect(api.calls[0]!.responseType).toBe('blob');
+    expect(api.calls[0]!.params).toStrictEqual({ a: '1' });
+  });
+
+  it('reads back the JSON error body that arrives as a blob', async () => {
+    const body = {
+      error: {
+        code: ErrorCode.ORDER_NOT_COMPLETED,
+        message: ERROR_MESSAGES.ORDER_NOT_COMPLETED,
+        details: {},
+      },
+    };
+    mockApi(() => ({
+      status: 409,
+      data: new Blob([JSON.stringify(body)], { type: 'application/json' }),
+    }));
+
+    const err: unknown = await fetchBlob('/orders/x/receipt.pdf').catch((e: unknown) => e);
+
+    expect(apiErrorCode(err)).toBe(ErrorCode.ORDER_NOT_COMPLETED);
+    expect(apiErrorMessage(err)).toBe(ERROR_MESSAGES.ORDER_NOT_COMPLETED);
   });
 });

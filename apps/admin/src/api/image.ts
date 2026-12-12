@@ -30,15 +30,24 @@ async function parseBlobError(err: unknown): Promise<void> {
 }
 
 /**
- * `GET url` của một ảnh cần Bearer (không dùng thẳng URL làm `src` được), trả data URL để đặt vào
- * `img` hoặc link tải về. Lỗi có body JSON của API thì body được đọc lại trước khi ném tiếp.
+ * `GET url` của một file cần Bearer (ảnh, phiếu thu PDF: không dùng thẳng URL làm `src` / `href`
+ * được), trả nội dung dạng `Blob`. Lỗi có body JSON của API thì body được đọc lại trước khi ném tiếp,
+ * để `apiErrorMessage` báo đúng câu của API.
  */
-export async function fetchImageDataUrl(url: string, params?: object): Promise<string> {
+export async function fetchBlob(url: string, params?: object): Promise<Blob> {
   try {
     const { data } = await http.get<Blob>(url, { params, responseType: 'blob' });
-    return await readBlob(data, 'dataUrl');
+    return data;
   } catch (err) {
     await parseBlobError(err);
     throw err;
   }
+}
+
+/**
+ * `GET url` của một ảnh cần Bearer, trả data URL để đặt vào `img` hoặc link tải về. Lỗi như
+ * `fetchBlob`.
+ */
+export async function fetchImageDataUrl(url: string, params?: object): Promise<string> {
+  return readBlob(await fetchBlob(url, params), 'dataUrl');
 }

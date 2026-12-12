@@ -158,6 +158,25 @@ export interface CreateOrderInput {
   newExpiresAt?: Date | null;
   /** Ảnh chụp khách trước khi xác nhận, để void khôi phục (Story 2.11). Mặc định không có. */
   prevState?: Prisma.InputJsonValue;
+  /** Thời điểm tạo đơn (Story 2.12). Mặc định là lúc ghi (`now()` của DB). */
+  createdAt?: Date;
+  /** Mặc định `NEW`. */
+  type?: OrderType;
+  /** VND. Mặc định `amountDue + discountAmount`. */
+  listPrice?: number;
+  /** VND. Mặc định 0. */
+  discountAmount?: number;
+  /** Khóa ảnh biên lai trong FileStorage. Mặc định không có. */
+  receiptImageKey?: string | null;
+  /** % hoa hồng chốt lúc xác nhận. Mặc định null. */
+  commissionRate?: number | null;
+  /** Người hủy, thời điểm hủy đơn chờ. Mặc định null. */
+  cancelledById?: string | null;
+  cancelledAt?: Date | null;
+  /** Người, thời điểm và lý do hủy giao dịch (void). Mặc định null. */
+  voidedById?: string | null;
+  voidedAt?: Date | null;
+  voidReason?: string | null;
 }
 
 export async function createOrder(
@@ -178,6 +197,17 @@ export async function createOrder(
     prevExpiresAt = null,
     newExpiresAt = null,
     prevState,
+    createdAt,
+    type = OrderType.NEW,
+    discountAmount = 0,
+    listPrice = amountDue + discountAmount,
+    receiptImageKey = null,
+    commissionRate = null,
+    cancelledById = null,
+    cancelledAt = null,
+    voidedById = null,
+    voidedAt = null,
+    voidReason = null,
   }: CreateOrderInput,
 ): Promise<Order> {
   const n = next();
@@ -185,11 +215,12 @@ export async function createOrder(
     data: {
       transferCode: `E2E${String(n).padStart(6, '0')}`,
       customerId,
-      type: OrderType.NEW,
+      type,
       planId,
       durationValue: 1,
       durationUnit: DurationUnit.MONTH,
-      listPrice: amountDue,
+      listPrice,
+      discountAmount,
       amountDue,
       amountReceived,
       paidAt,
@@ -203,6 +234,14 @@ export async function createOrder(
       prevExpiresAt,
       newExpiresAt,
       prevState,
+      createdAt,
+      receiptImageKey,
+      commissionRate,
+      cancelledById,
+      cancelledAt,
+      voidedById,
+      voidedAt,
+      voidReason,
     },
   });
 }

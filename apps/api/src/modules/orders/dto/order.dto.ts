@@ -1,6 +1,8 @@
 import {
+  customerOrdersQuerySchema,
   orderCreateQuerySchema,
   orderCreateSchema,
+  orderListQuerySchema,
   orderPaymentSchema,
   orderQuoteSchema,
   orderVoidSchema,
@@ -10,8 +12,10 @@ import { z } from 'zod';
 import { multipartBody } from '../../../common/validation/multipart';
 
 export {
+  customerOrdersQuerySchema,
   orderCreateQuerySchema,
   orderCreateSchema,
+  orderListQuerySchema,
   orderPaymentSchema,
   orderQuoteSchema,
   orderVoidSchema,
@@ -45,3 +49,9 @@ export class OrderConfirmDto extends createZodDto(
 export class OrderVoidDto extends createZodDto(
   z.preprocess((body) => body ?? {}, orderVoidSchema),
 ) {}
+
+/** Query của `GET /orders` (Story 2.12): phân trang, trạng thái, gói, người tạo, khoảng ngày. */
+export class OrderListQueryDto extends createZodDto(orderListQuerySchema) {}
+
+/** Query của `GET /customers/:id/orders` (Story 2.12): phân trang. */
+export class CustomerOrdersQueryDto extends createZodDto(customerOrdersQuerySchema) {}

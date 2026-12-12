@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ORDER_DATE_FIELDS,
+  ORDER_STATUS_LABELS,
+  ORDER_TYPE_LABELS,
+  OrderStatus,
+  OrderType,
+  customerOrdersQuerySchema,
+  orderListQuerySchema,
   ORDER_CUSTOMER_INVALID_MESSAGE,
   PAYMENT_METHOD_LABELS,
   RECEIPT_IMAGE_MAX_BYTES,
@@ -290,5 +297,108 @@ describe('orderVoidSchema (Story 2.11)', () => {
     const long = orderVoidSchema.safeParse({ reason: 'a'.repeat(501) });
     expect(fields(long)).toEqual(['reason']);
     expect(messages(long)).toEqual(['Lý do tối đa 500 ký tự.']);
+  });
+});
+
+describe('order labels (Story 2.12)', () => {
+  it('labels every status and type in Vietnamese, frozen', () => {
+    expect(ORDER_STATUS_LABELS).toEqual({
+      PENDING: 'Chờ thanh toán',
+      COMPLETED: 'Hoàn tất',
+      CANCELLED: 'Đã hủy',
+      VOIDED: 'Đã hủy giao dịch',
+    });
+    expect(Object.keys(ORDER_STATUS_LABELS)).toEqual(Object.values(OrderStatus));
+    expect(ORDER_TYPE_LABELS).toEqual({ NEW: 'Mua mới', RENEWAL: 'Gia hạn' });
+    expect(Object.keys(ORDER_TYPE_LABELS)).toEqual(Object.values(OrderType));
+    expect(Object.isFrozen(ORDER_STATUS_LABELS)).toBe(true);
+    expect(Object.isFrozen(ORDER_TYPE_LABELS)).toBe(true);
+    expect(ORDER_DATE_FIELDS).toEqual(['createdAt', 'paidAt']);
+  });
+});
+
+describe('orderListQuerySchema (Story 2.12)', () => {
+  const STAFF_ID = '2b3c0000-0000-4000-8000-000000000002';
+
+  it('fills paging and date field defaults, dropping unknown keys', () => {
+    expect(orderListQuerySchema.parse({})).toEqual({
+      page: 1,
+      pageSize: 20,
+      dateField: 'createdAt',
+    });
+    expect(orderListQuerySchema.parse({ format: 'xlsx', customerId: CUSTOMER_ID })).toEqual({
+      page: 1,
+      pageSize: 20,
+      dateField: 'createdAt',
+    });
+  });
+
+  it('coerces paging and keeps every filter, lower-casing ids', () => {
+    expect(
+      orderListQuerySchema.parse({
+        page: '3',
+        pageSize: '50',
+        status: 'COMPLETED',
+        planId: PLAN_ID.toUpperCase(),
+        createdById: STAFF_ID.toUpperCase(),
+        dateField: 'paidAt',
+        from: '2027-01-09',
+        to: '2027-01-09',
+      }),
+    ).toEqual({
+      page: 3,
+      pageSize: 50,
+      status: 'COMPLETED',
+      planId: PLAN_ID,
+      createdById: STAFF_ID,
+      dateField: 'paidAt',
+      from: '2027-01-09',
+      to: '2027-01-09',
+    });
+  });
+
+  it('accepts one open end of the date range', () => {
+    expect(orderListQuerySchema.parse({ from: '2027-01-01' }).from).toBe('2027-01-01');
+    expect(orderListQuerySchema.parse({ to: '2027-01-31' }).to).toBe('2027-01-31');
+  });
+
+  it('reports a range that ends before it starts on to', () => {
+    const result = orderListQuerySchema.safeParse({ from: '2027-01-10', to: '2027-01-09' });
+    expect(fields(result)).toEqual(['to']);
+    expect(messages(result)).toEqual(['Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.']);
+  });
+
+  it.each([
+    ['status', { status: 'FOO' }],
+    ['status', { status: 'pending' }],
+    ['dateField', { dateField: 'x' }],
+    ['dateField', { dateField: 'updatedAt' }],
+    ['pageSize', { pageSize: '101' }],
+    ['page', { page: '0' }],
+    ['planId', { planId: 'abc' }],
+    ['createdById', { createdById: '123' }],
+    ['from', { from: '2027-02-30' }],
+    ['to', { to: '09/01/2027' }],
+  ])('rejects a bad %s', (field, input) => {
+    expect(fields(orderListQuerySchema.safeParse(input))).toEqual([field]);
+  });
+
+  it('caps pageSize at 100', () => {
+    expect(orderListQuerySchema.safeParse({ pageSize: '100' }).success).toBe(true);
+  });
+});
+
+describe('customerOrdersQuerySchema (Story 2.12)', () => {
+  it('fills paging defaults, coerces strings and drops other keys', () => {
+    expect(customerOrdersQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
+    expect(
+      customerOrdersQuerySchema.parse({ page: '2', pageSize: '5', status: 'PENDING' }),
+    ).toEqual({ page: 2, pageSize: 5 });
+  });
+
+  it('caps pageSize at 100 and rejects page 0', () => {
+    expect(customerOrdersQuerySchema.safeParse({ pageSize: '100' }).success).toBe(true);
+    expect(fields(customerOrdersQuerySchema.safeParse({ pageSize: '101' }))).toEqual(['pageSize']);
+    expect(fields(customerOrdersQuerySchema.safeParse({ page: '0' }))).toEqual(['page']);
   });
 });
