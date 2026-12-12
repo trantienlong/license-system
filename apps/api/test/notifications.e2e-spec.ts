@@ -65,11 +65,11 @@ describe('/api/admin/notifications (e2e)', () => {
     return createAdminUser(prisma, { username: `nt${counter}`, role });
   }
 
-  /** Thông báo của `recipientId`, tạo `minutesAgo` phút trước giờ của clock. */
+  /** Thông báo của `recipientId` (mặc định loại `SYSTEM`), tạo `minutesAgo` phút trước giờ của clock. */
   function notify(
     recipientId: string,
     minutesAgo: number,
-    extra: { customerId?: string | null; readAt?: Date | null } = {},
+    extra: { customerId?: string | null; readAt?: Date | null; type?: NotificationType } = {},
   ): Promise<Notification> {
     counter += 1;
     return prisma.notification.create({
@@ -177,6 +177,64 @@ describe('/api/admin/notifications (e2e)', () => {
         mustChangePassword: true,
       });
       await as(forced).get(`${URL}/unread-count`).expect(403);
+    });
+  });
+
+  describe('filters (Story 5.3 TCCN 7)', () => {
+    it('filters by type and read state, only among the caller’s notifications', async () => {
+      const [a, b] = await Promise.all([newUser(), newUser()]);
+      const read = new Date(NOW.getTime() - 30 * MINUTE);
+      const expiredUnreadOld = await notify(a.id, 6, { type: NotificationType.EXPIRED });
+      const expiredRead = await notify(a.id, 5, { type: NotificationType.EXPIRED, readAt: read });
+      const expiredUnreadNew = await notify(a.id, 4, { type: NotificationType.EXPIRED });
+      const soonUnread = await notify(a.id, 3, { type: NotificationType.EXPIRING_SOON });
+      const soonRead = await notify(a.id, 2, {
+        type: NotificationType.EXPIRING_SOON,
+        readAt: read,
+      });
+      const systemUnread = await notify(a.id, 1);
+      // Của B: cùng loại, chưa đọc, mới hơn mọi thông báo của A.
+      await notify(b.id, 0, { type: NotificationType.EXPIRED });
+
+      const ids = (page: Paginated<NotificationItem>) => page.items.map((item) => item.id);
+
+      const expiredUnread = await listOf(a, '?type=EXPIRED&read=false&page=1&pageSize=20');
+      expect(expiredUnread).toMatchObject({ total: 2, page: 1, pageSize: 20 });
+      expect(ids(expiredUnread)).toEqual([expiredUnreadNew.id, expiredUnreadOld.id]);
+      expect(expiredUnread.items.every((item) => item.type === 'EXPIRED')).toBe(true);
+      expect(expiredUnread.items.every((item) => item.readAt === null)).toBe(true);
+
+      const readOnes = await listOf(a, '?read=true');
+      expect(readOnes.total).toBe(2);
+      expect(ids(readOnes)).toEqual([soonRead.id, expiredRead.id]);
+
+      const unread = await listOf(a, '?read=false');
+      expect(ids(unread)).toEqual([
+        systemUnread.id,
+        soonUnread.id,
+        expiredUnreadNew.id,
+        expiredUnreadOld.id,
+      ]);
+
+      const soon = await listOf(a, '?type=EXPIRING_SOON');
+      expect(ids(soon)).toEqual([soonRead.id, soonUnread.id]);
+
+      // Không lọc: như Story 5.2 (6 thông báo của A).
+      expect((await listOf(a)).total).toBe(6);
+    });
+
+    it.each([
+      ['?type=ABC', ['type']],
+      ['?read=maybe', ['read']],
+      ['?type=ABC&read=maybe', ['type', 'read']],
+    ])('rejects %s with 400 VALIDATION_ERROR', async (query, fields) => {
+      const a = await newUser();
+      const res = await as(a).get(`${URL}${query}`).expect(400);
+      const { error } = res.body as {
+        error: { code: string; details: { fields: { field: string }[] } };
+      };
+      expect(error.code).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(error.details.fields.map((item) => item.field)).toEqual(fields);
     });
   });
 

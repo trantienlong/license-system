@@ -14,6 +14,7 @@ import { DiscountsPage } from './pages/discounts/discounts-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
+import { NotificationsPage } from './pages/notifications/notifications-page';
 import { PlaceholderPage } from './pages/placeholder/placeholder-page';
 import { PlansPage } from './pages/plans/plans-page';
 import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
@@ -60,11 +61,8 @@ export function AppRoutes() {
           {PAGES.filter((page) => !page.adminOnly).map(pageRoute)}
           {/* Trang con: menu chọn mục cha theo `pageForPath` (`/customers/:id` → Khách hàng). */}
           <Route path="/customers/:id" element={<CustomerDetailPage />} />
-          {/* Ngoài menu (UX mục 2), mở từ [Xem tất cả] của chuông. Story 5.3 thay bằng trang thật. */}
-          <Route
-            path={ALL_NOTIFICATIONS_PATH}
-            element={<PlaceholderPage title="Tất cả thông báo" />}
-          />
+          {/* Ngoài menu (UX mục 2), mở từ [Xem tất cả] của chuông (Story 5.3). */}
+          <Route path={ALL_NOTIFICATIONS_PATH} element={<NotificationsPage />} />
           <Route element={<RequireRole roles={ADMIN_ONLY} />}>
             {PAGES.filter((page) => page.adminOnly).map(pageRoute)}
           </Route>

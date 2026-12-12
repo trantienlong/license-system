@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { NotificationType } from '../enums';
+import { NotificationType } from '../enums';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './audit-logs';
 
 /**
@@ -19,10 +19,19 @@ export const NotificationEvent = {
 } as const;
 export type NotificationEvent = (typeof NotificationEvent)[keyof typeof NotificationEvent];
 
-/** Query của `GET /notifications`. Số trang nhận chuỗi (query string) rồi đổi sang số. */
+/**
+ * Query của `GET /notifications`. Số trang nhận chuỗi (query string) rồi đổi sang số. Lọc tùy chọn
+ * (Story 5.3, FR-95): `type` là một `NotificationType`, `read` là `true` (đã đọc) / `false` (chưa
+ * đọc), đổi sang boolean. Vắng thì không lọc (không có khóa trong kết quả).
+ */
 export const notificationListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  type: z.enum(NotificationType).optional(),
+  read: z
+    .enum(['true', 'false'], { error: 'read chỉ nhận true hoặc false.' })
+    .transform((value) => value === 'true')
+    .optional(),
 });
 export type NotificationListQueryInput = z.input<typeof notificationListQuerySchema>;
 export type NotificationListQuery = z.output<typeof notificationListQuerySchema>;
@@ -56,6 +65,16 @@ export interface NotificationItem {
  */
 export interface NotificationUnreadCount {
   unread: number;
+}
+
+/**
+ * Phản hồi của `GET /notifications/login-summary` (Story 5.3, FR-93): số khách trong phạm vi của
+ * người gọi sắp hết hạn (cùng điều kiện với thẻ "Sắp hết hạn" của danh sách khách) và vừa hết hạn
+ * (cùng điều kiện với thông báo `EXPIRED` của cron: chưa khóa, hết hạn trong 7 ngày qua).
+ */
+export interface NotificationLoginSummary {
+  expiringSoon: number;
+  expired: number;
 }
 
 /** Payload của sự kiện `notification:new`. */

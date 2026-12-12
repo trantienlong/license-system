@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useLogout } from '../api/admin-auth';
 import { CHANGE_PASSWORD_PATH } from '../auth/require-auth';
+import { LoginSummaryModal } from '../components/login-summary-modal';
 import { NotificationBell } from '../components/notification-bell';
 import { useMe } from '../hooks/use-me';
 import { menuItems, pageForPath, submenuKeyForPath } from '../navigation';
@@ -21,7 +22,8 @@ const userMenuItems: MenuProps['items'] = [
 
 /**
  * Khung web admin (UX mục 2): header cố định (chuông thông báo trước menu người dùng), sidebar theo
- * vai trò, nội dung trang. Socket thông báo sống cùng chuông, tức cùng khung này.
+ * vai trò, nội dung trang. Socket thông báo sống cùng chuông, tức cùng khung này. Hộp thoại tóm tắt
+ * khi đăng nhập (Story 5.3) cũng nằm trong khung, nên không hiện ở `/change-password`.
  */
 export function AdminLayout() {
   const me = useMe();
@@ -108,6 +110,7 @@ export function AdminLayout() {
           <Outlet />
         </Content>
       </Layout>
+      <LoginSummaryModal />
     </Layout>
   );
 }

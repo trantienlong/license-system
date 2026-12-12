@@ -177,14 +177,21 @@ describe('NotificationBell', () => {
   });
 
   it('opens the "Tất cả thông báo" page with [Xem tất cả]', async () => {
-    bellApi();
+    const api = bellApi();
     renderApp('/orders', { me: ADMIN_ME });
     const panel = await openBell();
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Xem tất cả' }));
 
     expect(await screen.findByRole('heading', { name: 'Tất cả thông báo' })).toBeInTheDocument();
-    expect(screen.getByText('Trang đang được xây dựng.')).toBeInTheDocument();
+    // Trang thật của Story 5.3 (không còn trang giữ chỗ): tải trang 1 với 20 dòng.
+    expect(screen.queryByText('Trang đang được xây dựng.')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.callsTo('/notifications').map((call) => call.params)).toContainEqual({
+        page: 1,
+        pageSize: 20,
+      }),
+    );
   });
 
   it('shows "Chưa có thông báo nào" when there is none', async () => {

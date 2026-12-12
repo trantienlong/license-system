@@ -3,6 +3,7 @@ import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   NotificationEvent,
+  NotificationType,
   WS_PATH,
   notificationListQuerySchema,
 } from '../index';
@@ -23,8 +24,40 @@ describe('notificationListQuerySchema', () => {
 
   it('coerces the numbers of a query string and drops unknown keys', () => {
     expect(
-      notificationListQuerySchema.parse({ page: '2', pageSize: '10', type: 'SYSTEM' }),
+      notificationListQuerySchema.parse({ page: '2', pageSize: '10', status: 'SYSTEM' }),
     ).toEqual({ page: 2, pageSize: 10 });
+  });
+
+  it('accepts the type and read filters, read becoming a boolean (Story 5.3 TCCN 7)', () => {
+    expect(
+      notificationListQuerySchema.parse({
+        page: '1',
+        pageSize: '20',
+        type: 'EXPIRED',
+        read: 'false',
+      }),
+    ).toEqual({ page: 1, pageSize: 20, type: 'EXPIRED', read: false });
+    expect(notificationListQuerySchema.parse({ read: 'true' })).toEqual({
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+      read: true,
+    });
+  });
+
+  it.each(Object.values(NotificationType))('accepts the type %s', (type) => {
+    expect(notificationListQuerySchema.parse({ type }).type).toBe(type);
+  });
+
+  it('has no type nor read key when the filters are absent', () => {
+    const query = notificationListQuerySchema.parse({ page: '1' });
+    expect(Object.keys(query).sort()).toEqual(['page', 'pageSize']);
+  });
+
+  it('explains a read that is neither true nor false', () => {
+    const result = notificationListQuerySchema.safeParse({ read: 'maybe' });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ['read'], message: 'read chỉ nhận true hoặc false.' }),
+    ]);
   });
 
   it('accepts the largest page size', () => {
@@ -39,6 +72,11 @@ describe('notificationListQuerySchema', () => {
     [{ page: 'abc' }, ['page']],
     [{ pageSize: '0' }, ['pageSize']],
     [{ pageSize: String(MAX_PAGE_SIZE + 1) }, ['pageSize']],
+    [{ type: 'ABC' }, ['type']],
+    [{ type: 'expired' }, ['type']],
+    [{ read: 'maybe' }, ['read']],
+    [{ read: '1' }, ['read']],
+    [{ type: 'ABC', read: 'maybe' }, ['type', 'read']],
   ])('rejects %p', (input, paths) => {
     expect(issuePaths(input)).toEqual(paths);
   });

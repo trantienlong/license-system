@@ -600,6 +600,36 @@ describe('CustomersPage', () => {
     );
   });
 
+  it('starts filtered by a status of the URL with its quick filter selected (Story 5.3 TCCN 4)', async () => {
+    const api = customersApi();
+    renderApp('/customers?status=EXPIRING_SOON', { me: ADMIN_ME });
+    await screen.findByText(MOT.fullName);
+
+    // Ngay request đầu tiên đã lọc.
+    expect(callsOf(api, 'get', '/customers').map((call) => call.params)).toEqual([
+      { page: 1, pageSize: 20, sort: 'createdAt:desc', status: 'EXPIRING_SOON' },
+    ]);
+    expect(screen.getByRole('radio', { name: 'Sắp hết hạn (3)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Tất cả (45)' })).not.toBeChecked();
+
+    // Bộ lọc vẫn đổi được như thường.
+    fireEvent.click(screen.getByText('Tất cả (45)'));
+    await waitFor(() =>
+      expect(lastListParams(api)).toEqual({ page: 1, pageSize: 20, sort: 'createdAt:desc' }),
+    );
+  });
+
+  it('ignores an unknown status of the URL (Story 5.3 TCCN 4)', async () => {
+    const api = customersApi();
+    renderApp('/customers?status=FOO', { me: ADMIN_ME });
+    await screen.findByText(MOT.fullName);
+
+    expect(callsOf(api, 'get', '/customers').map((call) => call.params)).toEqual([
+      { page: 1, pageSize: 20, sort: 'createdAt:desc' },
+    ]);
+    expect(screen.getByRole('radio', { name: 'Tất cả (45)' })).toBeChecked();
+  });
+
   it('searches when Enter is pressed', async () => {
     const api = await renderLoaded();
 

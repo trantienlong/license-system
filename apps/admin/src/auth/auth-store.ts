@@ -16,6 +16,12 @@ export interface AuthState {
    * để lần đăng nhập sau (có thể là người khác) vào `/`.
    */
   signedOut: boolean;
+  /**
+   * Hộp thoại tóm tắt khi đăng nhập (Story 5.3) đang chờ hiện: bật khi đăng nhập thành công ở
+   * `/login`, tắt khi hộp thoại đã xử lý hoặc phiên kết thúc. Chỉ nằm trong bộ nhớ: tải lại trang
+   * (khôi phục phiên) không hiện lại. `setSession` không đụng cờ này (khôi phục phiên cũng gọi nó).
+   */
+  loginSummaryPending: boolean;
   setAccessToken(token: string): void;
   setSession(token: string, me: AdminMe): void;
   /** Cập nhật người dùng của phiên đang có (đổi mật khẩu xong, bị buộc đổi mật khẩu). */
@@ -23,6 +29,8 @@ export interface AuthState {
   clear(reason?: ErrorCode): void;
   signOut(): void;
   clearEndReason(): void;
+  requestLoginSummary(): void;
+  dismissLoginSummary(): void;
 }
 
 export const useAuthStore = create<AuthState>()((set) => ({
@@ -31,6 +39,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
   me: null,
   endReason: null,
   signedOut: false,
+  loginSummaryPending: false,
   setAccessToken: (accessToken) => set({ accessToken }),
   setSession: (accessToken, me) =>
     set({ status: 'authenticated', accessToken, me, endReason: null, signedOut: false }),
@@ -42,8 +51,18 @@ export const useAuthStore = create<AuthState>()((set) => ({
       me: null,
       endReason: reason ?? null,
       signedOut: false,
+      loginSummaryPending: false,
     }),
   signOut: () =>
-    set({ status: 'anonymous', accessToken: null, me: null, endReason: null, signedOut: true }),
+    set({
+      status: 'anonymous',
+      accessToken: null,
+      me: null,
+      endReason: null,
+      signedOut: true,
+      loginSummaryPending: false,
+    }),
   clearEndReason: () => set({ endReason: null }),
+  requestLoginSummary: () => set({ loginSummaryPending: true }),
+  dismissLoginSummary: () => set({ loginSummaryPending: false }),
 }));
