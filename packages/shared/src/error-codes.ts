@@ -42,6 +42,8 @@ export const ErrorCode = {
   // Hủy giao dịch (Story 2.11, 409): đơn không hoàn tất, hoặc không phải đơn hoàn tất mới nhất của
   // khách (`newExpiresAt` khác hạn hiện tại của khách).
   VOID_NOT_LATEST: 'VOID_NOT_LATEST',
+  // Phiếu thu (Story 2.13, 409): chỉ in được phiếu thu của đơn hoàn tất hoặc đã hủy giao dịch.
+  ORDER_NOT_COMPLETED: 'ORDER_NOT_COMPLETED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

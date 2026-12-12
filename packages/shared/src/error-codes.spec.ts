@@ -99,6 +99,13 @@ describe('ERROR_MESSAGES', () => {
     );
   });
 
+  it('has the receipt message of Story 2.13', () => {
+    expect(ErrorCode.ORDER_NOT_COMPLETED).toBe('ORDER_NOT_COMPLETED');
+    expect(ERROR_MESSAGES.ORDER_NOT_COMPLETED).toBe(
+      'Đơn chưa hoàn tất nên chưa in được phiếu thu.',
+    );
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

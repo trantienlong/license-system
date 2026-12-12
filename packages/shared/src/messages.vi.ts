@@ -29,4 +29,5 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   RECEIPT_REQUIRED: 'Cần đính kèm ảnh biên lai.',
   DISCOUNT_EXHAUSTED: 'Mã giảm giá đã hết lượt.',
   VOID_NOT_LATEST: 'Chỉ hủy được giao dịch hoàn tất mới nhất của khách.',
+  ORDER_NOT_COMPLETED: 'Đơn chưa hoàn tất nên chưa in được phiếu thu.',
 });

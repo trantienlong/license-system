@@ -29,6 +29,7 @@ import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import type { MemoryFile } from '../files/uploaded-file';
+import { ReceiptsService } from '../receipts/receipts.service';
 import {
   OrderConfirmDto,
   OrderCreateDto,
@@ -59,6 +60,7 @@ export class OrdersController {
   constructor(
     private readonly orders: OrdersService,
     private readonly payment: OrderPaymentService,
+    private readonly receipts: ReceiptsService,
   ) {}
 
   /** Báo giá: không ghi gì. Mã giảm giá không dùng được thì 422 `DISCOUNT_INVALID`. */
@@ -133,6 +135,25 @@ export class OrdersController {
     const png = await this.payment.qrPng(id, me);
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(png, { type: 'image/png', length: png.length });
+  }
+
+  /**
+   * Phiếu thu PDF (A5, xem trực tiếp), không cache. Đơn `COMPLETED` in bình thường, đơn `VOIDED` in
+   * kèm dấu "ĐÃ HỦY"; đơn khác: 409 `ORDER_NOT_COMPLETED`. Tên file là số phiếu thu (`PT-….pdf`).
+   */
+  @Get(':id/receipt.pdf')
+  async receiptPdf(
+    @Param('id') id: string,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { fileName, pdf } = await this.receipts.receiptPdf(id, me);
+    res.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      length: pdf.length,
+      disposition: `inline; filename="${fileName}"`,
+    });
   }
 
   /** Hủy đơn chờ. Đơn không còn chờ thì 409 `ORDER_NOT_PENDING`. */

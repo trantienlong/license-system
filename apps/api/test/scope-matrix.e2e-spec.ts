@@ -1,6 +1,6 @@
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { OrderStatus } from '../src/generated/prisma/client';
+import { OrderStatus, PaymentMethod } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
 import { createTestApp } from './support/create-test-app';
@@ -76,6 +76,8 @@ interface Fixtures {
   customerWithVoid: string;
   /** Đơn hoàn tất mới nhất của `customerWithVoid`, đích của hủy giao dịch bởi admin. */
   orderToVoid: string;
+  /** Đơn hoàn tất của khách A có số phiếu thu, đích của phiếu thu PDF (Story 2.13). */
+  orderCompletedA: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -355,6 +357,12 @@ const ROWS: ScopeRow[] = [
     { staffA: 403, staffB: 403, admin: 200 },
     { reason: 'Kiểm tra phạm vi' },
   ),
+  // Phiếu thu PDF (Story 2.13): chỉ đọc, theo phạm vi (STAFF ngoài phạm vi nhận 404).
+  ...rows('GET', '/api/admin/orders/:orderCompletedA/receipt.pdf', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
   ...rows('GET', '/api/admin/vietqr/preview.png?bin=970436&accountNo=0123456789', {
     staffA: 403,
     staffB: 403,
@@ -457,6 +465,15 @@ describe('Scope matrix (e2e)', () => {
         firstActivatedAt: null,
       },
     });
+    const orderCompletedA = await createOrder(prisma, {
+      customerId: customerA.id,
+      createdById: actors.staffA.id,
+      status: OrderStatus.COMPLETED,
+      receiptNo: 'PT-203001-0001',
+      paidAt: new Date('2030-01-15T03:00:00.000Z'),
+      paymentMethod: PaymentMethod.BANK_TRANSFER,
+      confirmedById: actors.staffA.id,
+    });
     fx = {
       staff: staff.id,
       staffToDelete: staffToDelete.id,
@@ -476,6 +493,7 @@ describe('Scope matrix (e2e)', () => {
       customerToTransfer: customerToTransfer.id,
       customerWithVoid: customerWithVoid.id,
       orderToVoid: orderToVoid.id,
+      orderCompletedA: orderCompletedA.id,
     };
   });
 

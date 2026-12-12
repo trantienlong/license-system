@@ -8,6 +8,7 @@ import {
   type Order,
   OrderStatus,
   OrderType,
+  type PaymentMethod,
   type Plan,
   type Prisma,
   type SessionEndReason,
@@ -149,6 +150,9 @@ export interface CreateOrderInput {
   discountCodeId?: string | null;
   /** Số phiếu thu. Mặc định không có. */
   receiptNo?: string | null;
+  /** Phương thức nhận tiền và người xác nhận (Story 2.9). Mặc định null. */
+  paymentMethod?: PaymentMethod | null;
+  confirmedById?: string | null;
   /** Hạn của khách trước / sau khi xác nhận (Story 2.9). Mặc định null. */
   prevExpiresAt?: Date | null;
   newExpiresAt?: Date | null;
@@ -169,6 +173,8 @@ export async function createOrder(
     amountReceived = status === OrderStatus.COMPLETED ? amountDue : null,
     discountCodeId = null,
     receiptNo = null,
+    paymentMethod = null,
+    confirmedById = null,
     prevExpiresAt = null,
     newExpiresAt = null,
     prevState,
@@ -192,6 +198,8 @@ export async function createOrder(
       creditedToId,
       discountCodeId,
       receiptNo,
+      paymentMethod,
+      confirmedById,
       prevExpiresAt,
       newExpiresAt,
       prevState,

@@ -90,6 +90,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | nodemailer (Story 1.7) | 10.6.5 | – |
 | qrcode · @types/qrcode (Story 2.8) | 1.5.4 · 1.5.6 | – |
 | jsqr · pngjs · @types/pngjs (Story 2.8, devDependency của api; ngoài danh sách mục này: giải mã ảnh QR PNG trong test để so với chuỗi EMVCo) | 1.4.0 · 7.0.0 · 6.0.5 | – |
+| pdfmake · @types/pdfmake (Story 2.13) · pdf-parse (Story 2.13, devDependency của api; ngoài danh sách mục này: trích chữ PDF trong test, chạy ở tiến trình Node riêng vì pdfjs bên trong nạp worker bằng `import()` động mà Jest không chạy được). Story 2.13 cũng chuyển `pngjs` (bản ở dòng trên) sang dependencies của api: giải mã thử logo PNG trước khi nhúng vào phiếu thu, vì pdfkit giải nén PNG hỏng bất đồng bộ và lỗi zlib làm sập tiến trình | 0.2.23 · 0.2.13 · 2.4.5 | pdfmake 0.3.16 kéo `fontkit` 3 chỉ có ESM, Jest (CommonJS) của api không nạp được |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -112,7 +113,6 @@ license-system/
 │   │   │   │   ├── auth/                # JwtAdminGuard, RolesGuard, @Roles, @CurrentUser, ClientSessionGuard
 │   │   │   │   ├── scope/               # CustomerScopeService (phạm vi dữ liệu)
 │   │   │   │   ├── time/                # vnTime.ts: computeNewExpiry, daysLeft, vnDate
-│   │   │   │   ├── money/               # toVietnameseWords, formatVnd
 │   │   │   │   ├── audit/               # AuditService + request context (AsyncLocalStorage)
 │   │   │   │   ├── filters/             # chuẩn hóa lỗi
 │   │   │   │   └── pagination/
@@ -154,7 +154,7 @@ license-system/
 │           ├── hooks/                   # useSocket, useMe, useSettings
 │           └── utils/
 ├── packages/shared/src/
-│   ├── enums.ts, license-status.ts, messages.vi.ts, schemas/*.ts, money.ts
+│   ├── enums.ts, license-status.ts, messages.vi.ts, schemas/*.ts, money.ts (formatVnd, toVietnameseWords)
 ├── client-sdk/
 │   ├── PROTOCOL.md                      # bản sao mục 8 dành cho đội làm phần mềm
 │   └── reference-ts/                    # mã mẫu tham chiếu (TypeScript) để port sang nền tảng thật
@@ -656,6 +656,14 @@ Render PNG bằng `qrcode.toBuffer(payload, { width: 560, margin: 2 })`. Endpoin
 
 `pdfmake` với font tiếng Việt nhúng trong `apps/api/assets/fonts`. Hàm `toVietnameseWords(450000)` → "Bốn trăm năm mươi nghìn đồng" (có unit test cho 0, 1.000.005, 1.000.000.000, các trường hợp "lẻ", "mốt", "lăm", "tư").
 
+Chốt ở Story 2.13 (`apps/api/src/modules/receipts/`, route nằm ở `OrdersController`):
+- Font: Roboto 3.016 (Regular, Medium), giấy phép SIL OFL 1.1 (`apps/api/assets/fonts/OFL.txt`). Thường và nghiêng dùng Regular, đậm dùng Medium. Đường dẫn font tính từ `__dirname` (`../../../assets/fonts`), đúng cả khi chạy test (`src/`) lẫn bản build (`dist/`). Không dùng font chuẩn của PDF. Roboto không có glyph `→`, nên phiếu không dùng ký tự này.
+- `toVietnameseWords` ở `packages/shared/src/money.ts`: chia nhóm 3 chữ số từ phải sang (đơn vị `nghìn`, `triệu`, `tỷ`, `nghìn tỷ`, `triệu tỷ`), bỏ nhóm bằng 0. Nhóm cao nhất đọc không có số 0 đứng đầu; mọi nhóm sau đọc đủ hàng trăm, kể cả "không trăm": 1.000.005 → "Một triệu không trăm lẻ năm đồng", 1.005.000 → "Một triệu không trăm lẻ năm nghìn đồng". Dùng "lẻ" (không "linh"), "nghìn" (không "ngàn"). Số âm hoặc không phải số nguyên an toàn: `RangeError`.
+- Nội dung (FR-52): công ty (tên, địa chỉ, điện thoại, Zalo, logo PNG / JPEG nếu có; trường trống thì bỏ dòng), số phiếu, khách (tên, mã), gói hoặc thời hạn tự nhập, thời hạn áp dụng "Từ … đến …", giá, giảm giá, thực thu bằng số và bằng chữ, phương thức, người thu (người xác nhận đơn), ngày thu (ngày VN của `paidAt`). Ngày dạng `DD/MM/YYYY` giờ VN.
+- Ngày "từ" = `prevExpiresAt` nếu nó sau `paidAt`, ngược lại `paidAt` (đơn không lưu thời điểm xác nhận). Ngày "đến" = `newExpiresAt`.
+- Một trang A5 dọc, kể cả khi mọi trường dài tối đa: lề 20 pt, chữ 9 pt, không chữ nào nhỏ hơn 8 pt. Đơn `VOIDED` in dấu chìm "ĐÃ HỦY" và dòng đỏ "ĐÃ HỦY ngày … Lý do: …", giữ số phiếu cũ.
+- Chuỗi người dùng nhập chỉ đặt vào node `text` của pdfmake (pdfmake 0.2 đọc file local khi gặp đường dẫn ở `image`), và được gộp mọi khoảng trắng, xuống dòng thành một dấu cách (pdfmake coi mỗi `\n` là một lần xuống dòng bắt buộc). Logo chỉ truyền dạng data URL dựng từ byte đã kiểm magic bytes; PNG phải giải mã được trọn vẹn bằng `PNG.sync.read` của `pngjs`. File logo mất, sai loại hoặc hỏng thì in phiếu không có logo.
+
 ## 7. API
 
 Tiền tố: `/api/admin` (JWT admin) và `/api/client` (token phiên phần mềm). Lỗi chuẩn hóa:
@@ -680,7 +688,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Đơn | `POST /orders/quote` · `GET/POST /orders` · `POST /orders?confirm=true` (Gia hạn nhanh: tạo và xác nhận đã thu trong một transaction; body thêm `payment` {`amountReceived`, `paidAt?`, `paymentMethod`}, JSON hoặc multipart `payment[amountReceived]`… + `receiptImage?`; trả 201 đơn `COMPLETED`) · `GET /orders/:id` | ADMIN, STAFF (phạm vi) |
 | | `GET /orders/:id/qr.png` · `GET /orders/:id/payment-info` (ngân hàng nhận, số phải trả, mã chuyển khoản cho Modal QR; đơn không chờ: 409 `ORDER_NOT_PENDING`, chưa cấu hình ngân hàng: 409 `BANK_NOT_CONFIGURED`, cả hai route) · `GET /orders/:id/confirm-preview` (khách, gói, tiền, `prevExpiresAt` → `newExpiresAt` nếu xác nhận ngay; chỉ đọc; đơn không chờ: 409 `ORDER_NOT_PENDING`) · `POST /orders/:id/confirm` (JSON hoặc multipart phẳng `amountReceived`, `paidAt?`, `paymentMethod`, `receiptImage?` JPEG / PNG / WebP ≤ 5 MB; trả 200 đơn `COMPLETED`) · `POST /orders/:id/cancel` | ADMIN, STAFF (phạm vi) |
 | | `POST /orders/:id/void` {reason} (chỉ đơn `COMPLETED` có `newExpiresAt` bằng hạn hiện tại của khách, khác thì 409 `VOID_NOT_LATEST`; trả 200 `OrderItem` `VOIDED` có `voidedById`, `voidedAt`, `voidReason`, giữ `receiptNo`) | ADMIN |
-| | `GET /orders/:id/receipt.pdf` · `GET /orders/:id/receipt-image` | ADMIN, STAFF (phạm vi) |
+| | `GET /orders/:id/receipt.pdf` (Story 2.13: đơn `COMPLETED`, hoặc `VOIDED` kèm dấu "ĐÃ HỦY"; đơn khác 409 `ORDER_NOT_COMPLETED`; trả `application/pdf` một trang A5, `Content-Disposition: inline; filename="PT-….pdf"`, không cache; chỉ đọc, không ghi audit) · `GET /orders/:id/receipt-image` | ADMIN, STAFF (phạm vi) |
 | Gói | `GET /plans` (mọi người) · `POST /plans` · `PATCH/DELETE /plans/:id` · `POST /plans/reorder` | ADMIN để sửa |
 | Giảm giá | `POST /discount-codes/validate` {code, planId, listPrice} | ADMIN, STAFF |
 | | CRUD `/discount-codes` | ADMIN |
