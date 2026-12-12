@@ -705,7 +705,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Giảm giá | `POST /discount-codes/validate` {code, planId, listPrice} | ADMIN, STAFF |
 | | CRUD `/discount-codes` | ADMIN |
 | Thống kê | `GET /stats/dashboard` · `/stats/revenue?from&to&groupBy=day\|month\|year&planId&staffId` · `/stats/usage` · `/stats/logins` · `/stats/accounts` · `/stats/expiry-calendar?month=2026-12` · `/stats/expiring?range=today\|warn\|7d\|30d\|expired` (`warn` = còn ≤ `warnDays` ngày) · `/stats/commission` | ADMIN, STAFF (phạm vi; `staffId` bị bỏ qua với STAFF) |
-| Thông báo web | `GET /notifications` · `GET /notifications/unread-count` · `GET /notifications/login-summary` · `POST /notifications/:id/read` · `POST /notifications/read-all` | Đã đăng nhập (của chính mình) |
+| Thông báo web | `GET /notifications?type&read&page&pageSize` (`type` là một `NotificationType`, `read` là `true` / `false`; sai thì 400 `VALIDATION_ERROR`; Story 5.3) · `GET /notifications/unread-count` · `GET /notifications/login-summary` (trả `{ expiringSoon, expired }`, số khách trong phạm vi) · `POST /notifications/:id/read` · `POST /notifications/read-all` | Đã đăng nhập (của chính mình) |
 | Thông báo app | CRUD `/announcements` | ADMIN (mọi đối tượng), STAFF (chỉ `OWNER` của mình) |
 | Phiên bản | CRUD `/app-versions` · `GET/PUT /settings/app` (Story 3.4) | ADMIN |
 | Nhật ký | `GET /audit-logs` · `GET /audit-logs/actors` | ADMIN |

@@ -11,6 +11,7 @@ import {
 import type {
   AdminMe,
   NotificationItem,
+  NotificationLoginSummary,
   NotificationUnreadCount,
   Paginated,
 } from '@license-system/shared';
@@ -23,7 +24,8 @@ import { NotificationsService } from './notifications.service';
 /**
  * Thông báo web của chính người gọi (`/api/admin/notifications`, mọi người đã đăng nhập; architecture
  * 7.1). Không có `@Roles`: ADMIN cũng chỉ thấy và đánh dấu thông báo của mình. Đánh dấu đã đọc trả
- * số chưa đọc mới, cùng dạng với `unread-count` và sự kiện `notification:count`.
+ * số chưa đọc mới, cùng dạng với `unread-count` và sự kiện `notification:count`. `login-summary`
+ * đếm khách trong phạm vi của người gọi (Story 5.3).
  */
 @Controller('admin/notifications')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -41,6 +43,12 @@ export class NotificationsController {
   @Get('unread-count')
   unreadCount(@CurrentUser() me: AdminMe): Promise<NotificationUnreadCount> {
     return this.notifications.unreadCount(me);
+  }
+
+  /** Số khách sắp hết hạn / vừa hết hạn trong phạm vi, cho hộp thoại khi đăng nhập (Story 5.3). */
+  @Get('login-summary')
+  loginSummary(@CurrentUser() me: AdminMe): Promise<NotificationLoginSummary> {
+    return this.notifications.loginSummary(me);
   }
 
   @Post('read-all')

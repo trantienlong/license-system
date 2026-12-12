@@ -504,6 +504,18 @@ const ROWS: ScopeRow[] = [
   // Đánh dấu đã đọc: mỗi vai trò 200 với thông báo của mình (lặp lại được), 404 với của người khác.
   ...rows('GET', '/api/admin/notifications', { staffA: 200, staffB: 200, admin: 200 }),
   ...rows('GET', '/api/admin/notifications/unread-count', { staffA: 200, staffB: 200, admin: 200 }),
+  // Hộp thoại tóm tắt khi đăng nhập (Story 5.3): mọi vai trò 200, số chỉ đếm khách trong phạm vi
+  // (đúng số theo vai trò ở notifications-login-summary.e2e-spec.ts).
+  ...rows('GET', '/api/admin/notifications/login-summary', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/notifications?type=EXPIRED&read=false', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
   {
     method: 'POST',
     path: '/api/admin/notifications/:notificationA/read',

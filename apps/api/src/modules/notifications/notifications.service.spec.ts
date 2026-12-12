@@ -4,6 +4,8 @@ import type { AdminUserCache, CachedAdminUser } from '../../common/auth/admin-us
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
+import { SETTING_DEFAULTS } from '../settings/defaults';
+import type { SettingsService } from '../settings/settings.service';
 import type { NotificationsGateway } from './notifications.gateway';
 import { NotificationsService } from './notifications.service';
 
@@ -66,7 +68,7 @@ function cachedUser(overrides: Partial<CachedAdminUser> = {}): CachedAdminUser {
   };
 }
 
-function setup({ users = new Map<string, CachedAdminUser>() } = {}) {
+function setup({ users = new Map<string, CachedAdminUser>(), warnDays = 2 } = {}) {
   const notification = {
     count: jest.fn(() => Promise.resolve(4)),
     findMany: jest.fn(() => Promise.resolve([row()] as unknown[])),
@@ -74,20 +76,26 @@ function setup({ users = new Map<string, CachedAdminUser>() } = {}) {
     updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
     createManyAndReturn: jest.fn(() => Promise.resolve([] as unknown[])),
   };
+  const customer = { count: jest.fn(() => Promise.resolve(0)) };
   const prisma = {
     notification,
+    customer,
     $transaction: jest.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
   };
   const cache = { get: jest.fn((id: string) => Promise.resolve(users.get(id) ?? null)) };
   const gateway = { emitToUser: jest.fn() };
+  const settings = {
+    get: jest.fn(() => Promise.resolve({ ...SETTING_DEFAULTS.license, warnDays })),
+  };
   const service = new NotificationsService(
     prisma as unknown as PrismaService,
     new CustomerScopeService(prisma as unknown as PrismaService),
     cache as unknown as AdminUserCache,
     gateway as unknown as NotificationsGateway,
+    settings as unknown as SettingsService,
     { now: () => NOW },
   );
-  return { service, prisma, notification, cache, gateway };
+  return { service, prisma, notification, customer, cache, gateway, settings };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -154,6 +162,85 @@ describe('NotificationsService visibility', () => {
       page: 1,
       pageSize: 10,
     });
+  });
+});
+
+describe('NotificationsService.list filters (Story 5.3 TCCN 7)', () => {
+  it('adds the type and unread filters to the visible condition', async () => {
+    const { service, notification } = setup();
+    await service.list(STAFF, { page: 1, pageSize: 20, type: 'EXPIRED', read: false });
+    const where = staffVisible({ type: 'EXPIRED', readAt: null });
+    expect(notification.count).toHaveBeenCalledWith({ where });
+    expect(notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where, skip: 0, take: 20 }),
+    );
+  });
+
+  it('filters the read notifications with readAt not null', async () => {
+    const { service, notification } = setup();
+    await service.list(STAFF, { page: 1, pageSize: 20, read: true });
+    expect(notification.count).toHaveBeenCalledWith({
+      where: staffVisible({ readAt: { not: null } }),
+    });
+  });
+
+  it('filters by type only, for ADMIN too, keeping the visible condition', async () => {
+    const { service, notification } = setup();
+    await service.list(ADMIN, { page: 1, pageSize: 20, type: 'SYSTEM' });
+    expect(notification.count).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          { recipientId: ADMIN_ID },
+          { OR: [{ customerId: null }, { customer: { AND: [{ deletedAt: null }, {}] } }] },
+          { type: 'SYSTEM' },
+        ],
+      },
+    });
+  });
+
+  it('keeps the Story 5.2 condition without filters', async () => {
+    const { service, notification } = setup();
+    await service.list(STAFF, { page: 1, pageSize: 20 });
+    expect(notification.count).toHaveBeenCalledWith({ where: staffVisible() });
+  });
+});
+
+describe('NotificationsService.loginSummary (Story 5.3 TCCN 1)', () => {
+  /** 00:00 giờ VN của ngày sau `NOW` (15/12/2026 12:00 VN) + `warnDays`: 18/12/2026 với 2 ngày. */
+  const WARN_END_2 = new Date('2026-12-17T17:00:00.000Z');
+  const WARN_END_5 = new Date('2026-12-20T17:00:00.000Z');
+  /** `NOW` − 7 × 24 giờ. */
+  const RECENT_START = new Date('2026-12-08T05:00:00.000Z');
+
+  function expiringSoon(warnEnd: Date) {
+    return { locked: false, expiresAt: { gt: NOW, lt: warnEnd } };
+  }
+  const recentlyExpired = { locked: false, expiresAt: { gt: RECENT_START, lte: NOW } };
+
+  it('counts the staff’s own customers expiring soon and recently expired in one transaction', async () => {
+    const { service, prisma, customer, settings } = setup();
+    customer.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+
+    await expect(service.loginSummary(STAFF)).resolves.toEqual({ expiringSoon: 2, expired: 1 });
+
+    expect(settings.get).toHaveBeenCalledWith('license');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(customer.count.mock.calls).toEqual([
+      [{ where: { AND: [{ deletedAt: null, ownerId: STAFF_ID }, expiringSoon(WARN_END_2)] } }],
+      [{ where: { AND: [{ deletedAt: null, ownerId: STAFF_ID }, recentlyExpired] } }],
+    ]);
+  });
+
+  it('counts every customer not deleted for ADMIN, with warnDays from the settings', async () => {
+    const { service, customer } = setup({ warnDays: 5 });
+    customer.count.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+
+    await expect(service.loginSummary(ADMIN)).resolves.toEqual({ expiringSoon: 3, expired: 0 });
+
+    expect(customer.count.mock.calls).toEqual([
+      [{ where: { AND: [{ deletedAt: null }, expiringSoon(WARN_END_5)] } }],
+      [{ where: { AND: [{ deletedAt: null }, recentlyExpired] } }],
+    ]);
   });
 });
 

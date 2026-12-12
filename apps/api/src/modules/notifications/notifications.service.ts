@@ -1,9 +1,11 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  CustomerStatusFilter,
   ErrorCode,
   NotificationEvent,
   type NotificationItem,
   type NotificationListQuery,
+  type NotificationLoginSummary,
   type NotificationUnreadCount,
   type Paginated,
 } from '@license-system/shared';
@@ -14,6 +16,8 @@ import { CLOCK, type Clock } from '../../common/time/clock';
 import { parseUuid } from '../../common/validation/uuid';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { customerStatusWhere, recentlyExpiredWhere } from '../customers/customer-status';
+import { SettingsService } from '../settings/settings.service';
 import { NotificationsGateway } from './notifications.gateway';
 
 const ITEM_SELECT = {
@@ -75,12 +79,23 @@ export class NotificationsService {
     private readonly scope: CustomerScopeService,
     private readonly users: AdminUserCache,
     private readonly gateway: NotificationsGateway,
+    private readonly settings: SettingsService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  /** Trang thông báo của `user`, mới nhất trước. */
+  /**
+   * Trang thông báo của `user`, mới nhất trước. Lọc tùy chọn (Story 5.3) theo loại và đã đọc /
+   * chưa đọc, ghép vào điều kiện thấy được; không lọc thì điều kiện như Story 5.2.
+   */
   async list(user: ScopeUser, query: NotificationListQuery): Promise<Paginated<NotificationItem>> {
-    const where = this.visibleWhere(user);
+    const extra: Prisma.NotificationWhereInput = {};
+    if (query.type) {
+      extra.type = query.type;
+    }
+    if (query.read !== undefined) {
+      extra.readAt = query.read ? { not: null } : null;
+    }
+    const where = this.visibleWhere(user, extra);
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.notification.count({ where }),
       this.prisma.notification.findMany({
@@ -92,6 +107,30 @@ export class NotificationsService {
       }),
     ]);
     return { items: rows.map(toItem), total, page: query.page, pageSize: query.pageSize };
+  }
+
+  /**
+   * Số khách cho hộp thoại tóm tắt khi đăng nhập (Story 5.3, FR-93; architecture 9), trong phạm vi
+   * của `user` (`CustomerScopeService.customerWhere`: chưa xóa mềm, STAFF thì đang phụ trách).
+   * `expiringSoon` cùng điều kiện với thẻ "Sắp hết hạn" của danh sách khách
+   * (`customerStatusWhere(EXPIRING_SOON)` với `warnDays` của cấu hình); `expired` cùng điều kiện với
+   * thông báo `EXPIRED` của cron (`recentlyExpiredWhere`). Chỉ đọc, không ghi nhật ký.
+   */
+  async loginSummary(user: ScopeUser): Promise<NotificationLoginSummary> {
+    const now = this.clock.now();
+    const { warnDays } = await this.settings.get('license');
+    const [expiringSoon, expired] = await this.prisma.$transaction([
+      this.prisma.customer.count({
+        where: this.scope.customerWhere(
+          user,
+          customerStatusWhere(CustomerStatusFilter.EXPIRING_SOON, now, warnDays),
+        ),
+      }),
+      this.prisma.customer.count({
+        where: this.scope.customerWhere(user, recentlyExpiredWhere(now)),
+      }),
+    ]);
+    return { expiringSoon, expired };
   }
 
   async unreadCount(user: ScopeUser): Promise<NotificationUnreadCount> {

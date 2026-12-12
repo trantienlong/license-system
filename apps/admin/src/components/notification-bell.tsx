@@ -1,23 +1,17 @@
-import {
-  BellOutlined,
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  ExclamationCircleOutlined,
-  HourglassOutlined,
-  InfoCircleOutlined,
-} from '@ant-design/icons';
-import type { NotificationItem, NotificationType } from '@license-system/shared';
+import { BellOutlined } from '@ant-design/icons';
+import type { NotificationItem } from '@license-system/shared';
 import { App, Badge, Button, Dropdown, Empty, Spin, theme, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import {
   useLatestNotifications,
   useMarkAllNotificationsRead,
-  useMarkNotificationRead,
   useUnreadCount,
 } from '../api/notifications';
+import { useOpenNotification } from '../hooks/use-open-notification';
 import { useSocket } from '../hooks/use-socket';
 import { formatRelativeTime } from '../utils/vn-time';
+import { notificationTypeIcon } from './notification-type-icon';
 
 const { Text } = Typography;
 
@@ -26,22 +20,6 @@ export const NOTIFICATION_DROPDOWN_WIDTH = 360;
 /** Toast tự đóng sau 8 giây (UX 3.11). */
 export const NOTIFICATION_TOAST_SECONDS = 8;
 export const ALL_NOTIFICATIONS_PATH = '/notifications';
-
-/** Icon theo loại thông báo. */
-function typeIcon(type: NotificationType): ReactNode {
-  switch (type) {
-    case 'EXPIRING_SOON':
-      return <ClockCircleOutlined />;
-    case 'EXPIRED':
-      return <ExclamationCircleOutlined />;
-    case 'ORDER_COMPLETED_BY_STAFF':
-      return <CheckCircleOutlined />;
-    case 'ORDER_PENDING_LONG':
-      return <HourglassOutlined />;
-    case 'SYSTEM':
-      return <InfoCircleOutlined />;
-  }
-}
 
 interface NotificationRowProps {
   item: NotificationItem;
@@ -71,7 +49,7 @@ function NotificationRow({ item, onOpen }: NotificationRowProps) {
       }}
     >
       <span style={{ fontSize: 18, color: token.colorPrimary, lineHeight: '22px' }}>
-        {typeIcon(item.type)}
+        {notificationTypeIcon(item.type)}
       </span>
       <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
         <Text strong={unread}>{item.title}</Text>
@@ -96,17 +74,12 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const unread = useUnreadCount().data?.unread ?? 0;
   const latest = useLatestNotifications(open);
-  const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
+  const openNotification = useOpenNotification();
 
   const openItem = (item: NotificationItem) => {
     setOpen(false);
-    if (item.readAt === null) {
-      markRead.mutate(item.id);
-    }
-    if (item.customerId !== null) {
-      navigate(`/customers/${item.customerId}`);
-    }
+    openNotification(item);
   };
 
   useSocket({
@@ -116,7 +89,7 @@ export function NotificationBell() {
         key,
         title: item.title,
         description: item.body,
-        icon: <span style={{ color: token.colorPrimary }}>{typeIcon(item.type)}</span>,
+        icon: <span style={{ color: token.colorPrimary }}>{notificationTypeIcon(item.type)}</span>,
         placement: 'topRight',
         duration: NOTIFICATION_TOAST_SECONDS,
         onClick: () => {
