@@ -1,17 +1,23 @@
 import { Module } from '@nestjs/common';
+import { SettingsModule } from '../settings/settings.module';
 import { NotificationsController } from './notifications.controller';
+import { NotificationsCron } from './notifications.cron';
 import { NotificationsGateway } from './notifications.gateway';
 import { NotificationsService } from './notifications.service';
 
 /**
- * Thông báo web admin (Story 5.2): API `/api/admin/notifications*`, gateway Socket.IO `/ws`.
- * Export service (đường ghi và đẩy realtime cho Story 5.1) và gateway (`StaffModule` ngắt socket khi
- * tắt / xóa nhân viên). Không import module nghiệp vụ nào, để module khác import được mà không vòng.
- * PrismaService, AccessTokenService, AdminUserCache, CustomerScopeService, CLOCK lấy từ module toàn cục.
+ * Thông báo web admin: API `/api/admin/notifications*`, gateway Socket.IO `/ws` (Story 5.2) và tác
+ * vụ định kỳ tạo thông báo `NotificationsCron` (Story 5.1, đọc `warnDays` qua `SettingsService` của
+ * `SettingsModule`). Export service (đường ghi và đẩy realtime, dùng bởi xác nhận đơn) và gateway
+ * (`StaffModule` ngắt socket khi tắt / xóa nhân viên). Chỉ import `SettingsModule` (module này chỉ kéo
+ * `FilesModule`, `LicenseSignerModule`), không import module nghiệp vụ nào khác, để `OrdersModule`,
+ * `CustomersModule`, `StaffModule` import được mà không vòng. PrismaService, AccessTokenService,
+ * AdminUserCache, CustomerScopeService, CLOCK, ENV lấy từ module toàn cục.
  */
 @Module({
+  imports: [SettingsModule],
   controllers: [NotificationsController],
-  providers: [NotificationsService, NotificationsGateway],
+  providers: [NotificationsService, NotificationsGateway, NotificationsCron],
   exports: [NotificationsService, NotificationsGateway],
 })
 export class NotificationsModule {}

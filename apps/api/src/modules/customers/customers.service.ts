@@ -47,6 +47,10 @@ import { type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { MemoryFile } from '../files/uploaded-file';
+import {
+  type CreatedNotification,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import { OrdersService } from '../orders/orders.service';
 import { ReceiptImageService } from '../orders/receipt-image.service';
 import { SettingsService } from '../settings/settings.service';
@@ -299,6 +303,7 @@ export class CustomersService {
     private readonly auditLogs: AuditLogsService,
     private readonly orders: OrdersService,
     private readonly receipts: ReceiptImageService,
+    private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -350,12 +355,13 @@ export class CustomersService {
    * `NEW`) và trả đơn trong `order`. `activation: ACTIVATE_NOW` (Story 2.9): tạo đơn rồi xác nhận
    * đã thu ngay (`OrdersService.confirmInTx`, ảnh biên lai `file` ghi trước transaction) và trả khách
    * đã kích hoạt cùng đơn đã hoàn tất. Lỗi phần đơn hoặc phần xác nhận rollback cả khách (và xóa
-   * ảnh). `activation: TRIAL` (Story 2.10, FR-55): khách dùng thử, `isTrial` true, hạn
-   * `computeNewExpiry(null, now, license.trialDays, DAY)` ghi cùng lúc tạo khách; không tạo đơn,
-   * không đặt `firstActivatedAt`, `currentPlanId` (đơn trả phí đầu tiên là `NEW` và đặt chúng khi
-   * xác nhận). Ảnh biên lai chỉ nhận với `ACTIVATE_NOW` (400 ở `receiptImage`, trước khi chạm DB).
-   * Nhật ký `CUSTOMER_CREATE` ghi chế độ trong `after.activation` (null khi không có). Không có
-   * `activation` hoặc `TRIAL` thì không có khóa `order`.
+   * ảnh); thông báo `ORDER_COMPLETED_BY_STAFF` của lần xác nhận đó được đẩy realtime sau khi
+   * transaction commit (Story 5.1). `activation: TRIAL` (Story 2.10, FR-55): khách dùng thử,
+   * `isTrial` true, hạn `computeNewExpiry(null, now, license.trialDays, DAY)` ghi cùng lúc tạo khách;
+   * không tạo đơn, không đặt `firstActivatedAt`, `currentPlanId` (đơn trả phí đầu tiên là `NEW` và
+   * đặt chúng khi xác nhận). Ảnh biên lai chỉ nhận với `ACTIVATE_NOW` (400 ở `receiptImage`, trước
+   * khi chạm DB). Nhật ký `CUSTOMER_CREATE` ghi chế độ trong `after.activation` (null khi không có).
+   * Không có `activation` hoặc `TRIAL` thì không có khóa `order`.
    */
   async create(
     input: CustomerCreate,
@@ -392,7 +398,8 @@ export class CustomersService {
     const now = this.clock.now();
     try {
       // Ảnh biên lai (chỉ "Kích hoạt ngay") ghi trước transaction, bị xóa khi transaction lỗi.
-      const { row, order } = await this.receipts.run(activateNow ? file : undefined, (receiptKey) =>
+      const receiptFile = activateNow ? file : undefined;
+      const { row, order, notifications } = await this.receipts.run(receiptFile, (receiptKey) =>
         this.prisma.$transaction(async (tx) => {
           const [next] = await tx.$queryRaw<
             { n: bigint }[]
@@ -446,7 +453,11 @@ export class CustomersService {
             tx,
           );
           if (input.order === undefined || input.activation === undefined) {
-            return { row: created, order: undefined as OrderItem | undefined };
+            return {
+              row: created,
+              order: undefined as OrderItem | undefined,
+              notifications: [] as CreatedNotification[],
+            };
           }
           const pending = await this.orders.createForCustomer(
             tx,
@@ -456,9 +467,9 @@ export class CustomersService {
             'order.',
           );
           if (!activateNow || input.payment === undefined) {
-            return { row: created, order: pending };
+            return { row: created, order: pending, notifications: [] as CreatedNotification[] };
           }
-          const completed = await this.orders.confirmInTx(tx, pending.id, {
+          const confirmed = await this.orders.confirmInTx(tx, pending.id, {
             payment: input.payment,
             receiptKey,
             requireReceipt: license.requireReceiptImage,
@@ -470,9 +481,16 @@ export class CustomersService {
             where: this.scope.customerWhere(user, { id: created.id }),
             select,
           });
-          return { row: activated, order: completed };
+          return {
+            row: activated,
+            order: confirmed.order,
+            notifications: confirmed.notifications,
+          };
         }),
       );
+      // Sau commit, ngoài `receipts.run`: publish không ném, và lỗi lúc này không được xóa ảnh của
+      // đơn đã hoàn tất.
+      await this.notifications.publish(notifications);
       const item = toItem(row, now, license.warnDays);
       return order === undefined ? item : { ...item, order };
     } catch (err) {

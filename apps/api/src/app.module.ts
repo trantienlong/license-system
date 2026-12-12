@@ -1,6 +1,7 @@
 import './common/validation/zod-locale';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { AuditModule } from './common/audit/audit.module';
@@ -34,6 +35,9 @@ import { PrismaModule } from './prisma/prisma.module';
     // Mặc định 300 request / phút / IP (architecture mục 11). Khóa tạm khi đăng nhập sai không
     // dùng throttler mà nằm ở LoginAttemptsService (modules/admin-auth).
     ThrottlerModule.forRoot({ throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }] }),
+    // Tác vụ định kỳ (Story 5.1): `NotificationsCron` mỗi giờ, `TokenCleanupCron` 03:00 giờ VN. Bật /
+    // tắt bằng `CRON_ENABLED` (handler kiểm), job dừng khi app đóng.
+    ScheduleModule.forRoot(),
     PrismaModule,
     AuthModule,
     AuditModule,

@@ -46,6 +46,9 @@ export default async function globalSetup(): Promise<void> {
   // E2E không in log (đặt trước khi nạp file env, để LOG_LEVEL trong .env không bật log).
   // Test nào cần đọc log tự đặt LOG_LEVEL và ghi log vào stream riêng (logging.e2e-spec.ts).
   process.env.LOG_LEVEL ??= 'silent';
+  // E2E không chạy cron (lượt khởi động, lịch mỗi giờ) để kết quả xác định: test gọi thẳng
+  // `run()`; test cần cron bật dùng `createTestApp({ cronEnabled: true })`.
+  process.env.CRON_ENABLED ??= 'false';
   loadRepoEnv();
   useTemporaryLicenseKey();
   const testUrl = resolveTestDatabaseUrl(process.env);

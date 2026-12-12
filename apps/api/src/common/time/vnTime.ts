@@ -64,6 +64,14 @@ export function daysLeft(expiresAt: Date, now: Date): number {
   return Math.round(e.diff(n, 'days').days);
 }
 
+/**
+ * Ngày giờ theo giờ VN của `d`, dạng `dd/MM/yyyy HH:mm` (24 giờ), cho chữ ghi một lần lúc tạo (ví
+ * dụ nội dung thông báo của Story 5.1). Không phụ thuộc múi giờ của máy chủ.
+ */
+export function formatVnDateTime(d: Date): string {
+  return DateTime.fromJSDate(d, { zone: VN_ZONE }).toFormat('dd/MM/yyyy HH:mm');
+}
+
 /** Ngày lịch giờ VN của `d`, dạng `YYYY-MM-DD` (ví dụ khóa ngày của `UsageDaily`). */
 export function vnDate(d: Date): string {
   return DateTime.fromJSDate(d, { zone: VN_ZONE }).toISODate()!;

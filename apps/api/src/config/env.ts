@@ -59,6 +59,7 @@ const SETTINGS_ENC_KEY_MESSAGE = 'phải là khóa 32 byte mã hóa base64 (44 k
 const UPLOAD_DIR_MESSAGE = 'phải là đường dẫn thư mục';
 const LICENSE_PRIVATE_KEY_PATH_MESSAGE = 'phải là đường dẫn file khóa bí mật Ed25519 (PEM)';
 const LICENSE_ACTIVE_KID_MESSAGE = 'phải gồm 1–32 ký tự chữ, số, - hoặc _, ví dụ k1';
+const CRON_ENABLED_MESSAGE = 'phải là true hoặc false';
 /** Thông điệp khi biến đường dẫn khóa chứa nội dung khóa. Không bao giờ kèm giá trị. */
 export const KEY_CONTENT_INSTEAD_OF_PATH_MESSAGE =
   'phải là đường dẫn file khóa, không phải nội dung khóa';
@@ -186,6 +187,15 @@ export const envSchema = z
       .string(invalid(LICENSE_ACTIVE_KID_MESSAGE))
       .regex(LICENSE_KID_PATTERN, LICENSE_ACTIVE_KID_MESSAGE)
       .default('k1'),
+    /**
+     * Bật tác vụ định kỳ (Story 5.1: thông báo mỗi giờ và khi khởi động, dọn token hết hạn hằng
+     * ngày). Chỉ nhận `true` / `false`, mặc định true. E2E đặt false để kết quả xác định (test gọi
+     * thẳng lượt chạy). Sau khi kiểm tra là boolean.
+     */
+    CRON_ENABLED: z
+      .enum(['true', 'false'], invalid(CRON_ENABLED_MESSAGE))
+      .transform((value) => value === 'true')
+      .prefault('true'),
   })
   .refine(
     (env) => !usesSampleInProduction(env, 'JWT_ACCESS_SECRET'),

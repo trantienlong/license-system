@@ -3,6 +3,7 @@ import {
   computeNewExpiry,
   daysLeft,
   endOfVnDay,
+  formatVnDateTime,
   startOfVnDate,
   vnDate,
   vnMonthRange,
@@ -79,6 +80,19 @@ describe('daysLeft', () => {
     expect(
       daysLeft(new Date('2027-01-10T18:00:00.000Z'), new Date('2027-01-08T03:00:00.000Z')),
     ).toBe(3);
+  });
+});
+
+describe('formatVnDateTime', () => {
+  it.each([
+    ['the expiry 10/01 23:59:59 VN', '2027-01-10T16:59:59.000Z', '10/01/2027 23:59'],
+    ['00:00 VN (17:00 UTC the day before)', '2027-01-08T17:00:00.000Z', '09/01/2027 00:00'],
+    ['one millisecond before 00:00 VN', '2027-01-08T16:59:59.999Z', '08/01/2027 23:59'],
+    ['00:30 VN, still 08/01 in UTC', '2027-01-08T17:30:00.000Z', '09/01/2027 00:30'],
+    ['the year end in VN', '2026-12-31T17:05:00.000Z', '01/01/2027 00:05'],
+    ['an afternoon hour in 24-hour form', '2027-03-05T08:07:00.000Z', '05/03/2027 15:07'],
+  ])('formats %s', (_label, d, expected) => {
+    expect(formatVnDateTime(new Date(d))).toBe(expected);
   });
 });
 

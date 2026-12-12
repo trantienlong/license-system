@@ -1,6 +1,12 @@
 import { CustomerStatus, CustomerStatusFilter } from '@license-system/shared';
 import type { Prisma } from '../../generated/prisma/client';
-import { customerStatus, customerStatusWhere, type CustomerStatusFields } from './customer-status';
+import {
+  RECENTLY_EXPIRED_DAYS,
+  customerStatus,
+  customerStatusWhere,
+  type CustomerStatusFields,
+  recentlyExpiredWhere,
+} from './customer-status';
 
 /** 08/01/2027 10:00 giờ VN. */
 const NOW = new Date('2027-01-08T03:00:00.000Z');
@@ -239,5 +245,47 @@ describe('customerStatusWhere', () => {
         }
       },
     );
+  });
+});
+
+describe('recentlyExpiredWhere', () => {
+  /** NOW − 7 ngày: 01/01/2027 10:00 giờ VN. */
+  const WEEK_AGO = new Date('2027-01-01T03:00:00.000Z');
+  const at = (iso: string) => customer({ expiresAt: new Date(iso) });
+
+  it('keeps unlocked customers with now − 7 days < expiresAt <= now', () => {
+    expect(RECENTLY_EXPIRED_DAYS).toBe(7);
+    expect(recentlyExpiredWhere(NOW)).toEqual({
+      locked: false,
+      expiresAt: { gt: WEEK_AGO, lte: NOW },
+    });
+  });
+
+  it.each([
+    ['expiresAt = now', true, at('2027-01-08T03:00:00.000Z')],
+    ['one millisecond after now', false, at('2027-01-08T03:00:00.001Z')],
+    ['one hour ago', true, at('2027-01-08T02:00:00.000Z')],
+    ['the end of yesterday (VN)', true, at('2027-01-07T16:59:59.000Z')],
+    ['one millisecond after now − 7 days', true, at('2027-01-01T03:00:00.001Z')],
+    ['exactly now − 7 days', false, at('2027-01-01T03:00:00.000Z')],
+    ['8 days ago', false, at('2026-12-31T03:00:00.000Z')],
+    ['locked, expired one day ago', false, customer({ expiresAt: endOfJanuary(7), locked: true })],
+    ['a trial expired one day ago', true, customer({ expiresAt: endOfJanuary(7), isTrial: true })],
+    ['never activated', false, customer({ expiresAt: null })],
+    ['still active', false, customer({ expiresAt: endOfJanuary(10) })],
+  ])('%s → %p', (_label, expected, c) => {
+    expect(matches(recentlyExpiredWhere(NOW), c)).toBe(expected);
+  });
+
+  it('is a subset of the EXPIRED filter of the customer list', () => {
+    const expired = customerStatusWhere(CustomerStatusFilter.EXPIRED, NOW, WARN_DAYS);
+    for (const day of [1, 2, 5, 6, 7, 8, 9, 10]) {
+      for (const locked of [false, true]) {
+        const c = customer({ expiresAt: endOfJanuary(day), locked });
+        if (matches(recentlyExpiredWhere(NOW), c)) {
+          expect(matches(expired, c)).toBe(true);
+        }
+      }
+    }
   });
 });

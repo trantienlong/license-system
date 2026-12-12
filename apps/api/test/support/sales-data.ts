@@ -158,6 +158,8 @@ export interface CreateOrderInput {
   newExpiresAt?: Date | null;
   /** Ảnh chụp khách trước khi xác nhận, để void khôi phục (Story 2.11). Mặc định không có. */
   prevState?: Prisma.InputJsonValue;
+  /** Thời điểm tạo đơn (Story 5.1: đơn chờ quá 3 ngày). Mặc định `now()` của DB. */
+  createdAt?: Date;
 }
 
 export async function createOrder(
@@ -178,6 +180,7 @@ export async function createOrder(
     prevExpiresAt = null,
     newExpiresAt = null,
     prevState,
+    createdAt,
   }: CreateOrderInput,
 ): Promise<Order> {
   const n = next();
@@ -203,6 +206,7 @@ export async function createOrder(
       prevExpiresAt,
       newExpiresAt,
       prevState,
+      createdAt,
     },
   });
 }

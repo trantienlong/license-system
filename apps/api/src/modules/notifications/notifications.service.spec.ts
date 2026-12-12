@@ -265,6 +265,15 @@ describe('NotificationsService.create', () => {
 describe('NotificationsService.publish', () => {
   const OTHER_ID = '7a2d0000-0000-4000-8000-000000000002';
 
+  it('reads and emits nothing for an empty list (nothing new was inserted)', async () => {
+    const { service, notification, cache, gateway } = setup();
+    await service.publish([]);
+    expect(cache.get).not.toHaveBeenCalled();
+    expect(notification.findMany).not.toHaveBeenCalled();
+    expect(notification.count).not.toHaveBeenCalled();
+    expect(gateway.emitToUser).not.toHaveBeenCalled();
+  });
+
   it('emits each new notification oldest first, then one count, per active recipient', async () => {
     const { service, notification, gateway } = setup({
       users: new Map([[STAFF_ID, cachedUser()]]),

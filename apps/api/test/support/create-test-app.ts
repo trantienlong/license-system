@@ -5,6 +5,8 @@ import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { LOG_DESTINATION } from '../../src/common/logging/logging.module';
 import { CLOCK, type Clock } from '../../src/common/time/clock';
+import { ENV } from '../../src/config/config.module';
+import { loadEnv } from '../../src/config/env';
 import { ProbeModule } from './probe.module';
 
 export interface CreateTestAppOptions {
@@ -12,6 +14,12 @@ export interface CreateTestAppOptions {
   logDestination?: DestinationStream;
   /** Đồng hồ thay cho giờ hệ thống (ví dụ `FakeClock`, để tua giờ). */
   clock?: Clock;
+  /**
+   * Bật tác vụ định kỳ (`CRON_ENABLED`, Story 5.1) cho app này: lượt khởi động của
+   * `NotificationsCron` chạy trong `app.init()` (chờ bằng `bootRun`). E2E mặc định tắt
+   * (`global-setup.ts`).
+   */
+  cronEnabled?: boolean;
 }
 
 /**
@@ -28,6 +36,11 @@ export async function createTestApp(
   }
   if (options.clock) {
     builder = builder.overrideProvider(CLOCK).useValue(options.clock);
+  }
+  if (options.cronEnabled !== undefined) {
+    builder = builder
+      .overrideProvider(ENV)
+      .useValue(Object.freeze({ ...loadEnv(process.env), CRON_ENABLED: options.cronEnabled }));
   }
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });

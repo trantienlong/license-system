@@ -17,6 +17,10 @@ import { CustomerScopeService } from '../../common/scope/customer-scope.service'
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { FileStorage } from '../files/file-storage';
+import type {
+  CreatedNotification,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import type { OrdersService } from '../orders/orders.service';
 import { ReceiptImageService } from '../orders/receipt-image.service';
 import { SETTING_DEFAULTS } from '../settings/defaults';
@@ -94,6 +98,10 @@ const COMPLETED_ITEM: OrderItem = {
   commissionRate: 10,
 };
 const PAYMENT = { amountReceived: 500_000, paymentMethod: 'BANK_TRANSFER' } as const;
+/** Thông báo `ORDER_COMPLETED_BY_STAFF` mà `confirmInTx` (giả) vừa chèn. */
+const CREATED_NOTIFICATIONS: CreatedNotification[] = [
+  { id: 'notification-1', recipientId: '6f1c0000-0000-4000-8000-0000000000ad' },
+];
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
 const CREATE: CustomerCreate = {
@@ -280,8 +288,13 @@ function setup({
       orderError ? Promise.reject(orderError) : Promise.resolve(ORDER_ITEM),
     ),
     confirmInTx: jest.fn(() =>
-      confirmError ? Promise.reject(confirmError) : Promise.resolve(COMPLETED_ITEM),
+      confirmError
+        ? Promise.reject(confirmError)
+        : Promise.resolve({ order: COMPLETED_ITEM, notifications: CREATED_NOTIFICATIONS }),
     ),
+  };
+  const notifications = {
+    publish: jest.fn<Promise<void>, [readonly CreatedNotification[]]>(() => Promise.resolve()),
   };
   const storage = {
     put: jest.fn((): Promise<void> => Promise.resolve()),
@@ -298,9 +311,22 @@ function setup({
     auditLogs as unknown as AuditLogsService,
     orders as unknown as OrdersService,
     receipts,
+    notifications as unknown as NotificationsService,
     { now: () => now },
   );
-  return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage, orders, storage };
+  return {
+    service,
+    prisma,
+    tx,
+    audit,
+    settings,
+    scope,
+    auditLogs,
+    auditPage,
+    orders,
+    storage,
+    notifications,
+  };
 }
 
 function query(input: Record<string, unknown> = {}): CustomerListQuery {
@@ -722,7 +748,7 @@ describe('CustomersService.create', () => {
   });
 
   it('creates the pending order of activation PENDING in the same transaction and returns it', async () => {
-    const { service, tx, audit, orders } = setup();
+    const { service, tx, audit, orders, notifications } = setup();
     const order = { planId: PLAN_ID, discountCode: 'GIAM50' };
     const item = await service.create({ ...CREATE, activation: 'PENDING', order }, STAFF_A);
 
@@ -747,6 +773,9 @@ describe('CustomersService.create', () => {
       expiresAt: null,
       order: ORDER_ITEM,
     });
+    expect(item).not.toHaveProperty('notifications');
+    // Không xác nhận: không có thông báo để đẩy.
+    expect(notifications.publish).toHaveBeenCalledWith([]);
   });
 
   it('lets an error of the order part through, not as USERNAME_TAKEN', async () => {
@@ -763,7 +792,7 @@ describe('CustomersService.create', () => {
   });
 
   it('creates and confirms the order of ACTIVATE_NOW in the same transaction, returning the activated customer', async () => {
-    const { service, tx, orders, storage, scope } = setup();
+    const { service, tx, orders, storage, scope, notifications } = setup();
     const order = { planId: PLAN_ID };
     const item = await service.create(
       { ...CREATE, activation: 'ACTIVATE_NOW', order, payment: PAYMENT },
@@ -807,7 +836,14 @@ describe('CustomersService.create', () => {
       plan: { id: PLAN_ID, name: 'Gói 1 tháng' },
       order: COMPLETED_ITEM,
     });
+    expect(item).not.toHaveProperty('notifications');
     expect(storage.delete).not.toHaveBeenCalled();
+    // Story 5.1: thông báo vừa chèn khi xác nhận được đẩy sau khi transaction commit.
+    expect(notifications.publish).toHaveBeenCalledTimes(1);
+    expect(notifications.publish).toHaveBeenCalledWith(CREATED_NOTIFICATIONS);
+    expect(notifications.publish.mock.invocationCallOrder[0]).toBeGreaterThan(
+      tx.customer.findFirstOrThrow.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('confirms ACTIVATE_NOW without a receipt key when no file is sent', async () => {
@@ -849,7 +885,7 @@ describe('CustomersService.create', () => {
 
   it('lets an error of the confirmation through, not as USERNAME_TAKEN, and deletes the receipt', async () => {
     const required = new AppException(422, ErrorCode.RECEIPT_REQUIRED);
-    const { service, storage } = setup({ confirmError: required });
+    const { service, storage, notifications } = setup({ confirmError: required });
     await expect(
       service.create(
         { ...CREATE, activation: 'ACTIVATE_NOW', order: { planId: PLAN_ID }, payment: PAYMENT },
@@ -859,6 +895,8 @@ describe('CustomersService.create', () => {
     ).rejects.toBe(required);
     const [key] = storage.put.mock.calls[0] as unknown as [string];
     expect(storage.delete).toHaveBeenCalledWith(key);
+    // Transaction lỗi: không đẩy gì.
+    expect(notifications.publish).not.toHaveBeenCalled();
   });
 
   it('deletes the receipt and maps P2002 to USERNAME_TAKEN for ACTIVATE_NOW', async () => {
