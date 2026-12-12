@@ -85,6 +85,21 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.BANK_NOT_CONFIGURED).toBe('Chưa cấu hình tài khoản ngân hàng nhận tiền.');
   });
 
+  it('has the client session messages of Story 3.3 (architecture 8.5)', () => {
+    expect(ErrorCode.SESSION_REVOKED).toBe('SESSION_REVOKED');
+    expect(ErrorCode.DEVICE_REVOKED).toBe('DEVICE_REVOKED');
+    expect(ErrorCode.PASSWORD_RESET).toBe('PASSWORD_RESET');
+    expect(ERROR_MESSAGES.SESSION_REVOKED).toBe(
+      'Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.',
+    );
+    expect(ERROR_MESSAGES.DEVICE_REVOKED).toBe(
+      'Máy này đã bị gỡ khỏi tài khoản. Đăng nhập lại hoặc liên hệ người bán.',
+    );
+    expect(ERROR_MESSAGES.PASSWORD_RESET).toBe(
+      'Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán.',
+    );
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

@@ -26,4 +26,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   DISCOUNT_INVALID: 'Mã giảm giá không dùng được.',
   ORDER_NOT_PENDING: 'Đơn không còn ở trạng thái chờ thanh toán.',
   BANK_NOT_CONFIGURED: 'Chưa cấu hình tài khoản ngân hàng nhận tiền.',
+  SESSION_REVOKED: 'Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.',
+  DEVICE_REVOKED: 'Máy này đã bị gỡ khỏi tài khoản. Đăng nhập lại hoặc liên hệ người bán.',
+  PASSWORD_RESET: 'Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán.',
 });

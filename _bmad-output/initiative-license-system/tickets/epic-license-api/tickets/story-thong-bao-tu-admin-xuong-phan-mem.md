@@ -79,3 +79,4 @@ Admin và nhân viên soạn thông báo cho phần mềm trên trang Thông bá
 - Menu "Thông báo app" (`/announcements`) đã có trong `apps/admin/src/navigation.ts`, nhóm "Chính", không `adminOnly`; thay trang giữ chỗ trong `PAGE_COMPONENTS` (`router.tsx`), không đổi path. Gọi API qua hook TanStack Query trong `apps/admin/src/api/`.
 - Bộ lọc thông báo đang hiệu lực chạy mỗi lần check / heartbeat: dùng truy vấn có điều kiện ở DB (không tải hết rồi lọc), giữ p95 của Story 3.3.
 - Kiểm thử thủ công cho người dùng (không chặn build): so khung xem trước với hộp thông báo trên phần mềm thật khi Epic 4 xong (Story 7.5).
+- Story 3.3: buildLicensePayload (apps/api/src/modules/license/license-payload.ts) đang trả announcements: []; Story 3.5 điền danh sách (kiểu LicenseAnnouncement trong packages/shared/src/license-status.ts), đọc trong LicenseService.touch nơi đã có dòng khách khóa (currentPlanId, ownerId cần thêm vào SELECT).

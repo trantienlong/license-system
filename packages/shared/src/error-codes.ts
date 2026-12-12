@@ -35,6 +35,11 @@ export const ErrorCode = {
   ORDER_NOT_PENDING: 'ORDER_NOT_PENDING',
   // VietQR (Story 2.8): chưa lưu ngân hàng nhận tiền (BIN, số tài khoản) nên không sinh được QR (409).
   BANK_NOT_CONFIGURED: 'BANK_NOT_CONFIGURED',
+  // Client API, phiên phần mềm đã kết thúc hoặc không dùng được (Story 3.3, architecture 7.4, 8.5;
+  // 401, không có envelope). `PASSWORD_RESET` khác hằng số nhật ký `AuditAction.PASSWORD_RESET`.
+  SESSION_REVOKED: 'SESSION_REVOKED',
+  DEVICE_REVOKED: 'DEVICE_REVOKED',
+  PASSWORD_RESET: 'PASSWORD_RESET',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

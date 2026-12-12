@@ -1,0 +1,111 @@
+/**
+ * Trạng thái và payload của envelope license (architecture 8.1, 8.5), dùng chung cho api (xây và ký
+ * payload) và tài liệu giao thức của phần mềm. Khác trạng thái hiển thị của web admin
+ * (`CustomerStatus`): envelope không bao giờ có `EXPIRING_SOON`, sắp hết hạn chỉ thể hiện qua `warn`.
+ */
+
+/**
+ * `status` của payload. Thứ tự ưu tiên khi xây payload: `DELETED` > `LOCKED` > `EXPIRED` /
+ * `PENDING_PAYMENT` > `UPDATE_REQUIRED` (Story 3.4) > `TRIAL` / `ACTIVE`.
+ */
+export const LicenseStatus = {
+  ACTIVE: 'ACTIVE',
+  TRIAL: 'TRIAL',
+  EXPIRED: 'EXPIRED',
+  PENDING_PAYMENT: 'PENDING_PAYMENT',
+  LOCKED: 'LOCKED',
+  DELETED: 'DELETED',
+  UPDATE_REQUIRED: 'UPDATE_REQUIRED',
+} as const;
+export type LicenseStatus = (typeof LicenseStatus)[keyof typeof LicenseStatus];
+
+/** Phiên bản định dạng payload (`v`). Đổi định dạng thì tăng số này và cập nhật `PROTOCOL.md`. */
+export const LICENSE_PAYLOAD_VERSION = 1;
+
+/**
+ * Envelope đã ký: `license` là base64url của JSON payload, `sig` là base64url (không padding) của
+ * chữ ký Ed25519 64 byte trên các byte UTF-8 của chuỗi `license`, `kid` là mã khóa đã ký.
+ */
+export interface LicenseEnvelope {
+  kid: string;
+  license: string;
+  sig: string;
+}
+
+/** Khối `update` của payload (Story 3.4 điền; `null` khi chưa có thông tin cập nhật). */
+export interface LicenseUpdateInfo {
+  required: boolean;
+  available: boolean;
+  latest: string | null;
+  min: string | null;
+  url: string | null;
+  notes: string | null;
+}
+
+/** Một thông báo trong `announcements` (Story 3.5 điền; hiện luôn rỗng). */
+export interface LicenseAnnouncement {
+  id: string;
+  title: string;
+  content: string;
+  level: 'INFO' | 'WARNING';
+}
+
+/**
+ * Payload v1 (architecture 8.1). Thời gian là chuỗi ISO-8601 UTC (`toISOString()`). `sessionId`,
+ * `deviceId` là `null` chỉ trong envelope kèm lỗi đăng nhập (8.5, Story 3.2).
+ */
+export interface LicensePayloadV1 {
+  v: typeof LICENSE_PAYLOAD_VERSION;
+  status: LicenseStatus;
+  /** Lý do khóa, chỉ khi `status` là `LOCKED`; còn lại `null`. */
+  reason: string | null;
+  customerId: string;
+  customerCode: string;
+  deviceId: string | null;
+  /** Đúng chuỗi `X-Device-Fingerprint` (hex chữ thường 64 ký tự). */
+  fingerprint: string;
+  sessionId: string | null;
+  /** `null` khi chưa kích hoạt. */
+  expiresAt: string | null;
+  /** Số ngày lịch còn lại theo giờ VN; `null` khi chưa kích hoạt. */
+  daysLeft: number | null;
+  /** `daysLeft !== null && daysLeft <= warnDays`. */
+  warn: boolean;
+  serverTime: string;
+  /** `min(serverTime + offlineGraceHours, expiresAt)` khi `ACTIVE` / `TRIAL`, còn lại `null`. */
+  offlineValidUntil: string | null;
+  heartbeatSec: number;
+  /** Lặp lại `nonce` client gửi. */
+  nonce: string;
+  update: LicenseUpdateInfo | null;
+  announcements: LicenseAnnouncement[];
+}
+
+/**
+ * Các khóa của payload v1 đúng thứ tự 8.1 (thứ tự khóa của JSON được ký). Test so thứ tự khóa của
+ * payload với mảng này.
+ */
+export const LICENSE_PAYLOAD_KEYS = [
+  'v',
+  'status',
+  'reason',
+  'customerId',
+  'customerCode',
+  'deviceId',
+  'fingerprint',
+  'sessionId',
+  'expiresAt',
+  'daysLeft',
+  'warn',
+  'serverTime',
+  'offlineValidUntil',
+  'heartbeatSec',
+  'nonce',
+  'update',
+  'announcements',
+] as const satisfies readonly (keyof LicensePayloadV1)[];
+
+/** Phản hồi 200 của `POST /api/client/license/check` và `/heartbeat`. */
+export interface LicenseCheckResponse {
+  envelope: LicenseEnvelope;
+}

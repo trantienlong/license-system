@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "TZ=UTC jest",
     "test:vn-tz": "TZ=Asia/Ho_Chi_Minh jest src/common/time/vnTime.spec.ts src/modules/customers/customer-status.spec.ts",
-    "test:e2e": "TZ=UTC jest --config ./test/jest-e2e.json --runInBand"
+    "test:e2e": "TZ=UTC jest --config ./test/jest-e2e.json --runInBand",
+    "test:load": "TZ=UTC jest --config ./test/jest-load.json --runInBand"
   },
   "dependencies": {
     "@license-system/shared": "workspace:*",
@@ -41,6 +42,7 @@
   "devDependencies": {
     "@nestjs/cli": "11.0.24",
     "@nestjs/testing": "11.2.12",
+    "@types/autocannon": "7.12.7",
     "@types/cookie-parser": "1.4.10",
     "@types/express": "5.0.6",
     "@types/jest": "30.0.0",
@@ -49,6 +51,7 @@
     "@types/pngjs": "6.0.5",
     "@types/qrcode": "1.5.6",
     "@types/supertest": "7.2.1",
+    "autocannon": "9.0.0",
     "jest": "30.5.2",
     "jsqr": "1.4.0",
     "pngjs": "7.0.0",

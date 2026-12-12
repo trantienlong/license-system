@@ -1,16 +1,13 @@
 import { type KeyObject, sign } from 'node:crypto';
-import type { LicensePublicKey } from '@license-system/shared';
+import type { LicenseEnvelope, LicensePublicKey } from '@license-system/shared';
 import type { LicenseSigningKey } from './license-key';
 
 /**
  * Envelope license đã ký (architecture 8.1): `license` là base64url của JSON payload, `sig` là
  * base64url (không padding) của chữ ký Ed25519 64 byte trên các byte UTF-8 của chuỗi `license`.
+ * Cùng kiểu với `LicenseEnvelope` của `packages/shared` (Story 3.3).
  */
-export interface SignedEnvelope {
-  kid: string;
-  license: string;
-  sig: string;
-}
+export type SignedEnvelope = LicenseEnvelope;
 
 /**
  * Ký envelope license bằng khóa hiện hành `LICENSE_ACTIVE_KID` (ADR-7, chỉ `node:crypto`). Khóa bí
