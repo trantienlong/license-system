@@ -11,6 +11,7 @@ export * from './schemas/admin-auth';
 export * from './schemas/announcements';
 export * from './schemas/app-versions';
 export * from './schemas/audit-logs';
+export * from './schemas/client-account';
 export * from './schemas/client-auth';
 export * from './schemas/client-license';
 export * from './schemas/customers';

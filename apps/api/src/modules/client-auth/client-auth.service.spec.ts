@@ -1,15 +1,20 @@
 import { generateKeyPairSync } from 'node:crypto';
 import {
+  AuditAction,
+  AuditEntityType,
   CLIENT_LOGIN_RATE_LIMITED_MESSAGE,
+  CURRENT_PASSWORD_REQUIRED_MESSAGE,
   type ClientLoginInput,
   ERROR_MESSAGES,
   ErrorCode,
   LICENSE_ANNOUNCEMENT_KEYS,
   type LicenseAnnouncement,
   type LicensePayloadV1,
+  NEW_PASSWORD_SAME_MESSAGE,
   lockedMessage,
 } from '@license-system/shared';
-import { hashSessionToken } from '../../common/auth/client-request';
+import type { AuditService } from '../../common/audit/audit.service';
+import { type ClientSessionContext, hashSessionToken } from '../../common/auth/client-request';
 import { hashPassword, verifyPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import type { Clock } from '../../common/time/clock';
@@ -105,6 +110,10 @@ interface SetupOptions {
   realAttempts?: ClientLoginAttempts;
   /** Cấu hình phiên bản mà `AppVersionsService.updateConfig()` trả; mặc định chưa cấu hình. */
   versions?: AppUpdateConfig;
+  /** Hash và cờ của khách đọc ngoài transaction khi đổi mật khẩu (Story 3.6). */
+  passwordRow?: { passwordHash: string; mustChangePassword: boolean };
+  /** Phiên đọc dưới khóa khi đổi mật khẩu; null = không còn dòng phiên. */
+  sessionRow?: { endedAt: Date | null; endReason: string | null } | null;
 }
 
 function setup({
@@ -114,6 +123,8 @@ function setup({
   queryRaw,
   realAttempts,
   versions = { latest: null, min: null },
+  passwordRow = { passwordHash: REAL_HASH, mustChangePassword: false },
+  sessionRow = { endedAt: null, endReason: null },
 }: SetupOptions = {}) {
   /** Thứ tự các thao tác DB (để kiểm `LoginEvent` FAILED ghi sau khi transaction kết thúc). */
   const order: string[] = [];
@@ -139,6 +150,7 @@ function setup({
     },
     clientSession: {
       findFirst: jest.fn(record('tx.clientSession.findFirst', null)),
+      findUnique: jest.fn(record('tx.clientSession.findUnique', sessionRow)),
       updateMany: jest.fn(record('tx.clientSession.updateMany', { count: 0 })),
       create: jest.fn(record('tx.clientSession.create', { id: SESSION_ID })),
     },
@@ -146,7 +158,13 @@ function setup({
     loginEvent: { create: jest.fn(record('tx.loginEvent.create', { id: 1n })) },
   };
   const prisma = {
-    customer: { findFirst: jest.fn().mockResolvedValue(found) },
+    customer: {
+      findFirst: jest.fn().mockResolvedValue(found),
+      findUniqueOrThrow: jest.fn(record('prisma.customer.findUniqueOrThrow', passwordRow)),
+    },
+    clientSession: {
+      updateMany: jest.fn(record('prisma.clientSession.updateMany', { count: 1 })),
+    },
     loginEvent: { create: jest.fn(record('prisma.loginEvent.create', { id: 2n })) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => {
       order.push('$transaction:start');
@@ -183,6 +201,7 @@ function setup({
     clear: jest.fn(),
   };
   const clock: Clock = { now: () => NOW };
+  const audit = { log: jest.fn(record('audit.log', undefined)) };
   const service = new ClientAuthService(
     prisma as unknown as PrismaService,
     settings,
@@ -191,9 +210,10 @@ function setup({
     signer,
     realAttempts ?? (attempts as unknown as ClientLoginAttempts),
     clock,
+    audit as unknown as AuditService,
   );
   service.onModuleInit();
-  return { service, prisma, tx, attempts, order, announcements };
+  return { service, prisma, tx, attempts, order, announcements, audit };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -657,5 +677,274 @@ describe('ClientAuthService.login announcements (Story 3.5)', () => {
     expect(decode(err.details.envelope as { license: string }).announcements).toEqual(
       ANNOUNCEMENTS,
     );
+  });
+});
+
+describe('ClientAuthService.changePassword (Story 3.6)', () => {
+  const NEW_PASSWORD = 'matkhaumoi1';
+  const NEW_HASH = '$argon2id$new';
+  const CTX: ClientSessionContext = {
+    sessionId: SESSION_ID,
+    customerId: CUSTOMER_ID,
+    deviceId: DEVICE_ID,
+    fingerprint: 'a'.repeat(64),
+    appVersion: '1.2.0',
+    ip: IP,
+  };
+
+  beforeEach(() => {
+    hashPasswordMock.mockImplementation((plain) =>
+      Promise.resolve(plain === NEW_PASSWORD ? NEW_HASH : DUMMY_HASH),
+    );
+  });
+
+  /** Dòng khách dưới khóa: chỉ hai cột mà change-password đọc. */
+  function lockedPassword(passwordHash = REAL_HASH, mustChangePassword = false) {
+    return () => Promise.resolve([{ passwordHash, mustChangePassword }]);
+  }
+
+  /** Không băm mật khẩu mới, không mở transaction, không ghi gì. */
+  function expectNothingWritten(ctx: ReturnType<typeof setup>): void {
+    expect(hashPasswordMock).not.toHaveBeenCalledWith(NEW_PASSWORD);
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.tx.customer.update).not.toHaveBeenCalled();
+    expect(ctx.audit.log).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['missing', { newPassword: NEW_PASSWORD }],
+    ['empty', { currentPassword: '', newPassword: NEW_PASSWORD }],
+  ])(
+    'answers 400 VALIDATION_ERROR on currentPassword when it is %s and the change is not forced',
+    async (_label, input) => {
+      const ctx = setup();
+
+      const err = await errorOf(ctx.service.changePassword(CTX, input));
+
+      expect(err.getStatus()).toBe(400);
+      expect(err.code).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(err.details).toEqual({
+        fields: [{ field: 'currentPassword', message: CURRENT_PASSWORD_REQUIRED_MESSAGE }],
+      });
+      expect(ctx.prisma.customer.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { id: CUSTOMER_ID },
+        select: { passwordHash: true, mustChangePassword: true },
+      });
+      expect(verifyPasswordMock).not.toHaveBeenCalled();
+      expectNothingWritten(ctx);
+    },
+  );
+
+  it('answers 400 INVALID_CURRENT_PASSWORD for a wrong current password, without hashing', async () => {
+    const ctx = setup();
+
+    const err = await errorOf(
+      ctx.service.changePassword(CTX, {
+        currentPassword: 'sai-mat-khau',
+        newPassword: NEW_PASSWORD,
+      }),
+    );
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.code).toBe(ErrorCode.INVALID_CURRENT_PASSWORD);
+    expect(err.message).toBe(ERROR_MESSAGES.INVALID_CURRENT_PASSWORD);
+    expect(err.details).toEqual({});
+    expect(verifyPasswordMock).toHaveBeenCalledWith(REAL_HASH, 'sai-mat-khau');
+    expectNothingWritten(ctx);
+  });
+
+  it('changes the password: hash outside, then lock the customer, read the session, update and audit in tx', async () => {
+    const ctx = setup({ queryRaw: lockedPassword() });
+
+    await expect(
+      ctx.service.changePassword(CTX, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }),
+    ).resolves.toBeUndefined();
+
+    expect(verifyPasswordMock).toHaveBeenCalledWith(REAL_HASH, PASSWORD);
+    expect(hashPasswordMock).toHaveBeenCalledWith(NEW_PASSWORD);
+    expect(hashPasswordMock.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      ctx.prisma.$transaction.mock.invocationCallOrder[0]!,
+    );
+    expect(ctx.order).toEqual([
+      'prisma.customer.findUniqueOrThrow',
+      '$transaction:start',
+      'tx.clientSession.findUnique',
+      'tx.customer.update',
+      'audit.log',
+      '$transaction:end',
+    ]);
+    // `$queryRaw` (khóa khách) chạy trước khi đọc phiên.
+    expect(ctx.tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      ctx.tx.clientSession.findUnique.mock.invocationCallOrder[0]!,
+    );
+    const [strings, ...values] = ctx.tx.$queryRaw.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    expect(strings.join('?').replace(/\s+/g, ' ')).toContain(
+      'SELECT "passwordHash", "mustChangePassword" FROM "Customer" WHERE "id" = ?::uuid FOR UPDATE',
+    );
+    expect(values).toEqual([CUSTOMER_ID]);
+    expect(ctx.tx.clientSession.findUnique).toHaveBeenCalledWith({
+      where: { id: SESSION_ID },
+      select: { endedAt: true, endReason: true },
+    });
+    expect(ctx.tx.customer.update).toHaveBeenCalledWith({
+      where: { id: CUSTOMER_ID },
+      data: { passwordHash: NEW_HASH, mustChangePassword: false },
+      select: { id: true },
+    });
+    expect(ctx.audit.log).toHaveBeenCalledTimes(1);
+    expect(ctx.audit.log).toHaveBeenCalledWith(
+      {
+        action: AuditAction.CUSTOMER_PASSWORD_CHANGE,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,
+        before: { mustChangePassword: false },
+        after: { mustChangePassword: false },
+      },
+      ctx.tx,
+    );
+    // Không đụng phiên nào, không ghi LoginEvent.
+    expect(ctx.tx.clientSession.updateMany).not.toHaveBeenCalled();
+    expect(ctx.prisma.clientSession.updateMany).not.toHaveBeenCalled();
+    expect(ctx.prisma.loginEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('skips the current password when the change is forced, and audits the flag going off', async () => {
+    const ctx = setup({
+      passwordRow: { passwordHash: REAL_HASH, mustChangePassword: true },
+      queryRaw: lockedPassword(REAL_HASH, true),
+    });
+
+    await ctx.service.changePassword(CTX, {
+      currentPassword: 'bat-ky-gi',
+      newPassword: NEW_PASSWORD,
+    });
+
+    // `currentPassword` không được kiểm; chỉ so mật khẩu mới với hash đang dùng.
+    expect(verifyPasswordMock).toHaveBeenCalledTimes(1);
+    expect(verifyPasswordMock).toHaveBeenCalledWith(REAL_HASH, NEW_PASSWORD);
+    expect(ctx.tx.customer.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { passwordHash: NEW_HASH, mustChangePassword: false } }),
+    );
+    expect(ctx.audit.log.mock.calls[0]![0]).toMatchObject({
+      before: { mustChangePassword: true },
+      after: { mustChangePassword: false },
+    });
+  });
+
+  it('answers 400 VALIDATION_ERROR on newPassword when it equals the current password', async () => {
+    const ctx = setup();
+
+    const err = await errorOf(
+      ctx.service.changePassword(CTX, { currentPassword: PASSWORD, newPassword: PASSWORD }),
+    );
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.code).toBe(ErrorCode.VALIDATION_ERROR);
+    expect(err.details).toEqual({
+      fields: [{ field: 'newPassword', message: NEW_PASSWORD_SAME_MESSAGE }],
+    });
+    expect(verifyPasswordMock).toHaveBeenCalledWith(REAL_HASH, PASSWORD);
+    expect(hashPasswordMock).not.toHaveBeenCalledWith(PASSWORD);
+    expectNothingWritten(ctx);
+  });
+
+  it('answers 400 VALIDATION_ERROR on newPassword when a forced customer sends the temporary password again', async () => {
+    const ctx = setup({ passwordRow: { passwordHash: REAL_HASH, mustChangePassword: true } });
+
+    const err = await errorOf(ctx.service.changePassword(CTX, { newPassword: PASSWORD }));
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.code).toBe(ErrorCode.VALIDATION_ERROR);
+    expect(err.details).toEqual({
+      fields: [{ field: 'newPassword', message: NEW_PASSWORD_SAME_MESSAGE }],
+    });
+    expect(verifyPasswordMock).toHaveBeenCalledWith(REAL_HASH, PASSWORD);
+    expect(hashPasswordMock).not.toHaveBeenCalledWith(PASSWORD);
+    expectNothingWritten(ctx);
+  });
+
+  it('answers 409 CONFLICT when the hash changed before the lock, without update or audit', async () => {
+    const ctx = setup({ queryRaw: lockedPassword('$argon2id$other') });
+
+    const err = await errorOf(
+      ctx.service.changePassword(CTX, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }),
+    );
+
+    expect(err.getStatus()).toBe(409);
+    expect(err.code).toBe(ErrorCode.CONFLICT);
+    expect(ctx.tx.customer.update).not.toHaveBeenCalled();
+    expect(ctx.audit.log).not.toHaveBeenCalled();
+    expect(ctx.order.at(-1)).toBe('$transaction:end');
+  });
+
+  it.each<[string, { endedAt: Date | null; endReason: string | null } | null, ErrorCode]>([
+    [
+      'reset (PASSWORD_RESET)',
+      { endedAt: NOW, endReason: 'PASSWORD_RESET' },
+      ErrorCode.PASSWORD_RESET,
+    ],
+    ['revoked device', { endedAt: NOW, endReason: 'DEVICE_REVOKED' }, ErrorCode.DEVICE_REVOKED],
+    ['kicked', { endedAt: NOW, endReason: 'KICKED_BY_NEW_LOGIN' }, ErrorCode.SESSION_REVOKED],
+    ['logged out', { endedAt: NOW, endReason: 'LOGOUT' }, ErrorCode.SESSION_REVOKED],
+    ['gone', null, ErrorCode.SESSION_REVOKED],
+  ])(
+    'answers 401 when the session ended under the lock (%s), even with a changed hash',
+    async (_label, sessionRow, code) => {
+      // Reset mật khẩu khóa khách trước, đổi hash và kết thúc phiên: 401 thắng 409.
+      const ctx = setup({ queryRaw: lockedPassword('$argon2id$reset'), sessionRow });
+
+      const err = await errorOf(
+        ctx.service.changePassword(CTX, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }),
+      );
+
+      expect(err.getStatus()).toBe(401);
+      expect(err.code).toBe(code);
+      expect(ctx.tx.customer.update).not.toHaveBeenCalled();
+      expect(ctx.audit.log).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('ClientAuthService.logout (Story 3.6)', () => {
+  it('ends only the open session of the request with LOGOUT at now, without audit', async () => {
+    const ctx = setup();
+    const session: ClientSessionContext = {
+      sessionId: SESSION_ID,
+      customerId: CUSTOMER_ID,
+      deviceId: DEVICE_ID,
+      fingerprint: 'a'.repeat(64),
+      appVersion: '1.2.0',
+      ip: IP,
+    };
+
+    await expect(ctx.service.logout(session)).resolves.toBeUndefined();
+
+    expect(ctx.prisma.clientSession.updateMany).toHaveBeenCalledTimes(1);
+    expect(ctx.prisma.clientSession.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, endedAt: null },
+      data: { endedAt: NOW, endReason: 'LOGOUT' },
+    });
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.audit.log).not.toHaveBeenCalled();
+  });
+
+  it('still resolves when the session was already ended (count 0)', async () => {
+    const ctx = setup();
+    ctx.prisma.clientSession.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(
+      ctx.service.logout({
+        sessionId: SESSION_ID,
+        customerId: CUSTOMER_ID,
+        deviceId: DEVICE_ID,
+        fingerprint: 'a'.repeat(64),
+        appVersion: '1.2.0',
+        ip: IP,
+      }),
+    ).resolves.toBeUndefined();
   });
 });

@@ -15,6 +15,7 @@ import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { AppVersionsModule } from './modules/app-versions/app-versions.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
+import { ClientAccountModule } from './modules/client-account/client-account.module';
 import { ClientAuthModule } from './modules/client-auth/client-auth.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { DiscountCodesModule } from './modules/discount-codes/discount-codes.module';
@@ -53,6 +54,7 @@ import { PrismaModule } from './prisma/prisma.module';
     AnnouncementsModule,
     LicenseModule,
     ClientAuthModule,
+    ClientAccountModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

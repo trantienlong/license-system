@@ -61,6 +61,12 @@ export const AuditAction = {
   /** Xóa mềm khách. */
   CUSTOMER_DELETE: 'CUSTOMER_DELETE',
   /**
+   * Khách tự đổi mật khẩu trong phần mềm (Story 3.6, `POST /api/client/auth/change-password`), kể
+   * cả khi bị buộc đổi. Khách không phải `AdminUser` nên actor là null; `before` / `after` chỉ có
+   * `mustChangePassword`. Mật khẩu và hash không bao giờ vào nhật ký.
+   */
+  CUSTOMER_PASSWORD_CHANGE: 'CUSTOMER_PASSWORD_CHANGE',
+  /**
    * Admin tạo mã giảm giá (Story 2.6). Các hành động `DISCOUNT_CODE_*` có `entityType`
    * `DiscountCode`; `before` / `after` dùng tên cột (`startsAt`, `endsAt` dạng ISO).
    */
@@ -137,6 +143,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   CUSTOMER_UNLOCK: 'Mở khóa khách',
   CUSTOMER_PASSWORD_RESET: 'Reset mật khẩu khách',
   CUSTOMER_DELETE: 'Xóa khách',
+  CUSTOMER_PASSWORD_CHANGE: 'Khách tự đổi mật khẩu',
   DISCOUNT_CODE_CREATE: 'Tạo mã giảm giá',
   DISCOUNT_CODE_UPDATE: 'Sửa mã giảm giá',
   DISCOUNT_CODE_ACTIVATE: 'Bật mã giảm giá',

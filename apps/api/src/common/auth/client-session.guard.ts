@@ -1,4 +1,5 @@
 import { type CanActivate, type ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import {
   CLIENT_HEADER,
   ErrorCode,
@@ -11,6 +12,7 @@ import type { z } from 'zod';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppException } from '../errors/app.exception';
 import { clientIp } from '../http/client-ip';
+import { ALLOW_CLIENT_MUST_CHANGE_PASSWORD_KEY } from './allow-client-must-change-password.decorator';
 import {
   type ClientRejectionSession,
   type ClientRequest,
@@ -52,7 +54,11 @@ function checkHeader(
  *    400 `VALIDATION_ERROR`, `details.fields[].field` là tên header (sai cả hai thì có cả hai).
  * 4. Fingerprint khác thiết bị của phiên: 401 `SESSION_REVOKED`.
  * 5. Khách đang bị buộc đổi mật khẩu (`mustChangePassword`, FR-73): 403 `MUST_CHANGE_PASSWORD`
- *    (Story 3.2). Story 3.6 thêm ngoại lệ cho `POST /auth/change-password`, `POST /auth/logout`.
+ *    (Story 3.2), trừ route gắn `@AllowClientMustChangePassword()` ở method hoặc class
+ *    (`POST /auth/change-password`, `POST /auth/logout`; Story 3.6, architecture 8.5). Metadata chỉ
+ *    được tra khi cờ bật. Khách bị buộc đổi mà đã bị khóa / xóa mềm vẫn nhận 403 ở đây (bước 5 đứng
+ *    trước envelope `LOCKED` / `DELETED` của service), nên phần mềm đổi mật khẩu trước rồi mới thấy
+ *    màn hình khóa.
  * Mỗi lần từ chối ghi một dòng log warn (`logClientRejection`). Guard chỉ đọc DB (một truy vấn
  * phiên kèm thiết bị và cờ của khách): không kết thúc phiên, không chặn khách bị khóa hay đã xóa
  * mềm (service trả envelope `LOCKED` / `DELETED`).
@@ -63,6 +69,7 @@ export class ClientSessionGuard implements CanActivate {
   constructor(
     private readonly prisma: PrismaService,
     private readonly logger: PinoLogger,
+    private readonly reflector: Reflector,
   ) {
     this.logger.setContext(ClientSessionGuard.name);
   }
@@ -110,7 +117,7 @@ export class ClientSessionGuard implements CanActivate {
     if (fingerprint !== session.device.fingerprintHash) {
       throw this.reject(req, HttpStatus.UNAUTHORIZED, ErrorCode.SESSION_REVOKED, found);
     }
-    if (session.customer.mustChangePassword) {
+    if (session.customer.mustChangePassword && !this.allowsMustChangePassword(context)) {
       throw this.reject(req, HttpStatus.FORBIDDEN, ErrorCode.MUST_CHANGE_PASSWORD, found);
     }
 
@@ -123,6 +130,16 @@ export class ClientSessionGuard implements CanActivate {
       ip: clientIp(req),
     };
     return true;
+  }
+
+  /** Route (method hoặc class) có `@AllowClientMustChangePassword()`. */
+  private allowsMustChangePassword(context: ExecutionContext): boolean {
+    return (
+      this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_CLIENT_MUST_CHANGE_PASSWORD_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true
+    );
   }
 
   /** Ghi log từ chối rồi trả lỗi để `throw`. */

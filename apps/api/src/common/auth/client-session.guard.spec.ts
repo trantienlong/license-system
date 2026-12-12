@@ -1,9 +1,11 @@
 import type { ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
 import type { PinoLogger } from 'nestjs-pino';
 import type { SessionEndReason } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { AppException } from '../errors/app.exception';
+import { AllowClientMustChangePassword } from './allow-client-must-change-password.decorator';
 import {
   CLIENT_LOG_HEADER_MAX_LENGTH,
   type ClientRequest,
@@ -76,8 +78,41 @@ function setup(row: SessionRow | null) {
   const { prisma, findUnique } = strictPrisma(row);
   const warn = jest.fn();
   const logger = { setContext: jest.fn(), warn } as unknown as PinoLogger;
-  return { guard: new ClientSessionGuard(prisma, logger), findUnique, warn };
+  const reflector = new Reflector();
+  const getAllAndOverride = jest.spyOn(reflector, 'getAllAndOverride');
+  return {
+    guard: new ClientSessionGuard(prisma, logger, reflector),
+    findUnique,
+    warn,
+    getAllAndOverride,
+  };
 }
+
+/** Route không có `@AllowClientMustChangePassword()` (như check, heartbeat, account). */
+class PlainController {
+  check(): void {}
+}
+
+/** Change-password, logout của Story 3.6: decorator gắn ở method. */
+class ClientAuthLikeController {
+  @AllowClientMustChangePassword()
+  changePassword(): void {}
+
+  check(): void {}
+}
+
+/** Decorator gắn ở class: mọi method được qua. */
+@AllowClientMustChangePassword()
+class AllowedClassController {
+  logout(): void {}
+}
+
+interface Route {
+  handler: () => void;
+  cls: new () => unknown;
+}
+
+const PLAIN_ROUTE: Route = { handler: PlainController.prototype.check, cls: PlainController };
 
 type Headers = Record<string, string | undefined>;
 
@@ -98,7 +133,16 @@ function request(headers: Headers = {}): ClientRequest {
   } as unknown as ClientRequest;
 }
 
-function contextOf(req: ClientRequest): ExecutionContext {
+function contextOf(req: ClientRequest, route: Route = PLAIN_ROUTE): ExecutionContext {
+  return {
+    switchToHttp: () => ({ getRequest: () => req }),
+    getHandler: () => route.handler,
+    getClass: () => route.cls,
+  } as unknown as ExecutionContext;
+}
+
+/** Context không có `getHandler` / `getClass`: guard tra metadata thì ném lỗi. */
+function contextWithoutMetadata(req: ClientRequest): ExecutionContext {
   return { switchToHttp: () => ({ getRequest: () => req }) } as unknown as ExecutionContext;
 }
 
@@ -422,6 +466,129 @@ describe('ClientSessionGuard', () => {
 
       expect(req.clientSession?.sessionId).toBe(SESSION_ID);
       expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('@AllowClientMustChangePassword() (Story 3.6)', () => {
+    const mustChange = { customer: { mustChangePassword: true } };
+
+    it('lets a forced customer through on a method with the decorator, without a log', async () => {
+      const { guard, warn, getAllAndOverride } = setup(sessionRow(mustChange));
+      const req = { ...request(), path: '/api/client/auth/change-password' } as ClientRequest;
+      const route: Route = {
+        handler: ClientAuthLikeController.prototype.changePassword,
+        cls: ClientAuthLikeController,
+      };
+
+      await expect(guard.canActivate(contextOf(req, route))).resolves.toBe(true);
+
+      expect(req.clientSession).toEqual({
+        sessionId: SESSION_ID,
+        customerId: CUSTOMER_ID,
+        deviceId: DEVICE_ID,
+        fingerprint: FINGERPRINT,
+        appVersion: '1.2.0',
+        ip: IP,
+      });
+      expect((req as { user?: unknown }).user).toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+      expect(getAllAndOverride).toHaveBeenCalledWith('allowClientMustChangePassword', [
+        route.handler,
+        route.cls,
+      ]);
+    });
+
+    it('lets a forced customer through when the decorator is on the class', async () => {
+      const { guard, warn } = setup(sessionRow(mustChange));
+      const req = request();
+      const route: Route = {
+        handler: AllowedClassController.prototype.logout,
+        cls: AllowedClassController,
+      };
+
+      await expect(guard.canActivate(contextOf(req, route))).resolves.toBe(true);
+
+      expect(req.clientSession?.sessionId).toBe(SESSION_ID);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('still rejects another method of the same controller with 403 MUST_CHANGE_PASSWORD', async () => {
+      const { guard, warn } = setup(sessionRow(mustChange));
+      const req = request();
+      const route: Route = {
+        handler: ClientAuthLikeController.prototype.check,
+        cls: ClientAuthLikeController,
+      };
+
+      const err = await errorOf(guard.canActivate(contextOf(req, route)));
+
+      expect(err.getStatus()).toBe(403);
+      expect(err.code).toBe(ErrorCode.MUST_CHANGE_PASSWORD);
+      expect(req.clientSession).toBeUndefined();
+      expect(logLine(warn)).toMatchObject({ code: ErrorCode.MUST_CHANGE_PASSWORD, status: 403 });
+    });
+
+    it('ignores the web admin decorator key', async () => {
+      // Metadata `allowMustChangePassword` của `@AllowMustChangePassword()` không mở Client API.
+      const { guard } = setup(sessionRow(mustChange));
+      class AdminLike {
+        me(): void {}
+      }
+      Reflect.defineMetadata('allowMustChangePassword', true, AdminLike.prototype.me);
+
+      const err = await errorOf(
+        guard.canActivate(
+          contextOf(request(), { handler: AdminLike.prototype.me, cls: AdminLike }),
+        ),
+      );
+
+      expect(err.code).toBe(ErrorCode.MUST_CHANGE_PASSWORD);
+    });
+
+    it.each<[string, Partial<SessionRow>, Record<string, string | undefined>, number, ErrorCode]>([
+      [
+        'an ended session',
+        { endedAt: new Date(), endReason: 'LOGOUT' },
+        {},
+        401,
+        ErrorCode.SESSION_REVOKED,
+      ],
+      [
+        'a revoked device',
+        { device: { fingerprintHash: FINGERPRINT, revokedAt: new Date() } },
+        {},
+        401,
+        ErrorCode.DEVICE_REVOKED,
+      ],
+      ['an invalid header', {}, { 'x-app-version': 'v1' }, 400, ErrorCode.VALIDATION_ERROR],
+      [
+        'another fingerprint',
+        {},
+        { 'x-device-fingerprint': OTHER_FINGERPRINT },
+        401,
+        ErrorCode.SESSION_REVOKED,
+      ],
+    ])('still answers %s on an allowed route', async (_l, overrides, headers, status, code) => {
+      const { guard } = setup(sessionRow({ ...mustChange, ...overrides }));
+      const route: Route = {
+        handler: ClientAuthLikeController.prototype.changePassword,
+        cls: ClientAuthLikeController,
+      };
+
+      const err = await errorOf(guard.canActivate(contextOf(request(headers), route)));
+
+      expect(err.getStatus()).toBe(status);
+      expect(err.code).toBe(code);
+    });
+
+    it('does not read route metadata when the flag is false', async () => {
+      const { guard, getAllAndOverride } = setup(sessionRow());
+      const req = request();
+
+      await expect(guard.canActivate(contextWithoutMetadata(req))).resolves.toBe(true);
+
+      expect(getAllAndOverride).not.toHaveBeenCalled();
+      expect(req.clientSession?.sessionId).toBe(SESSION_ID);
     });
   });
 });

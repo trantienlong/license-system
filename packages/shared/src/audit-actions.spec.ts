@@ -137,6 +137,13 @@ describe('AuditAction of Story 3.5', () => {
   });
 });
 
+describe('AuditAction of Story 3.6', () => {
+  it('has the password change of a customer in the software', () => {
+    expect(AuditAction.CUSTOMER_PASSWORD_CHANGE).toBe('CUSTOMER_PASSWORD_CHANGE');
+    expect(AUDIT_ACTION_LABELS.CUSTOMER_PASSWORD_CHANGE).toBe('Khách tự đổi mật khẩu');
+  });
+});
+
 describe('AUDIT_ACTION_LABELS', () => {
   it('has a non-empty label for every action and nothing else', () => {
     expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());
