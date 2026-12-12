@@ -60,10 +60,7 @@ export function PaymentFields({ defaultAmount }: PaymentFieldsProps) {
         label="Số tiền thực nhận"
         name={AMOUNT_FIELD}
         required
-        rules={[
-          { required: true, message: 'Nhập số tiền thực nhận.' },
-          zodRule(shape.amountReceived),
-        ]}
+        rules={[zodRule(shape.amountReceived)]}
       >
         <InputNumber
           min={0}
