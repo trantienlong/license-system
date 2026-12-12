@@ -62,6 +62,16 @@ export class CustomerScopeService {
     return { AND: [scope, extra] };
   }
 
+  /**
+   * Người được tính doanh số (`Order.creditedToId`) mà thống kê tính từ đơn hoàn tất được lọc theo
+   * (doanh thu, số đơn, hoa hồng; architecture 6.3, mục 10; ngoại lệ AGENTS.md quy tắc 1: chỉ trả số
+   * tổng hợp). ADMIN: `staffId` tùy chọn, không có thì `null` (mọi đơn, kể cả đơn không gắn ai). Vai
+   * trò khác luôn là chính mình, `staffId` bị bỏ qua (fail closed như `customerWhere`).
+   */
+  creditedStaffId(user: ScopeUser, staffId?: string): string | null {
+    return user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+  }
+
   /** Điều kiện đơn trong phạm vi: khách của đơn trong phạm vi (chưa xóa mềm). */
   orderWhere(user: ScopeUser, extra: Prisma.OrderWhereInput = {}): Prisma.OrderWhereInput {
     return { AND: [{ customer: this.customerWhere(user) }, extra] };

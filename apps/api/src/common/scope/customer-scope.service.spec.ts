@@ -120,6 +120,28 @@ describe('CustomerScopeService.announcementWhere', () => {
   });
 });
 
+describe('CustomerScopeService.creditedStaffId', () => {
+  const { scope } = setup();
+
+  it('lets ADMIN pick a credited staff, or every order without one', () => {
+    expect(scope.creditedStaffId(ADMIN, STAFF_A.id)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(ADMIN)).toBeNull();
+    expect(scope.creditedStaffId(ADMIN, undefined)).toBeNull();
+  });
+
+  it('always credits STAFF to themselves, ignoring staffId', () => {
+    expect(scope.creditedStaffId(STAFF_A)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(STAFF_A, STAFF_B.id)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(STAFF_A, ADMIN.id)).toBe(STAFF_A.id);
+  });
+
+  it('fails closed: any role other than ADMIN is credited to itself', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.creditedStaffId(unknownRole)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(unknownRole, STAFF_B.id)).toBe(STAFF_A.id);
+  });
+});
+
 describe('CustomerScopeService.orderWhere', () => {
   const { scope } = setup();
 

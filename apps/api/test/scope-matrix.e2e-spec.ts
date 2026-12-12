@@ -643,6 +643,19 @@ const ROWS: ScopeRow[] = [
     status: 404,
   },
   ...rows('POST', '/api/admin/notifications/read-all', { staffA: 200, staffB: 200, admin: 200 }),
+  // Doanh thu (Story 6.3): mọi người đã đăng nhập; STAFF chỉ nhận số tổng hợp của đơn tính doanh số
+  // cho chính mình (`creditedToId`, ngoại lệ AGENTS.md quy tắc 1; đúng số theo vai trò ở
+  // stats-revenue.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/revenue?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/revenue?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
