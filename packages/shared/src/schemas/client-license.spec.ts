@@ -71,6 +71,24 @@ describe('appVersionSchema', () => {
     expect(messages(appVersionSchema, undefined)).toEqual([APP_VERSION_MESSAGE]);
   });
 
+  it('accepts core numbers up to Number.MAX_SAFE_INTEGER', () => {
+    for (const version of [
+      '9007199254740991.0.0',
+      '0.9007199254740991.0',
+      '0.0.9007199254740991',
+      '1.2.0-99999999999999999999',
+    ]) {
+      expect(appVersionSchema.parse(version)).toBe(version);
+    }
+  });
+
+  it.each(['9007199254740992.0.0', '1.9007199254740992.0', '1.2.99999999999999999999-beta'])(
+    'rejects %s (core number above Number.MAX_SAFE_INTEGER) with one message',
+    (version) => {
+      expect(messages(appVersionSchema, version)).toEqual([APP_VERSION_MESSAGE]);
+    },
+  );
+
   it(`rejects a valid semver longer than ${APP_VERSION_MAX_LENGTH} characters with one message`, () => {
     const long = `1.2.0-${'a'.repeat(APP_VERSION_MAX_LENGTH)}`;
     expect(messages(appVersionSchema, long)).toEqual([APP_VERSION_TOO_LONG_MESSAGE]);

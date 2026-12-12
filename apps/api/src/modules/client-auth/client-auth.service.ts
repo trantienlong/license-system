@@ -22,11 +22,14 @@ import { CLOCK, type Clock } from '../../common/time/clock';
 import { vnDate } from '../../common/time/vnTime';
 import { LoginResult, type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AppVersionsService } from '../app-versions/app-versions.service';
 import {
+  type AppUpdateConfig,
   type LicenseCustomer,
   type LoginRejectionPayloadInput,
   buildLicensePayload,
   buildLoginRejectionPayload,
+  licenseUpdate,
 } from '../license/license-payload';
 import { LicenseSigner } from '../license/license-signer';
 import { SettingsService } from '../settings/settings.service';
@@ -87,6 +90,7 @@ export class ClientAuthService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly appVersions: AppVersionsService,
     private readonly signer: LicenseSigner,
     private readonly attempts: ClientLoginAttempts,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -111,11 +115,16 @@ export class ClientAuthService implements OnModuleInit {
    * 2–6. `loginLocked` trong một transaction khóa dòng khách.
    * Lần bị từ chối (`AppException`) ghi `LoginEvent` FAILED (`reason` = mã lỗi) ngoài transaction,
    * sau khi rollback. Lỗi khác (DB, lỗi lập trình) không ghi gì.
+   * Cấu hình `license` và cấu hình phiên bản (khối `update` của envelope, kể cả envelope kèm lỗi;
+   * Story 3.4) đọc song song trước transaction; `input.appVersion` đã qua `appVersionSchema`.
    */
   async login(input: ClientLoginInput, req: ClientLoginRequest): Promise<ClientLoginResponse> {
     const { username, password } = input;
     const ip = clientIp(req);
-    const license = await this.settings.get('license');
+    const [license, versions] = await Promise.all([
+      this.settings.get('license'),
+      this.appVersions.updateConfig(),
+    ]);
     const found = await this.prisma.customer.findFirst({
       where: { username },
       orderBy: { deletedAt: { sort: 'desc', nulls: 'first' } },
@@ -151,7 +160,7 @@ export class ClientAuthService implements OnModuleInit {
       }
       this.attempts.clear(username, ip);
       return await this.prisma.$transaction((tx) =>
-        this.loginLocked(tx, found, input, event, license),
+        this.loginLocked(tx, found, input, event, license, versions),
       );
     } catch (err) {
       if (err instanceof AppException) {
@@ -186,7 +195,8 @@ export class ClientAuthService implements OnModuleInit {
    * - 6. Ghi: thiết bị (tạo, hoặc cập nhật và bỏ thu hồi), `TrialDeviceUsage` (chỉ khách dùng thử),
    *   kết thúc mọi phiên đang mở của khách (`KICKED_BY_NEW_LOGIN`, cả hai chính sách), phiên mới,
    *   `lastLoginAt`, `UsageDaily.sessions += 1`, `LoginEvent` SUCCESS. Trả token và envelope
-   *   (`EXPIRED` / `PENDING_PAYMENT` vẫn 200).
+   *   (`EXPIRED` / `PENDING_PAYMENT` / `UPDATE_REQUIRED` vẫn 200).
+   * Mọi envelope (thành công và kèm lỗi 403) mang cùng khối `update` tính từ `input.appVersion`.
    */
   private async loginLocked(
     tx: Prisma.TransactionClient,
@@ -194,6 +204,7 @@ export class ClientAuthService implements OnModuleInit {
     input: ClientLoginInput,
     event: LoginEventFields,
     license: LicenseSettings,
+    versions: AppUpdateConfig,
   ): Promise<ClientLoginResponse> {
     const [customer] = await tx.$queryRaw<LockedCustomer[]>`
       SELECT "id", "code", "passwordHash", "deletedAt", "locked", "lockedReason", "expiresAt",
@@ -204,7 +215,15 @@ export class ClientAuthService implements OnModuleInit {
     }
     const now = this.clock.now();
     const { fingerprint, nonce, appVersion } = input;
-    const rejection: LoginRejectionPayloadInput = { customer, fingerprint, license, now, nonce };
+    const update = licenseUpdate(appVersion, versions);
+    const rejection: LoginRejectionPayloadInput = {
+      customer,
+      fingerprint,
+      license,
+      now,
+      nonce,
+      update,
+    };
 
     if (customer.deletedAt !== null) {
       throw this.reject(LicenseStatus.DELETED, rejection);
@@ -333,6 +352,7 @@ export class ClientAuthService implements OnModuleInit {
       license,
       now,
       nonce,
+      update,
     });
     return {
       sessionToken,

@@ -91,6 +91,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | qrcode · @types/qrcode (Story 2.8) | 1.5.4 · 1.5.6 | – |
 | jsqr · pngjs · @types/pngjs (Story 2.8, devDependency của api; ngoài danh sách mục này: giải mã ảnh QR PNG trong test để so với chuỗi EMVCo) | 1.4.0 · 7.0.0 · 6.0.5 | – |
 | autocannon · @types/autocannon (Story 3.3, devDependency của api; ngoài danh sách: đo tải check / heartbeat NFR-02, chạy bằng `pnpm --filter api test:load`, không nằm trong `pnpm test`) | 9.0.0 · 7.12.7 | – |
+| semver · @types/semver (Story 3.4, api; ngoài danh sách: so sánh semver cho UPDATE_REQUIRED, FR-71) | 7.8.6 · 7.8.0 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -688,10 +689,10 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Thống kê | `GET /stats/dashboard` · `/stats/revenue?from&to&groupBy=day\|month\|year&planId&staffId` · `/stats/usage` · `/stats/logins` · `/stats/accounts` · `/stats/expiry-calendar?month=2026-12` · `/stats/expiring?range=today\|warn\|7d\|30d\|expired` (`warn` = còn ≤ `warnDays` ngày) · `/stats/commission` | ADMIN, STAFF (phạm vi; `staffId` bị bỏ qua với STAFF) |
 | Thông báo web | `GET /notifications` · `GET /notifications/unread-count` · `GET /notifications/login-summary` · `POST /notifications/:id/read` · `POST /notifications/read-all` | Đã đăng nhập (của chính mình) |
 | Thông báo app | CRUD `/announcements` | ADMIN (mọi đối tượng), STAFF (chỉ `OWNER` của mình) |
-| Phiên bản | CRUD `/app-versions` · `PUT /settings/app` | ADMIN |
+| Phiên bản | CRUD `/app-versions` · `GET/PUT /settings/app` (Story 3.4) | ADMIN |
 | Nhật ký | `GET /audit-logs` · `GET /audit-logs/actors` | ADMIN |
 | Thùng rác | `GET /trash?type=customer\|staff\|plan\|discount\|announcement` · `POST /trash/:type/:id/restore` · `DELETE /trash/:type/:id` | Khôi phục: ADMIN, STAFF (khách của mình) · Xóa vĩnh viễn: ADMIN |
-| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/company/logo` (ảnh logo đang dùng, để trang Cấu hình xem trước) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` · `GET /vietqr/preview.png?bin&accountNo` (QR mẫu 10.000 ₫, nội dung `QR MAU`, tới ngân hàng và số tài khoản đang nhập; không lưu, Story 2.8) | ADMIN. Riêng `GET /settings/public` cho mọi người đã đăng nhập, trả đúng `{ company: { name, address, phone, zalo, logoKey }, license: { warnDays } }` |
+| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `GET/PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/company/logo` (ảnh logo đang dùng, để trang Cấu hình xem trước) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` · `GET /vietqr/preview.png?bin&accountNo` (QR mẫu 10.000 ₫, nội dung `QR MAU`, tới ngân hàng và số tài khoản đang nhập; không lưu, Story 2.8) | ADMIN. Riêng `GET /settings/public` cho mọi người đã đăng nhập, trả đúng `{ company: { name, address, phone, zalo, logoKey }, license: { warnDays } }` |
 
 **WebSocket** `/ws` (Socket.IO): đặt `path: '/ws'` ở cả gateway (`@WebSocketGateway({ path: '/ws' })`) lẫn `socket.io-client` (`io({ path: '/ws' })`), dùng namespace mặc định `/`, để proxy `/ws` ở Vite và Caddy bắt được. Client gửi access token trong `auth.token` khi kết nối. Server cho socket vào phòng `user:{id}`. Sự kiện: `notification:new` {notification}, `notification:count` {unread}. Khi access token hết hạn, client làm mới token rồi kết nối lại.
 

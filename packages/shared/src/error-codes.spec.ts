@@ -136,6 +136,15 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.DELETED).toBe('Tài khoản không còn tồn tại.');
   });
 
+  it('has the app version messages of Story 3.4', () => {
+    expect(ErrorCode.APP_VERSION_TAKEN).toBe('APP_VERSION_TAKEN');
+    expect(ErrorCode.APP_VERSION_IN_USE).toBe('APP_VERSION_IN_USE');
+    expect(ERROR_MESSAGES.APP_VERSION_TAKEN).toBe('Phiên bản này đã có trong danh sách.');
+    expect(ERROR_MESSAGES.APP_VERSION_IN_USE).toBe(
+      'Phiên bản đang được chọn làm bản mới nhất hoặc tối thiểu. Bỏ chọn trước khi xóa.',
+    );
+  });
+
   it('keeps the generic RATE_LIMITED message and has the client login one', () => {
     expect(ERROR_MESSAGES.RATE_LIMITED).toBe('Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.');
     expect(CLIENT_LOGIN_RATE_LIMITED_MESSAGE).toBe(

@@ -12,6 +12,7 @@ import { hashSessionToken } from '../src/common/auth/client-request';
 import type { Customer, SessionEndReason } from '../src/generated/prisma/client';
 import { LicenseSigner } from '../src/modules/license/license-signer';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { NO_UPDATE } from './support/app-versions';
 import { CaptureStream, waitForLine } from './support/capture-stream';
 import {
   DEFAULT_APP_VERSION,
@@ -158,7 +159,7 @@ describe('Client license check (e2e)', () => {
         offlineValidUntil: new Date(NOW.getTime() + 24 * HOUR).toISOString(),
         heartbeatSec: 300,
         nonce,
-        update: null,
+        update: NO_UPDATE,
         announcements: [],
       });
     });
@@ -178,7 +179,7 @@ describe('Client license check (e2e)', () => {
         nonce,
         daysLeft: 10,
         heartbeatSec: 300,
-        update: null,
+        update: NO_UPDATE,
         announcements: [],
       });
     });

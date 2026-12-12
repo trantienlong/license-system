@@ -4,9 +4,11 @@ import {
   ErrorCode,
   LICENSE_PAYLOAD_KEYS,
   LICENSE_PAYLOAD_VERSION,
+  LICENSE_UPDATE_KEYS,
   type LicenseLoginRejectionStatus,
   type LicensePayloadV1,
   LicenseStatus,
+  type LicenseUpdateInfo,
 } from './index';
 
 describe('LicenseStatus', () => {
@@ -72,5 +74,14 @@ describe('payload v1', () => {
 
   it('covers every key of LicensePayloadV1', () => {
     expectTypeOf<(typeof LICENSE_PAYLOAD_KEYS)[number]>().toEqualTypeOf<keyof LicensePayloadV1>();
+  });
+
+  it('always has an update object (Story 3.4), never null', () => {
+    expectTypeOf<LicensePayloadV1['update']>().toEqualTypeOf<LicenseUpdateInfo>();
+  });
+
+  it('lists the 6 update keys in the order of architecture 8.1', () => {
+    expect(LICENSE_UPDATE_KEYS).toEqual(['required', 'available', 'latest', 'min', 'url', 'notes']);
+    expectTypeOf<(typeof LICENSE_UPDATE_KEYS)[number]>().toEqualTypeOf<keyof LicenseUpdateInfo>();
   });
 });

@@ -8,6 +8,7 @@ export * from './license-status';
 export * from './messages.vi';
 export * from './money';
 export * from './schemas/admin-auth';
+export * from './schemas/app-versions';
 export * from './schemas/audit-logs';
 export * from './schemas/client-auth';
 export * from './schemas/client-license';

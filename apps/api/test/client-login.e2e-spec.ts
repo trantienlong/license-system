@@ -19,6 +19,7 @@ import { ClientLoginAttempts } from '../src/modules/client-auth/client-login-att
 import { LicenseSigner } from '../src/modules/license/license-signer';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
+import { NO_UPDATE } from './support/app-versions';
 import {
   type ClientLoginOptions,
   clientLicenseCall,
@@ -195,7 +196,7 @@ describe('Client login (e2e)', () => {
         offlineValidUntil: new Date(loginAt.getTime() + 24 * HOUR).toISOString(),
         heartbeatSec: 300,
         nonce,
-        update: null,
+        update: NO_UPDATE,
         announcements: [],
       });
       expect(device).toMatchObject({
@@ -361,7 +362,7 @@ describe('Client login (e2e)', () => {
           offlineValidUntil: null,
           heartbeatSec: 300,
           nonce,
-          update: null,
+          update: NO_UPDATE,
           announcements: [],
         });
         expect(await lastLoginEvent()).toMatchObject({

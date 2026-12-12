@@ -9,9 +9,10 @@ import { AppException } from '../../common/errors/app.exception';
 import type { Clock } from '../../common/time/clock';
 import type { SessionEndReason } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
+import type { AppVersionsService } from '../app-versions/app-versions.service';
 import type { SettingsService } from '../settings/settings.service';
 import { rawPublicKeyBase64 } from './license-key';
-import type { LicenseCustomer } from './license-payload';
+import type { AppUpdateConfig, LicenseCustomer } from './license-payload';
 import { LicenseSigner } from './license-signer';
 import { LicenseService } from './license.service';
 
@@ -54,8 +55,18 @@ interface SessionRow {
 
 type Command = { kind: string; sql?: string; values?: unknown[]; args?: unknown };
 
-/** Transaction giả: ghi lại mọi lệnh theo thứ tự, trả dòng khách / phiên cho hai lệnh khóa. */
-function setup(session: SessionRow | null, customer: LicenseCustomer | null = CUSTOMER) {
+/** Chưa cấu hình phiên bản (mặc định của Story 1.9). */
+const NO_VERSIONS: AppUpdateConfig = { latest: null, min: null };
+
+/**
+ * Transaction giả: ghi lại mọi lệnh theo thứ tự, trả dòng khách / phiên cho hai lệnh khóa.
+ * `versions` là cấu hình phiên bản mà `AppVersionsService.updateConfig()` trả.
+ */
+function setup(
+  session: SessionRow | null,
+  customer: LicenseCustomer | null = CUSTOMER,
+  versions: AppUpdateConfig = NO_VERSIONS,
+) {
   const commands: Command[] = [];
   const sqlOf = (strings: TemplateStringsArray) => strings.join('?').replace(/\s+/g, ' ').trim();
   const tx = {
@@ -99,6 +110,9 @@ function setup(session: SessionRow | null, customer: LicenseCustomer | null = CU
       heartbeatIntervalMinutes: 5,
     }),
   } as unknown as SettingsService;
+  const appVersions = {
+    updateConfig: jest.fn().mockResolvedValue(versions),
+  } as unknown as AppVersionsService;
   const { privateKey } = generateKeyPairSync('ed25519');
   const signer = new LicenseSigner({
     kid: 'k1',
@@ -108,8 +122,8 @@ function setup(session: SessionRow | null, customer: LicenseCustomer | null = CU
   const clock: Clock = { now: () => NOW };
   const warn = jest.fn();
   const logger = { setContext: jest.fn(), warn } as unknown as PinoLogger;
-  const service = new LicenseService(prisma, settings, signer, clock, logger);
-  return { service, commands, warn, signer };
+  const service = new LicenseService(prisma, settings, appVersions, signer, clock, logger);
+  return { service, commands, warn, signer, appVersions };
 }
 
 function open(minutesAgo: number): SessionRow {
@@ -232,6 +246,70 @@ describe('LicenseService', () => {
       serverTime: NOW.toISOString(),
       nonce: NONCE,
       heartbeatSec: 300,
+    });
+  });
+
+  it('carries no update and keeps ACTIVE when no version is configured', async () => {
+    const { service } = setup(open(5));
+
+    const { envelope } = await service.check(CTX, NONCE, REQ);
+
+    expect(decode(envelope)).toMatchObject({
+      status: 'ACTIVE',
+      update: {
+        required: false,
+        available: false,
+        latest: null,
+        min: null,
+        url: null,
+        notes: null,
+      },
+    });
+  });
+
+  it('gives UPDATE_REQUIRED when X-App-Version is older than the minimum, read once per request', async () => {
+    const versions: AppUpdateConfig = {
+      latest: {
+        version: '1.5.0',
+        downloadUrl: 'https://example.com/1.5.0.dmg',
+        releaseNotes: 'Mới',
+      },
+      min: '1.4.0',
+    };
+    const { service, appVersions } = setup(open(5), CUSTOMER, versions);
+
+    for (const mode of ['check', 'heartbeat'] as const) {
+      const { envelope } = await service[mode](CTX, NONCE, REQ);
+      const payload = decode(envelope);
+      expect(payload).toMatchObject({ status: 'UPDATE_REQUIRED', offlineValidUntil: null });
+      expect(payload.update).toEqual({
+        required: true,
+        available: true,
+        latest: '1.5.0',
+        min: '1.4.0',
+        url: 'https://example.com/1.5.0.dmg',
+        notes: 'Mới',
+      });
+    }
+    expect(appVersions.updateConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps ACTIVE with only an available update when X-App-Version meets the minimum', async () => {
+    const versions: AppUpdateConfig = {
+      latest: {
+        version: '1.10.0',
+        downloadUrl: 'https://example.com/1.10.0.dmg',
+        releaseNotes: null,
+      },
+      min: '1.3.0',
+    };
+    const { service } = setup(open(5), CUSTOMER, versions);
+
+    const { envelope } = await service.check(CTX, NONCE, REQ);
+
+    expect(decode(envelope)).toMatchObject({
+      status: 'ACTIVE',
+      update: { required: false, available: true, latest: '1.10.0', min: '1.3.0' },
     });
   });
 

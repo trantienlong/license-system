@@ -36,6 +36,9 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   SESSION_ACTIVE_ELSEWHERE: 'Tài khoản đang được dùng trên máy khác. Thoát ở máy đó rồi thử lại.',
   LOCKED: 'Tài khoản đã bị khóa. Liên hệ người bán.',
   DELETED: 'Tài khoản không còn tồn tại.',
+  APP_VERSION_TAKEN: 'Phiên bản này đã có trong danh sách.',
+  APP_VERSION_IN_USE:
+    'Phiên bản đang được chọn làm bản mới nhất hoặc tối thiểu. Bỏ chọn trước khi xóa.',
 });
 
 /**

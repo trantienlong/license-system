@@ -1,4 +1,5 @@
 import {
+  type AppSettings,
   type BankSettings,
   type CompanySettings,
   DEFAULT_WARN_DAYS,
@@ -9,18 +10,13 @@ import {
 
 /**
  * Giá trị mặc định của mọi khóa Setting (architecture mục 5, "Khóa Setting"). Khóa DB là tên nhóm.
- * Kiểu của bốn nhóm sửa được và schema Zod của chúng nằm ở `packages/shared` (Story 1.9).
+ * Kiểu của bốn nhóm sửa được và schema Zod của chúng nằm ở `packages/shared` (Story 1.9); nhóm `app`
+ * (bản mới nhất, bản tối thiểu; null = chưa chọn, không ép cập nhật) có route riêng ở Story 3.4.
  */
 export const SETTING_GROUPS = ['company', 'bank', 'license', 'smtp', 'app'] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
-export type { BankSettings, CompanySettings, LicenseSettings, SmtpSettings };
-
-export interface AppSettings {
-  /** null = chưa đặt, không ép cập nhật. */
-  latestVersion: string | null;
-  minSupportedVersion: string | null;
-}
+export type { AppSettings, BankSettings, CompanySettings, LicenseSettings, SmtpSettings };
 
 /**
  * Giá trị đã lưu của từng nhóm. Khác dạng API trả về ở một chỗ: `smtp.pass` là bản mã hóa

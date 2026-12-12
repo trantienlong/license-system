@@ -7,6 +7,7 @@ import autocannon from 'autocannon';
 import { hashSessionToken } from '../../src/common/auth/client-request';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createAdminUser } from '../support/admin-users';
+import { createAppVersion, setAppSettings } from '../support/app-versions';
 import { createTestApp } from '../support/create-test-app';
 
 /**
@@ -23,6 +24,8 @@ const RATE = 50;
 const DURATION_SEC = 60;
 const MIN_REQUESTS = 2_900;
 const P95_LIMIT_MS = 300;
+/** Thời gian chờ request đang xử lý chạy xong trước khi đóng app (lớn hơn nhiều so với p99). */
+const DRAIN_MS = 2_000;
 const DAY_MS = 86_400_000;
 
 interface LoadSession {
@@ -97,6 +100,10 @@ describe('License check / heartbeat load (e2e, NFR-02)', () => {
   });
 
   afterAll(async () => {
+    // autocannon đóng socket ngay khi hết giờ, nhưng các request đang xử lý vẫn chạy và còn truy vấn
+    // xếp hàng trong pool `pg`. Đợi chúng xong rồi mới đóng app: không thì pool mở kết nối mới sau
+    // khi Jest đã teardown (`require` sau teardown, tiến trình thoát mã 1 dù test xanh).
+    await new Promise((resolve) => setTimeout(resolve, DRAIN_MS));
     await app.close();
   });
 
@@ -104,6 +111,10 @@ describe('License check / heartbeat load (e2e, NFR-02)', () => {
     const prisma = app.get(PrismaService);
     const sessions = await seedSessions(prisma);
     expect(await prisma.clientSession.count({ where: { endedAt: null } })).toBe(SESSIONS);
+    // Cấu hình phiên bản (Story 3.4): mỗi request đọc thêm nhóm `app` và dòng của bản mới nhất.
+    await createAppVersion(prisma, { version: '1.2.0' });
+    await createAppVersion(prisma, { version: '1.4.0', releaseNotes: 'Bản mới nhất.' });
+    await setAppSettings(prisma, { latestVersion: '1.4.0', minSupportedVersion: '1.2.0' });
     const { port } = app.getHttpServer().address() as AddressInfo;
 
     let sent = 0;

@@ -85,6 +85,16 @@ export const AuditAction = {
    * đơn như API trả về kèm `customer` (hạn, `isTrial`, gói hiện tại, số máy, ngày kích hoạt mới).
    */
   ORDER_CONFIRM: 'ORDER_CONFIRM',
+  /**
+   * Admin thêm phiên bản app (Story 3.4). Các hành động `APP_VERSION_*` có `entityType`
+   * `AppVersion`; `after` của tạo và `before` của xóa là phiên bản như API trả về (`releasedAt` ISO).
+   * Chọn bản mới nhất / tối thiểu ghi `SETTINGS_UPDATE` với `entityId` `app`.
+   */
+  APP_VERSION_CREATE: 'APP_VERSION_CREATE',
+  /** Admin sửa phiên bản app; `before` / `after` chỉ gồm các trường đổi. */
+  APP_VERSION_UPDATE: 'APP_VERSION_UPDATE',
+  /** Admin xóa hẳn phiên bản app (không có thùng rác). */
+  APP_VERSION_DELETE: 'APP_VERSION_DELETE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -122,6 +132,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ORDER_CREATE: 'Tạo đơn',
   ORDER_CANCEL: 'Hủy đơn',
   ORDER_CONFIRM: 'Xác nhận đã thu',
+  APP_VERSION_CREATE: 'Thêm phiên bản app',
+  APP_VERSION_UPDATE: 'Sửa phiên bản app',
+  APP_VERSION_DELETE: 'Xóa phiên bản app',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */
@@ -132,6 +145,7 @@ export const AuditEntityType = {
   CUSTOMER: 'Customer',
   DISCOUNT_CODE: 'DiscountCode',
   ORDER: 'Order',
+  APP_VERSION: 'AppVersion',
 } as const;
 export type AuditEntityType = (typeof AuditEntityType)[keyof typeof AuditEntityType];
 
@@ -143,4 +157,5 @@ export const AUDIT_ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, string>>
   Customer: 'Khách hàng',
   DiscountCode: 'Mã giảm giá',
   Order: 'Đơn hàng',
+  AppVersion: 'Phiên bản app',
 });

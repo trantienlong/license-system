@@ -13,6 +13,8 @@ import { AppException } from '../../common/errors/app.exception';
 import type { Clock } from '../../common/time/clock';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { rawPublicKeyBase64 } from '../license/license-key';
+import type { AppVersionsService } from '../app-versions/app-versions.service';
+import type { AppUpdateConfig } from '../license/license-payload';
 import { LicenseSigner } from '../license/license-signer';
 import type { SettingsService } from '../settings/settings.service';
 import { ClientAuthService } from './client-auth.service';
@@ -86,6 +88,8 @@ interface SetupOptions {
   queryRaw?: () => Promise<unknown>;
   /** Bộ đếm thật thay cho bộ đếm giả (`attempts` trả về vẫn là bộ giả, không dùng tới). */
   realAttempts?: ClientLoginAttempts;
+  /** Cấu hình phiên bản mà `AppVersionsService.updateConfig()` trả; mặc định chưa cấu hình. */
+  versions?: AppUpdateConfig;
 }
 
 function setup({
@@ -94,6 +98,7 @@ function setup({
   locked = false,
   queryRaw,
   realAttempts,
+  versions = { latest: null, min: null },
 }: SetupOptions = {}) {
   /** Thứ tự các thao tác DB (để kiểm `LoginEvent` FAILED ghi sau khi transaction kết thúc). */
   const order: string[] = [];
@@ -145,6 +150,9 @@ function setup({
       sessionPolicy: 'KICK_OLD',
     }),
   } as unknown as SettingsService;
+  const appVersions = {
+    updateConfig: jest.fn().mockResolvedValue(versions),
+  } as unknown as AppVersionsService;
   const { privateKey } = generateKeyPairSync('ed25519');
   const signer = new LicenseSigner({
     kid: 'k1',
@@ -160,6 +168,7 @@ function setup({
   const service = new ClientAuthService(
     prisma as unknown as PrismaService,
     settings,
+    appVersions,
     signer,
     realAttempts ?? (attempts as unknown as ClientLoginAttempts),
     clock,
@@ -510,6 +519,69 @@ describe('ClientAuthService.login', () => {
     expect(failed.attempts.registerFailure).toHaveBeenCalledWith('khach1', subnet);
     expect(failed.prisma.loginEvent.create.mock.calls[0][0]).toMatchObject({
       data: { ip: address, result: 'FAILED' },
+    });
+  });
+});
+
+describe('ClientAuthService.login update block (Story 3.4)', () => {
+  /** latest `1.4.0`, min `1.2.0`; `INPUT.appVersion` là `1.2.0`. */
+  const VERSIONS: AppUpdateConfig = {
+    latest: {
+      version: '1.4.0',
+      downloadUrl: 'https://example.com/app-1.4.0.dmg',
+      releaseNotes: 'Sửa lỗi xuất video.',
+    },
+    min: '1.2.0',
+  };
+  const UPDATE_FOR_119 = {
+    required: true,
+    available: true,
+    latest: '1.4.0',
+    min: '1.2.0',
+    url: 'https://example.com/app-1.4.0.dmg',
+    notes: 'Sửa lỗi xuất video.',
+  };
+
+  it('logs in with UPDATE_REQUIRED when the body appVersion is older than the minimum', async () => {
+    const { service, tx } = setup({ versions: VERSIONS });
+
+    const res = await service.login({ ...INPUT, appVersion: '1.1.9' }, REQ);
+
+    expect(decode(res.envelope)).toMatchObject({
+      status: 'UPDATE_REQUIRED',
+      sessionId: SESSION_ID,
+      offlineValidUntil: null,
+      update: UPDATE_FOR_119,
+    });
+    // Đăng nhập vẫn thành công: phiên được tạo, app chỉ hiện màn hình cập nhật.
+    expect(tx.clientSession.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps ACTIVE with an available update when the app meets the minimum', async () => {
+    const { service } = setup({ versions: VERSIONS });
+
+    const res = await service.login(INPUT, REQ);
+
+    expect(decode(res.envelope)).toMatchObject({
+      status: 'ACTIVE',
+      update: { ...UPDATE_FOR_119, required: false },
+    });
+  });
+
+  it('carries the update block in the envelope of a 403 rejection', async () => {
+    const { service } = setup({
+      versions: VERSIONS,
+      row: lockedRow({ locked: true, lockedReason: 'Nợ tiền' }),
+    });
+
+    const err = await errorOf(service.login({ ...INPUT, appVersion: '1.1.9' }, REQ));
+
+    expect(err.getStatus()).toBe(403);
+    expect(err.code).toBe(ErrorCode.LOCKED);
+    expect(decode(err.details.envelope as { license: string })).toMatchObject({
+      status: 'LOCKED',
+      reason: 'Nợ tiền',
+      update: UPDATE_FOR_119,
     });
   });
 });

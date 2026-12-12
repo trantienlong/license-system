@@ -1,16 +1,20 @@
 import {
   ErrorCode,
   LICENSE_PAYLOAD_KEYS,
+  LICENSE_UPDATE_KEYS,
   type LicenseLoginRejectionStatus,
   LicenseStatus,
+  type LicenseUpdateInfo,
 } from '@license-system/shared';
 import {
+  type AppUpdateConfig,
   type BuildLicensePayloadInput,
   type LicenseCustomer,
   buildLicensePayload,
   buildLoginRejectionPayload,
   heartbeatMinutes,
   licenseStatus,
+  licenseUpdate,
 } from './license-payload';
 
 const SECOND = 1000;
@@ -31,6 +35,22 @@ const SESSION = {
   fingerprint: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
 };
 const NONCE = 'AAECAwQFBgcICQoLDA0ODw';
+
+/** Khối `update` khi chưa cấu hình phiên bản. */
+const NO_UPDATE: LicenseUpdateInfo = {
+  required: false,
+  available: false,
+  latest: null,
+  min: null,
+  url: null,
+  notes: null,
+};
+const URL_140 = 'https://example.com/app-1.4.0.dmg';
+/** latest `1.4.0` (link, ghi chú), min `1.2.0`. */
+const CONFIG: AppUpdateConfig = {
+  latest: { version: '1.4.0', downloadUrl: URL_140, releaseNotes: 'Sửa lỗi xuất video.' },
+  min: '1.2.0',
+};
 
 function customer(overrides: Partial<LicenseCustomer> = {}): LicenseCustomer {
   return {
@@ -55,6 +75,7 @@ function build(
     license: LICENSE,
     now: NOW,
     nonce: NONCE,
+    update: NO_UPDATE,
     ...overrides,
   });
 }
@@ -78,7 +99,83 @@ describe('licenseStatus', () => {
     ['trial', 'TRIAL', { isTrial: true }],
     ['trial expiring within warnDays', 'TRIAL', { isTrial: true, expiresAt: endOfVnDayPlus(1) }],
   ])('%s → %s', (_label, expected, overrides) => {
-    expect(licenseStatus(customer(overrides), NOW)).toBe(expected);
+    expect(licenseStatus(customer(overrides), NOW, false)).toBe(expected);
+  });
+
+  // Ma trận 6 loại khách × updateRequired (architecture 8.1): UPDATE_REQUIRED đứng sau DELETED,
+  // LOCKED, EXPIRED / PENDING_PAYMENT và trước TRIAL / ACTIVE.
+  it.each<[string, Partial<LicenseCustomer>, LicenseStatus, LicenseStatus]>([
+    ['in term', {}, 'ACTIVE', 'UPDATE_REQUIRED'],
+    ['trial', { isTrial: true }, 'TRIAL', 'UPDATE_REQUIRED'],
+    ['expired', { expiresAt: past }, 'EXPIRED', 'EXPIRED'],
+    ['never activated', { expiresAt: null }, 'PENDING_PAYMENT', 'PENDING_PAYMENT'],
+    ['locked', { locked: true, lockedReason: 'Nợ' }, 'LOCKED', 'LOCKED'],
+    ['deleted', { deletedAt: past }, 'DELETED', 'DELETED'],
+  ])('%s → %s without, %s with a required update', (_label, overrides, without, withUpdate) => {
+    expect(licenseStatus(customer(overrides), NOW, false)).toBe(without);
+    expect(licenseStatus(customer(overrides), NOW, true)).toBe(withUpdate);
+  });
+});
+
+describe('licenseUpdate', () => {
+  it('builds the 6 keys of architecture 8.1 in order', () => {
+    const update = licenseUpdate('1.3.0', CONFIG);
+    expect(Object.keys(update)).toEqual([...LICENSE_UPDATE_KEYS]);
+    expect(update).toEqual({
+      required: false,
+      available: true,
+      latest: '1.4.0',
+      min: '1.2.0',
+      url: URL_140,
+      notes: 'Sửa lỗi xuất video.',
+    });
+  });
+
+  it.each<[string, boolean, boolean]>([
+    ['1.1.9', true, true],
+    ['1.2.0', false, true],
+    ['1.3.0', false, true],
+    ['1.4.0', false, false],
+    ['1.5.0', false, false],
+    ['1.2.0-beta.1', true, true],
+    ['1.4.0-rc.1', false, true],
+    ['1.4.0+build.7', false, false],
+  ])('app %s → required %s, available %s', (appVersion, required, available) => {
+    expect(licenseUpdate(appVersion, CONFIG)).toMatchObject({ required, available });
+  });
+
+  it('compares semver, not strings: 1.10.0 is newer than 1.9.0', () => {
+    const config: AppUpdateConfig = {
+      latest: { version: '1.10.0', downloadUrl: URL_140, releaseNotes: null },
+      min: '1.9.0',
+    };
+    expect(licenseUpdate('1.10.0', config)).toMatchObject({ required: false, available: false });
+    expect(licenseUpdate('1.9.0', config)).toMatchObject({ required: false, available: true });
+    expect(licenseUpdate('1.8.10', config)).toMatchObject({ required: true, available: true });
+    expect(licenseUpdate('1.2.0', { latest: null, min: '1.10.0' }).required).toBe(true);
+  });
+
+  it('has no update when nothing is configured', () => {
+    for (const appVersion of ['0.0.1', '1.2.0', '99.0.0']) {
+      expect(licenseUpdate(appVersion, { latest: null, min: null })).toEqual(NO_UPDATE);
+    }
+  });
+
+  it('can require a minimum without a latest version', () => {
+    expect(licenseUpdate('1.1.0', { latest: null, min: '1.2.0' })).toEqual({
+      ...NO_UPDATE,
+      required: true,
+      min: '1.2.0',
+    });
+  });
+
+  it('keeps the latest number with a null link and notes when its row is gone', () => {
+    expect(
+      licenseUpdate('1.3.0', {
+        latest: { version: '1.4.0', downloadUrl: null, releaseNotes: null },
+        min: null,
+      }),
+    ).toEqual({ ...NO_UPDATE, available: true, latest: '1.4.0' });
   });
 });
 
@@ -103,9 +200,50 @@ describe('buildLicensePayload', () => {
       offlineValidUntil: '2026-12-11T05:00:00.000Z',
       heartbeatSec: 300,
       nonce: NONCE,
-      update: null,
+      update: NO_UPDATE,
       announcements: [],
     });
+  });
+
+  it('carries the update block it is given, keys in order', () => {
+    const update = licenseUpdate('1.3.0', CONFIG);
+    const payload = build({}, { update });
+
+    expect(payload).toMatchObject({ status: 'ACTIVE', update });
+    expect(Object.keys(payload.update)).toEqual([...LICENSE_UPDATE_KEYS]);
+    const json = JSON.stringify(payload);
+    expect(json).toContain(
+      `"update":{"required":false,"available":true,"latest":"1.4.0","min":"1.2.0","url":"${URL_140}","notes":"Sửa lỗi xuất video."}`,
+    );
+  });
+
+  it('gives UPDATE_REQUIRED without offline validity when the app is older than the minimum', () => {
+    const update = licenseUpdate('1.1.9', CONFIG);
+    for (const isTrial of [false, true]) {
+      expect(build({ isTrial }, { update })).toMatchObject({
+        status: 'UPDATE_REQUIRED',
+        reason: null,
+        expiresAt: '2026-12-20T16:59:59.000Z',
+        daysLeft: 10,
+        offlineValidUntil: null,
+        update: { required: true, available: true, latest: '1.4.0', min: '1.2.0' },
+      });
+    }
+  });
+
+  it('keeps EXPIRED, PENDING_PAYMENT, LOCKED, DELETED with a required update', () => {
+    const update = licenseUpdate('1.1.9', CONFIG);
+    const past = new Date(NOW.getTime() - SECOND);
+    expect(build({ expiresAt: past }, { update })).toMatchObject({
+      status: 'EXPIRED',
+      update: { required: true },
+    });
+    expect(build({ expiresAt: null }, { update }).status).toBe('PENDING_PAYMENT');
+    expect(build({ locked: true, lockedReason: 'Nợ' }, { update })).toMatchObject({
+      status: 'LOCKED',
+      reason: 'Nợ',
+    });
+    expect(build({ deletedAt: past }, { update }).status).toBe('DELETED');
   });
 
   it('keeps the key order in the signed JSON', () => {
@@ -209,6 +347,7 @@ describe('buildLoginRejectionPayload', () => {
         license: LICENSE,
         now: NOW,
         nonce: NONCE,
+        update: NO_UPDATE,
       },
       status,
     );
@@ -243,13 +382,32 @@ describe('buildLoginRejectionPayload', () => {
         offlineValidUntil: null,
         heartbeatSec: 300,
         nonce: NONCE,
-        update: null,
+        update: NO_UPDATE,
         announcements: [],
       });
       // Mỗi trạng thái từ chối cũng là mã lỗi của lần từ chối đó.
       expect(ErrorCode[status]).toBe(status);
     },
   );
+
+  it('keeps the update block it is given, with its status as the error code', () => {
+    const update = licenseUpdate('1.1.9', CONFIG);
+    for (const status of ['DELETED', 'LOCKED', 'DEVICE_LIMIT', 'TRIAL_USED_ON_DEVICE'] as const) {
+      const payload = buildLoginRejectionPayload(
+        {
+          customer: customer(),
+          fingerprint: SESSION.fingerprint,
+          license: LICENSE,
+          now: NOW,
+          nonce: NONCE,
+          update,
+        },
+        status,
+      );
+      expect(payload).toMatchObject({ status, offlineValidUntil: null, update });
+      expect(Object.keys(payload.update)).toEqual([...LICENSE_UPDATE_KEYS]);
+    }
+  });
 
   it('carries the lock reason only with LOCKED', () => {
     expect(reject(locked, 'LOCKED').reason).toBe('Nợ tiền');

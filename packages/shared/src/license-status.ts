@@ -6,7 +6,8 @@
 
 /**
  * `status` của payload. Thứ tự ưu tiên khi xây payload: `DELETED` > `LOCKED` > `EXPIRED` /
- * `PENDING_PAYMENT` > `UPDATE_REQUIRED` (Story 3.4) > `TRIAL` / `ACTIVE`. `DEVICE_LIMIT`,
+ * `PENDING_PAYMENT` > `UPDATE_REQUIRED` (phần mềm cũ hơn bản tối thiểu, Story 3.4) > `TRIAL` /
+ * `ACTIVE`: khách hết hạn luôn thấy màn hình gia hạn trước. `DEVICE_LIMIT`,
  * `TRIAL_USED_ON_DEVICE` chỉ có trong envelope kèm lỗi đăng nhập (8.1, 8.5; Story 3.2), không bao
  * giờ trong envelope của check / heartbeat.
  */
@@ -45,15 +46,36 @@ export interface LicenseEnvelope {
   sig: string;
 }
 
-/** Khối `update` của payload (Story 3.4 điền; `null` khi chưa có thông tin cập nhật). */
+/**
+ * Khối `update` của payload (Story 3.4), luôn là object, đúng thứ tự khóa dưới đây. So sánh theo
+ * semver với phiên bản phần mềm gửi lên (`X-App-Version` ở check, heartbeat; `appVersion` ở login).
+ * Chưa cấu hình phiên bản thì `{ required: false, available: false, latest: null, min: null,
+ * url: null, notes: null }`.
+ */
 export interface LicenseUpdateInfo {
+  /** `min !== null && appVersion < min`, không phụ thuộc trạng thái (FR-71). */
   required: boolean;
+  /** `latest !== null && appVersion < latest`. */
   available: boolean;
+  /** Bản mới nhất Admin chọn, null khi chưa chọn. */
   latest: string | null;
+  /** Bản tối thiểu Admin chọn, null khi chưa chọn. */
   min: string | null;
+  /** Link tải của bản mới nhất, null khi chưa chọn hoặc không còn trong danh sách. */
   url: string | null;
+  /** Ghi chú phát hành của bản mới nhất, null khi không có. */
   notes: string | null;
 }
+
+/** Các khóa của khối `update` đúng thứ tự (thứ tự khóa của JSON được ký). */
+export const LICENSE_UPDATE_KEYS = [
+  'required',
+  'available',
+  'latest',
+  'min',
+  'url',
+  'notes',
+] as const satisfies readonly (keyof LicenseUpdateInfo)[];
 
 /** Một thông báo trong `announcements` (Story 3.5 điền; hiện luôn rỗng). */
 export interface LicenseAnnouncement {
@@ -90,7 +112,8 @@ export interface LicensePayloadV1 {
   heartbeatSec: number;
   /** Lặp lại `nonce` client gửi. */
   nonce: string;
-  update: LicenseUpdateInfo | null;
+  /** Thông tin cập nhật phần mềm, luôn là object (Story 3.4). */
+  update: LicenseUpdateInfo;
   announcements: LicenseAnnouncement[];
 }
 

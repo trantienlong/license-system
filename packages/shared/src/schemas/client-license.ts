@@ -26,10 +26,26 @@ export const APP_VERSION_MAX_LENGTH = 64;
 export const APP_VERSION_MESSAGE = 'Phiên bản phần mềm phải theo dạng semver, ví dụ 1.2.0.';
 export const APP_VERSION_TOO_LONG_MESSAGE = `Phiên bản phần mềm tối đa ${APP_VERSION_MAX_LENGTH} ký tự.`;
 
+/**
+ * Phần major, minor, patch không lớn hơn `Number.MAX_SAFE_INTEGER`: gói `semver` của api ném lỗi với
+ * số lớn hơn (check, heartbeat sẽ thành 500), nên chặn ở đây thành 400 (Story 3.4). Chỉ gọi sau khi
+ * chuỗi đã khớp `SEMVER_PATTERN`.
+ */
+function hasSafeCoreNumbers(version: string): boolean {
+  const core = version.split(/[-+]/, 1)[0] ?? '';
+  return core.split('.').every((part) => Number(part) <= Number.MAX_SAFE_INTEGER);
+}
+
+/**
+ * Số phiên bản semver (header `X-App-Version`, body login, số phiên bản Admin nhập ở Story 3.4):
+ * tối đa `APP_VERSION_MAX_LENGTH` ký tự, đúng `SEMVER_PATTERN`, phần số không vượt
+ * `Number.MAX_SAFE_INTEGER`. Mọi lỗi định dạng báo một câu `APP_VERSION_MESSAGE`.
+ */
 export const appVersionSchema = z
   .string({ error: APP_VERSION_MESSAGE })
   .max(APP_VERSION_MAX_LENGTH, { error: APP_VERSION_TOO_LONG_MESSAGE, abort: true })
-  .regex(SEMVER_PATTERN, { error: APP_VERSION_MESSAGE });
+  .regex(SEMVER_PATTERN, { error: APP_VERSION_MESSAGE, abort: true })
+  .refine(hasSafeCoreNumbers, { error: APP_VERSION_MESSAGE });
 
 /**
  * `nonce` client sinh cho mỗi request: base64url không padding của đúng 16 byte ngẫu nhiên, tức 22

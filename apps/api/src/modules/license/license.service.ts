@@ -12,9 +12,15 @@ import { CLOCK, type Clock } from '../../common/time/clock';
 import { vnDate } from '../../common/time/vnTime';
 import type { SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AppVersionsService } from '../app-versions/app-versions.service';
 import { SettingsService } from '../settings/settings.service';
 import { LicenseSigner } from './license-signer';
-import { type LicenseCustomer, buildLicensePayload, heartbeatMinutes } from './license-payload';
+import {
+  type LicenseCustomer,
+  buildLicensePayload,
+  heartbeatMinutes,
+  licenseUpdate,
+} from './license-payload';
 
 type TouchMode = 'check' | 'heartbeat';
 
@@ -33,6 +39,7 @@ export class LicenseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly appVersions: AppVersionsService,
     private readonly signer: LicenseSigner,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly logger: PinoLogger,
@@ -64,6 +71,9 @@ export class LicenseService {
    * hàng ở dòng khách, không vòng chờ. Khóa phiên giữ cho heartbeat song song của một phiên chỉ cộng
    * một lần delta. `now` đọc sau khi có khóa, nên `lastHeartbeatAt` không lùi khi các request xếp
    * hàng. Phiên kết thúc giữa guard và lúc khóa thì 401 như guard.
+   *
+   * Cấu hình `license` và cấu hình phiên bản (khối `update`, Story 3.4) đọc song song trước
+   * transaction, không giữ khóa; `ctx.appVersion` là `X-App-Version` đã qua `appVersionSchema`.
    */
   private async touch(
     ctx: ClientSessionContext,
@@ -71,7 +81,10 @@ export class LicenseService {
     req: ClientRejectionRequest,
     mode: TouchMode,
   ): Promise<LicenseCheckResponse> {
-    const license = await this.settings.get('license');
+    const [license, versions] = await Promise.all([
+      this.settings.get('license'),
+      this.appVersions.updateConfig(),
+    ]);
     const { customer, now } = await this.prisma.$transaction(async (tx) => {
       const [locked] = await tx.$queryRaw<LicenseCustomer[]>`
         SELECT "id", "code", "deletedAt", "locked", "lockedReason", "expiresAt", "isTrial"
@@ -121,7 +134,14 @@ export class LicenseService {
       return { customer: locked, now: at };
     });
 
-    const payload = buildLicensePayload({ customer, session: ctx, license, now, nonce });
+    const payload = buildLicensePayload({
+      customer,
+      session: ctx,
+      license,
+      now,
+      nonce,
+      update: licenseUpdate(ctx.appVersion, versions),
+    });
     return { envelope: this.signer.sign(payload) };
   }
 }

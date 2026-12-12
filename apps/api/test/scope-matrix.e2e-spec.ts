@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { OrderStatus } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
+import { createAppVersion } from './support/app-versions';
 import { createTestApp } from './support/create-test-app';
 import { createCustomer, createDiscountCode, createOrder, createPlan } from './support/sales-data';
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
@@ -70,6 +71,10 @@ interface Fixtures {
   orderToConfirmByA: string;
   /** Đơn chờ của khách B, đích của xác nhận đã thu bởi admin. */
   orderToConfirmByAdmin: string;
+  /** Phiên bản app đích của PATCH (Story 3.4). */
+  appVersion: string;
+  /** Phiên bản app đích của DELETE (không được chọn làm bản mới nhất / tối thiểu). */
+  appVersionToDelete: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
@@ -333,6 +338,37 @@ const ROWS: ScopeRow[] = [
 
   // Khóa công khai license (Story 3.1): chỉ ADMIN, chỉ đọc, không dính dữ liệu khách.
   ...rows('GET', '/api/admin/settings/public-key', { staffA: 403, staffB: 403, admin: 200 }),
+
+  // Phiên bản app và cấu hình phiên bản (Story 3.4): chỉ ADMIN, không dính dữ liệu khách.
+  ...rows('GET', '/api/admin/app-versions', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'POST',
+    '/api/admin/app-versions',
+    { staffA: 403, staffB: 403, admin: 201 },
+    {
+      version: '3.0.0',
+      releasedDate: '2026-12-01',
+      downloadUrl: 'https://example.com/app-3.0.0.dmg',
+    },
+  ),
+  ...rows(
+    'PATCH',
+    '/api/admin/app-versions/:appVersion',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { downloadUrl: 'https://example.com/app-new.dmg' },
+  ),
+  ...rows('DELETE', '/api/admin/app-versions/:appVersionToDelete', {
+    staffA: 403,
+    staffB: 403,
+    admin: 204,
+  }),
+  ...rows('GET', '/api/admin/settings/app', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'PUT',
+    '/api/admin/settings/app',
+    { staffA: 403, staffB: 403, admin: 200 },
+    { latestVersion: null, minSupportedVersion: null },
+  ),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -370,6 +406,8 @@ describe('Scope matrix (e2e)', () => {
       planToDelete,
       discountCode,
       discountCodeToDelete,
+      appVersion,
+      appVersionToDelete,
     ] = await Promise.all([
       createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
       createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
@@ -381,6 +419,8 @@ describe('Scope matrix (e2e)', () => {
       createPlan(prisma, { name: 'Gói sẽ xóa', sortOrder: 1 }),
       createDiscountCode(prisma, { code: DISCOUNT_CODE }),
       createDiscountCode(prisma, { code: 'SCOPE-DELETE' }),
+      createAppVersion(prisma, { version: '1.2.0' }),
+      createAppVersion(prisma, { version: '1.1.0' }),
       // Ngân hàng nhận tiền, để route QR của đơn trả 200 (chưa cấu hình thì 409).
       prisma.setting.create({
         data: {
@@ -425,6 +465,8 @@ describe('Scope matrix (e2e)', () => {
       orderToCancelByAdmin: orderToCancelByAdmin.id,
       orderToConfirmByA: orderToConfirmByA.id,
       orderToConfirmByAdmin: orderToConfirmByAdmin.id,
+      appVersion: appVersion.id,
+      appVersionToDelete: appVersionToDelete.id,
     };
   });
 

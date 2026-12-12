@@ -52,6 +52,10 @@ export const ErrorCode = {
   SESSION_ACTIVE_ELSEWHERE: 'SESSION_ACTIVE_ELSEWHERE',
   LOCKED: 'LOCKED',
   DELETED: 'DELETED',
+  // Phiên bản app (Story 3.4, 409): tạo trùng số phiên bản đã có, xóa phiên bản đang được chọn làm
+  // bản mới nhất hoặc tối thiểu (`PUT /settings/app`).
+  APP_VERSION_TAKEN: 'APP_VERSION_TAKEN',
+  APP_VERSION_IN_USE: 'APP_VERSION_IN_USE',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

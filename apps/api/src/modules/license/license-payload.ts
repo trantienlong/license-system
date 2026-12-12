@@ -4,7 +4,9 @@ import {
   type LicensePayloadV1,
   type LicenseSettings,
   LicenseStatus,
+  type LicenseUpdateInfo,
 } from '@license-system/shared';
+import { lt } from 'semver';
 import { daysLeft } from '../../common/time/vnTime';
 
 const MINUTE_MS = 60_000;
@@ -22,13 +24,47 @@ export interface LicenseCustomer {
 }
 
 /**
+ * Cấu hình phiên bản cho khối `update` (Story 3.4), đọc bằng `AppVersionsService.updateConfig()`.
+ * `latest` là bản mới nhất Admin chọn kèm link tải, ghi chú của dòng `AppVersion` (null khi dòng
+ * không còn); `min` là bản tối thiểu. null = chưa chọn.
+ */
+export interface AppUpdateConfig {
+  latest: { version: string; downloadUrl: string | null; releaseNotes: string | null } | null;
+  min: string | null;
+}
+
+/**
+ * Khối `update` của envelope (architecture 8.1, FR-71), đúng thứ tự khóa `LICENSE_UPDATE_KEYS`. So
+ * sánh bằng `semver` (không so chuỗi: `1.10.0` mới hơn `1.9.0`, `1.2.0-beta.1` cũ hơn `1.2.0`).
+ * `appVersion` đã qua `appVersionSchema` (header `X-App-Version` hoặc body login).
+ * - `required = min !== null && appVersion < min`, không phụ thuộc trạng thái khách.
+ * - `available = latest !== null && appVersion < latest`.
+ * - `url`, `notes` của bản mới nhất; null khi chưa chọn hoặc dòng không còn.
+ */
+export function licenseUpdate(
+  appVersion: string,
+  { latest, min }: AppUpdateConfig,
+): LicenseUpdateInfo {
+  return {
+    required: min !== null && lt(appVersion, min),
+    available: latest !== null && lt(appVersion, latest.version),
+    latest: latest?.version ?? null,
+    min,
+    url: latest?.downloadUrl ?? null,
+    notes: latest?.releaseNotes ?? null,
+  };
+}
+
+/**
  * `status` của envelope (architecture 8.1): `DELETED` > `LOCKED` > `PENDING_PAYMENT` (chưa kích
- * hoạt) / `EXPIRED` (`expiresAt <= now`) > `TRIAL` / `ACTIVE`. Không dùng `customerStatus()` và không
- * bao giờ trả `EXPIRING_SOON` (sắp hết hạn chỉ thể hiện qua `warn`). `UPDATE_REQUIRED`: Story 3.4.
+ * hoạt) / `EXPIRED` (`expiresAt <= now`) > `UPDATE_REQUIRED` (`updateRequired`, tức
+ * `licenseUpdate(...).required`) > `TRIAL` / `ACTIVE`. Không dùng `customerStatus()` và không bao
+ * giờ trả `EXPIRING_SOON` (sắp hết hạn chỉ thể hiện qua `warn`).
  */
 export function licenseStatus(
   customer: Pick<LicenseCustomer, 'deletedAt' | 'locked' | 'expiresAt' | 'isTrial'>,
   now: Date,
+  updateRequired: boolean,
 ): LicenseStatus {
   if (customer.deletedAt !== null) {
     return LicenseStatus.DELETED;
@@ -41,6 +77,9 @@ export function licenseStatus(
   }
   if (customer.expiresAt.getTime() <= now.getTime()) {
     return LicenseStatus.EXPIRED;
+  }
+  if (updateRequired) {
+    return LicenseStatus.UPDATE_REQUIRED;
   }
   return customer.isTrial ? LicenseStatus.TRIAL : LicenseStatus.ACTIVE;
 }
@@ -61,6 +100,8 @@ export interface BuildLicensePayloadInput {
   license: Pick<LicenseSettings, 'warnDays' | 'offlineGraceHours' | 'heartbeatIntervalMinutes'>;
   now: Date;
   nonce: string;
+  /** Khối `update` (`licenseUpdate`); `update.required` quyết định `UPDATE_REQUIRED`. */
+  update: LicenseUpdateInfo;
 }
 
 /**
@@ -68,8 +109,9 @@ export interface BuildLicensePayloadInput {
  * khóa của JSON được ký, `LICENSE_PAYLOAD_KEYS`). Thời gian dạng `toISOString()`.
  * - `daysLeft` theo giờ VN, `null` khi chưa kích hoạt; `warn = daysLeft !== null && daysLeft <=
  *   warnDays` (khách `EXPIRED` cũng có thể `warn`, phần mềm chỉ dùng khi `ACTIVE` / `TRIAL`).
- * - `offlineValidUntil = min(now + offlineGraceHours, expiresAt)` chỉ với `ACTIVE` / `TRIAL`.
- * - `update: null` (chưa có thông tin cập nhật, Story 3.4 điền), `announcements: []` (Story 3.5).
+ * - `offlineValidUntil = min(now + offlineGraceHours, expiresAt)` chỉ với `ACTIVE` / `TRIAL` (null
+ *   với `UPDATE_REQUIRED`).
+ * - `update` như nhận vào (luôn là object, Story 3.4), `announcements: []` (Story 3.5).
  */
 export function buildLicensePayload({
   customer,
@@ -77,8 +119,9 @@ export function buildLicensePayload({
   license,
   now,
   nonce,
+  update,
 }: BuildLicensePayloadInput): LicensePayloadV1 {
-  const status = licenseStatus(customer, now);
+  const status = licenseStatus(customer, now, update.required);
   const { expiresAt } = customer;
   const left = expiresAt === null ? null : daysLeft(expiresAt, now);
   const usable = status === LicenseStatus.ACTIVE || status === LicenseStatus.TRIAL;
@@ -103,7 +146,7 @@ export function buildLicensePayload({
     offlineValidUntil: offlineValidUntil === null ? null : offlineValidUntil.toISOString(),
     heartbeatSec: license.heartbeatIntervalMinutes * 60,
     nonce,
-    update: null,
+    update,
     announcements: [],
   };
 }
@@ -118,7 +161,7 @@ export type LoginRejectionPayloadInput = Omit<BuildLicensePayloadInput, 'session
  * `buildLicensePayload` (cùng thứ tự khóa `LICENSE_PAYLOAD_KEYS`, gán lại khóa đã có không đổi thứ
  * tự) với `status` bằng mã lỗi, `sessionId`, `deviceId`, `offlineValidUntil` là `null`, `fingerprint`
  * và `nonce` của request; `reason` là lý do khóa chỉ khi `LOCKED`. `expiresAt`, `daysLeft`, `warn` vẫn
- * theo khách (ví dụ `DEVICE_LIMIT` của khách còn hạn).
+ * theo khách (ví dụ `DEVICE_LIMIT` của khách còn hạn); `update` như nhận vào (Story 3.4).
  */
 export function buildLoginRejectionPayload(
   { fingerprint, ...input }: LoginRejectionPayloadInput,
