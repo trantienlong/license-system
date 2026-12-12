@@ -6,11 +6,14 @@ import {
   LOGO_CONTENT_TYPES,
   LOGO_MAX_BYTES,
   SMTP_PASSWORD_MASK,
+  VIETQR_PREVIEW_AMOUNT,
+  VIETQR_PREVIEW_CONTENT,
   bankSettingsSchema,
   companySettingsSchema,
   licenseSettingsSchema,
   smtpSettingsSchema,
   smtpTestSchema,
+  vietQrPreviewQuerySchema,
 } from '../index';
 
 const COMPANY = { name: 'Công ty ABC', address: '1 Lê Lợi', phone: '0901 234 567', zalo: '0901' };
@@ -158,6 +161,38 @@ describe('bankSettingsSchema', () => {
 
   it('asks to choose a bank when the bin is missing', () => {
     expect(messages(bankSettingsSchema, { ...BANK, bin: undefined })).toEqual(['Chọn ngân hàng.']);
+  });
+});
+
+describe('vietQrPreviewQuerySchema', () => {
+  const QUERY = { bin: '970436', accountNo: '0123456789' };
+
+  it('has the sample amount and content of the preview QR', () => {
+    expect(VIETQR_PREVIEW_AMOUNT).toBe(10_000);
+    expect(VIETQR_PREVIEW_CONTENT).toBe('QR MAU');
+  });
+
+  it('accepts a bank and an account number, stripping other keys', () => {
+    expect(vietQrPreviewQuerySchema.parse({ ...QUERY, accountName: 'CONG TY ABC' })).toStrictEqual(
+      QUERY,
+    );
+  });
+
+  it.each([
+    ['a missing account number', { bin: '970436' }, 'accountNo'],
+    ['an empty account number', { ...QUERY, accountNo: '' }, 'accountNo'],
+    ['an account number with spaces', { ...QUERY, accountNo: '0123 456' }, 'accountNo'],
+    ['a 5-digit bin', { ...QUERY, bin: '97043' }, 'bin'],
+    ['a missing bin', { accountNo: '0123456789' }, 'bin'],
+  ])('rejects %s', (_name, input, field) => {
+    expect(invalidFields(vietQrPreviewQuerySchema, input)).toEqual([field]);
+  });
+
+  it('uses the bank settings messages', () => {
+    expect(messages(vietQrPreviewQuerySchema, { bin: '970436' })).toEqual(['Nhập số tài khoản.']);
+    expect(messages(vietQrPreviewQuerySchema, { ...QUERY, bin: '97043' })).toEqual([
+      'Chọn ngân hàng.',
+    ]);
   });
 });
 

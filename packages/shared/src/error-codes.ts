@@ -33,6 +33,8 @@ export const ErrorCode = {
   // thao tác chỉ làm được trên đơn chờ thanh toán (409).
   DISCOUNT_INVALID: 'DISCOUNT_INVALID',
   ORDER_NOT_PENDING: 'ORDER_NOT_PENDING',
+  // VietQR (Story 2.8): chưa lưu ngân hàng nhận tiền (BIN, số tài khoản) nên không sinh được QR (409).
+  BANK_NOT_CONFIGURED: 'BANK_NOT_CONFIGURED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

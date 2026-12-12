@@ -80,6 +80,11 @@ describe('ERROR_MESSAGES', () => {
     expect(ERROR_MESSAGES.ORDER_NOT_PENDING).toBe('Đơn không còn ở trạng thái chờ thanh toán.');
   });
 
+  it('has the VietQR message of Story 2.8', () => {
+    expect(ErrorCode.BANK_NOT_CONFIGURED).toBe('BANK_NOT_CONFIGURED');
+    expect(ERROR_MESSAGES.BANK_NOT_CONFIGURED).toBe('Chưa cấu hình tài khoản ngân hàng nhận tiền.');
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

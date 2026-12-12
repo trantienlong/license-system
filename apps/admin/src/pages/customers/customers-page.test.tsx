@@ -6,6 +6,8 @@ import {
   type CustomerCounts,
   type CustomerDetail,
   type CustomerListItem,
+  type OrderItem,
+  type OrderPaymentInfo,
   type OrderQuoteResult,
   type PlanItem,
   type StaffItem,
@@ -138,6 +140,36 @@ const BA: CustomerListItem = {
 
 const LOCKED_HAI: CustomerListItem = { ...HAI, status: 'LOCKED', isTrial: false };
 
+/** Đơn chờ mà `POST /customers` ("Chờ thanh toán") trả kèm khách vừa tạo. */
+const PENDING_ORDER: OrderItem = {
+  id: '77777777-7777-4777-8777-777777777771',
+  customerId: BA.id,
+  transferCode: 'LIC7K2Q9M',
+  type: 'NEW',
+  status: 'PENDING',
+  planId: PLAN.id,
+  durationValue: 1,
+  durationUnit: 'MONTH',
+  listPrice: 100_000,
+  discountCodeId: null,
+  discountAmount: 0,
+  amountDue: 100_000,
+  note: null,
+  createdById: ADMIN_ME.id,
+  createdAt: '2026-12-15T03:00:00.000Z',
+  cancelledById: null,
+  cancelledAt: null,
+};
+const PAYMENT_INFO: OrderPaymentInfo = {
+  orderId: PENDING_ORDER.id,
+  transferCode: PENDING_ORDER.transferCode,
+  amountDue: PENDING_ORDER.amountDue,
+  bank: { bankName: 'Vietcombank', accountNo: '0123456789', accountName: 'CONG TY ABC' },
+};
+const PAYMENT_INFO_URL = `/orders/${PENDING_ORDER.id}/payment-info`;
+const ORDER_QR_URL = `/orders/${PENDING_ORDER.id}/qr.png`;
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
 /** Chi tiết của một dòng danh sách (`GET /customers/:id`). */
 function detailOf(item: CustomerListItem): CustomerDetail {
   return { ...item, note: null, firstActivatedAt: null, lockedReason: null, lockedAt: null };
@@ -171,6 +203,13 @@ function body(config: InternalAxiosRequestConfig): Record<string, unknown> {
   return JSON.parse(config.data as string) as Record<string, unknown>;
 }
 
+/** Phản hồi của `POST /customers`: khách vừa tạo (thông tin đã gửi) kèm đơn chờ `PENDING_ORDER`. */
+function createdReply(config: InternalAxiosRequestConfig): FakeReply {
+  const fields = body(config);
+  delete fields.order;
+  return { status: 201, data: { ...BA, ...fields, order: PENDING_ORDER } };
+}
+
 function listReply(items: object[], total = items.length): FakeHandler {
   return (config) => {
     const { page, pageSize } = config.params as { page: number; pageSize: number };
@@ -189,7 +228,11 @@ function customersApi(overrides: Overrides = {}): FakeApi {
       case 'get /customers':
         return listReply([MOT, HAI, BA], TOTAL)(config);
       case 'post /customers':
-        return { status: 201, data: { ...BA, ...body(config) } };
+        return createdReply(config);
+      case `get ${PAYMENT_INFO_URL}`:
+        return { status: 200, data: PAYMENT_INFO };
+      case `get ${ORDER_QR_URL}`:
+        return { status: 200, data: new Blob([PNG_BYTES], { type: 'image/png' }) };
       case 'post /orders/quote':
         return { status: 200, data: QUOTE };
       case 'get /plans':
@@ -487,13 +530,8 @@ describe('CustomersPage', () => {
     expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
   });
 
-  it('creates a customer from a 560px drawer, then opens its detail page', async () => {
-    const created = { ...BA, fullName: 'Phạm Văn Bốn', username: 'khach.bon' };
-    const api = await renderLoaded(
-      customersApi({
-        [`get /customers/${BA.id}`]: () => ({ status: 200, data: detailOf(created) }),
-      }),
-    );
+  it('creates a customer from a 560px drawer, then opens the QR modal of its pending order', async () => {
+    const api = await renderLoaded();
 
     await openDrawer();
     expect(document.querySelector('.ant-drawer-content-wrapper')).toHaveStyle({ width: '560px' });
@@ -521,10 +559,35 @@ describe('CustomersPage', () => {
       order: { planId: PLAN.id },
     });
     expect(await screen.findByText('Đã tạo khách.')).toBeInTheDocument();
-    // Về trang chi tiết của khách mới (UX 3.4 bước 3).
+    // "Chờ thanh toán": Drawer đóng, Modal QR của đơn vừa tạo mở, ở lại danh sách (UX 3.4 bước 3).
+    await waitFor(() => expect(drawerOpen()).toBe(false));
+    const modal = await dialog('Mã QR thanh toán');
+    expect(await within(modal).findByAltText('Mã VietQR LIC7K2Q9M')).toBeInTheDocument();
+    expect(within(modal).getByText('0123456789')).toBeInTheDocument();
+    expect(callsOf(api, 'get', PAYMENT_INFO_URL)).toHaveLength(1);
+    expect(callsOf(api, 'get', ORDER_QR_URL)).toHaveLength(1);
+    expect(callsOf(api, 'get', `/customers/${BA.id}`)).toHaveLength(0);
+    expect(screen.getByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+  });
+
+  it('opens the detail page of the new customer when the API returns no order', async () => {
+    const created = { ...BA, fullName: 'Phạm Văn Bốn', username: 'khach.bon' };
+    const api = await renderLoaded(
+      customersApi({
+        'post /customers': () => ({ status: 201, data: created }),
+        [`get /customers/${BA.id}`]: () => ({ status: 200, data: detailOf(created) }),
+      }),
+    );
+
+    await openDrawer();
+    fillRequired('khach.bon');
+    await choose('Gói', planLabel(PLAN));
+    submitDrawer();
+
     expect(await screen.findByRole('heading', { name: 'Phạm Văn Bốn' })).toBeInTheDocument();
     expect(callsOf(api, 'get', `/customers/${BA.id}`)).toHaveLength(1);
-    expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
+    expect(callsOf(api, 'get', PAYMENT_INFO_URL)).toHaveLength(0);
+    expect(screen.queryByText('Mã QR thanh toán')).not.toBeInTheDocument();
     await waitFor(() => expect(drawerOpen()).toBe(false));
   });
 

@@ -31,6 +31,10 @@ import { type ScopeActors, type ScopeClient, createScopeActors } from './support
  * - Chỉ phần path trước `?` được thay `:name`; query string giữ nguyên.
  */
 
+// Các dòng VietQR vẽ ảnh PNG, mất ~2 s mỗi ảnh trong sandbox vm của Jest (bước lọc dòng của
+// `pngjs`): nới thời gian chờ để máy bận không làm test chập chờn.
+jest.setTimeout(30_000);
+
 type Role = 'staffA' | 'staffB' | 'admin';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -247,6 +251,20 @@ const ROWS: ScopeRow[] = [
     role: 'admin',
     status: 200,
   },
+
+  // VietQR (Story 2.8): ảnh QR và thông tin chuyển khoản của đơn chờ theo phạm vi (STAFF ngoài phạm
+  // vi nhận 404); QR mẫu của trang Cấu hình chỉ ADMIN. Chỉ đọc. Ngân hàng nhận lưu trong `beforeAll`.
+  ...rows('GET', '/api/admin/orders/:orderA/qr.png', { staffA: 200, staffB: 404, admin: 200 }),
+  ...rows('GET', '/api/admin/orders/:orderA/payment-info', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/vietqr/preview.png?bin=970436&accountNo=0123456789', {
+    staffA: 403,
+    staffB: 403,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -295,6 +313,18 @@ describe('Scope matrix (e2e)', () => {
       createPlan(prisma, { name: 'Gói sẽ xóa', sortOrder: 1 }),
       createDiscountCode(prisma, { code: DISCOUNT_CODE }),
       createDiscountCode(prisma, { code: 'SCOPE-DELETE' }),
+      // Ngân hàng nhận tiền, để route QR của đơn trả 200 (chưa cấu hình thì 409).
+      prisma.setting.create({
+        data: {
+          key: 'bank',
+          value: {
+            bin: '970436',
+            bankName: 'Vietcombank',
+            accountNo: '0123456789',
+            accountName: 'CONG TY ABC',
+          },
+        },
+      }),
     ]);
     const [orderA, orderToCancelByA, orderToCancelByAdmin] = await Promise.all(
       [customerA, customerA, customerB].map((customer) =>

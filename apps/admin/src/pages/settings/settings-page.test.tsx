@@ -56,6 +56,11 @@ const BANKS: Bank[] = [
 const NEW_LOGO_KEY = 'logos/2f1d6c3e-1111-4111-8111-111111111111.png';
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const CARD_TITLES = ['Công ty', 'Ngân hàng', 'License', 'SMTP', 'Khóa công khai'];
+const VIETCOMBANK = 'Vietcombank - Ngân hàng TMCP Ngoại Thương Việt Nam';
+const PREVIEW_URL = '/vietqr/preview.png';
+const PREVIEW_HINT = 'Chọn ngân hàng và nhập số tài khoản để xem QR mẫu.';
+/** Lâu hơn thời gian chờ ngừng gõ của khối xem trước QR (300 ms). */
+const PREVIEW_SETTLE_MS = 400;
 
 /** Handler theo `"<method> <url>"`, ghi đè phản hồi mặc định của `settingsApi`. */
 type Overrides = Partial<Record<string, FakeHandler>>;
@@ -94,6 +99,7 @@ function settingsApi(overrides: Overrides = {}): FakeApi {
       case 'post /settings/company/logo':
         return { status: 200, data: { ...COMPANY, logoKey: NEW_LOGO_KEY } };
       case 'get /settings/company/logo':
+      case `get ${PREVIEW_URL}`:
         return { status: 200, data: new Blob([PNG_BYTES], { type: 'image/png' }) };
       default:
         return { status: 404, data: {} };
@@ -119,6 +125,23 @@ function saveButton(title: string): HTMLElement {
   return within(card(title)).getByRole('button', { name: 'Lưu' });
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Chọn mục có tiêu đề `title` của ô Ngân hàng. */
+async function chooseBank(title: string) {
+  fireEvent.mouseDown(screen.getByLabelText('Ngân hàng'));
+  const option = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(`.ant-select-item-option[title="${title}"]`);
+    if (!found) {
+      throw new Error(`Không thấy ${title}`);
+    }
+    return found;
+  });
+  fireEvent.click(option);
+}
+
 /** Mở trang bằng tài khoản ADMIN và chờ cả bốn Card cấu hình có dữ liệu. */
 async function renderLoaded(api: FakeApi = settingsApi()): Promise<FakeApi> {
   renderApp('/settings', { me: ADMIN_ME });
@@ -139,14 +162,15 @@ function chooseLogo(file: File) {
 }
 
 describe('SettingsPage', () => {
-  it('shows the five cards, no QR preview, and an empty public key without calling its API', async () => {
+  it('shows the five cards, the QR preview hint without an image, and an empty public key without calling its API', async () => {
     const api = await renderLoaded();
 
     expect(screen.getByRole('heading', { name: 'Cấu hình' })).toBeInTheDocument();
     expect(
       Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent),
     ).toEqual(CARD_TITLES);
-    expect(screen.queryByText(/QR/)).not.toBeInTheDocument();
+    expect(within(card('Ngân hàng')).getByText('Xem trước QR mẫu')).toBeInTheDocument();
+    expect(within(card('Ngân hàng')).getByText(PREVIEW_HINT)).toBeInTheDocument();
     expect(document.querySelector('canvas, img')).toBeNull();
 
     const publicKey = screen.getByLabelText('Khóa công khai');
@@ -346,7 +370,7 @@ describe('SettingsPage', () => {
       fireEvent.mouseDown(screen.getByLabelText('Ngân hàng'));
       const option = await waitFor(() => {
         const found = document.querySelector<HTMLElement>(
-          '.ant-select-item-option[title="Vietcombank - Ngân hàng TMCP Ngoại Thương Việt Nam"]',
+          `.ant-select-item-option[title="${VIETCOMBANK}"]`,
         );
         if (!found) {
           throw new Error('Không thấy Vietcombank');
@@ -373,6 +397,79 @@ describe('SettingsPage', () => {
       });
       expect(callsOf(api, 'get', '/banks')).toHaveLength(1);
       expect(await screen.findByText('Đã lưu cấu hình.')).toBeInTheDocument();
+    });
+
+    it('previews the sample QR of the chosen bank and the typed account number, unsaved (TCCN 5)', async () => {
+      const api = await renderLoaded();
+      expect(within(card('Ngân hàng')).getByText(PREVIEW_HINT)).toBeInTheDocument();
+
+      await chooseBank(VIETCOMBANK);
+      fireEvent.change(screen.getByLabelText('Số tài khoản'), { target: { value: '0123456789' } });
+
+      const image = await within(card('Ngân hàng')).findByAltText('QR mẫu');
+      expect(image.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+      expect(image).toHaveAttribute('width', '200');
+      expect(image).toHaveAttribute('height', '200');
+      expect(
+        within(card('Ngân hàng')).getByText(
+          'QR mẫu 10.000 ₫, nội dung QR MAU. Quét thử để kiểm tra người nhận.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(card('Ngân hàng')).queryByText(PREVIEW_HINT)).not.toBeInTheDocument();
+      const previews = callsOf(api, 'get', PREVIEW_URL);
+      expect(previews).toHaveLength(1);
+      expect(previews[0]!.params).toStrictEqual({ bin: '970436', accountNo: '0123456789' });
+      expect(previews[0]!.responseType).toBe('blob');
+      expect(callsOf(api, 'put', '/settings/bank')).toHaveLength(0);
+    });
+
+    it('previews the saved bank on load', async () => {
+      const api = await renderLoaded(
+        settingsApi({
+          'get /settings/bank': () => ({
+            status: 200,
+            data: { bin: '970418', bankName: 'BIDV', accountNo: 'ABC123', accountName: 'A' },
+          }),
+        }),
+      );
+
+      // Ô đã có giá trị hợp lệ: không chớp câu hướng dẫn trong lúc chờ tải QR mẫu.
+      expect(within(card('Ngân hàng')).queryByText(PREVIEW_HINT)).not.toBeInTheDocument();
+      expect(await within(card('Ngân hàng')).findByAltText('QR mẫu')).toBeInTheDocument();
+      expect(callsOf(api, 'get', PREVIEW_URL).map((call) => call.params as unknown)).toEqual([
+        { bin: '970418', accountNo: 'ABC123' },
+      ]);
+    });
+
+    it('keeps the hint and requests nothing with only a bank or an invalid account number', async () => {
+      const api = await renderLoaded();
+
+      await chooseBank(VIETCOMBANK);
+      await wait(PREVIEW_SETTLE_MS);
+      expect(callsOf(api, 'get', PREVIEW_URL)).toHaveLength(0);
+      expect(within(card('Ngân hàng')).getByText(PREVIEW_HINT)).toBeInTheDocument();
+      expect(card('Ngân hàng').querySelector('img')).toBeNull();
+
+      fireEvent.change(screen.getByLabelText('Số tài khoản'), { target: { value: '0123 456' } });
+      await wait(PREVIEW_SETTLE_MS);
+      expect(callsOf(api, 'get', PREVIEW_URL)).toHaveLength(0);
+      expect(within(card('Ngân hàng')).getByText(PREVIEW_HINT)).toBeInTheDocument();
+      expect(card('Ngân hàng').querySelector('img')).toBeNull();
+    });
+
+    it('shows the error of a failed preview without an image', async () => {
+      const api = await renderLoaded(
+        settingsApi({ [`get ${PREVIEW_URL}`]: () => apiError(500, ErrorCode.INTERNAL_ERROR) }),
+      );
+
+      await chooseBank(VIETCOMBANK);
+      fireEvent.change(screen.getByLabelText('Số tài khoản'), { target: { value: '0123456789' } });
+
+      expect(
+        await within(card('Ngân hàng')).findByText(ERROR_MESSAGES.INTERNAL_ERROR),
+      ).toBeInTheDocument();
+      expect(callsOf(api, 'get', PREVIEW_URL)).toHaveLength(1);
+      expect(card('Ngân hàng').querySelector('img')).toBeNull();
     });
 
     it('asks to choose a bank before saving', async () => {

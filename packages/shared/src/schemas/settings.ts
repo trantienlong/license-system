@@ -61,6 +61,19 @@ export const bankSettingsSchema = z.object({
 });
 export type BankSettingsInput = z.input<typeof bankSettingsSchema>;
 
+/** Số tiền của QR mẫu trên trang Cấu hình (VND). */
+export const VIETQR_PREVIEW_AMOUNT = 10_000;
+/** Nội dung chuyển khoản của QR mẫu trên trang Cấu hình. */
+export const VIETQR_PREVIEW_CONTENT = 'QR MAU';
+
+/**
+ * Query của `GET /vietqr/preview.png` (ADMIN, Story 2.8): ngân hàng và số tài khoản đang nhập trên
+ * Card Ngân hàng (chưa lưu), cùng quy tắc với `PUT /settings/bank`. QR mẫu có số tiền
+ * `VIETQR_PREVIEW_AMOUNT`, nội dung `VIETQR_PREVIEW_CONTENT`; server không lưu gì.
+ */
+export const vietQrPreviewQuerySchema = bankSettingsSchema.pick({ bin: true, accountNo: true });
+export type VietQrPreviewQueryInput = z.input<typeof vietQrPreviewQuerySchema>;
+
 /** Body của `PUT /settings/license`: tám tham số license của FR-132. */
 export const licenseSettingsSchema = z.object({
   warnDays: intInRange('Số ngày cảnh báo trước hạn', 0, 30),

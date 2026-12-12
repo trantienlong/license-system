@@ -169,6 +169,23 @@ export interface OrderItem {
   cancelledAt: string | null;
 }
 
+/**
+ * `GET /orders/:id/payment-info` (Story 2.8): thông tin chuyển khoản của một đơn chờ, cho Modal QR.
+ * `bank` là ngân hàng nhận tiền đã lưu ở Cấu hình (`bankName` là tên viết tắt theo BIN).
+ */
+export interface OrderPaymentInfo {
+  orderId: string;
+  /** Nội dung chuyển khoản, ví dụ `LIC7K2Q9M`. */
+  transferCode: string;
+  /** Số phải trả, VND số nguyên. */
+  amountDue: number;
+  bank: {
+    bankName: string;
+    accountNo: string;
+    accountName: string;
+  };
+}
+
 /** Kết quả của `POST /orders/quote` (không ghi gì). */
 export interface OrderQuoteResult {
   listPrice: number;

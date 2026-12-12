@@ -2,6 +2,7 @@ import {
   CustomerActivation,
   ERROR_MESSAGES,
   ErrorCode,
+  OrderStatus,
   PLAN_MAX_DEVICES_MAX,
   customerCreateSchema,
   type CustomerCreateInput,
@@ -10,6 +11,7 @@ import { App, Button, Divider, Drawer, Form, Input, InputNumber, Radio, Space } 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCreateCustomer } from '../../api/customers';
+import { QrModal } from '../../components/qr-modal';
 import { apiErrorCode, apiErrorMessage, apiFieldErrors } from '../../utils/api-error';
 import { discountErrorMessage } from '../../utils/discount-error';
 import { generatePassword } from '../../utils/generate-password';
@@ -90,14 +92,17 @@ export interface CustomerCreateDrawerProps {
 /**
  * Drawer Tạo khách (UX 3.4): phần 1 Thông tin, phần 2 Kích hoạt ("Chờ thanh toán": gói hoặc tự nhập
  * thời hạn, mã giảm giá, dòng tổng theo báo giá). Kiểm tra từng ô bằng schema dùng chung với API;
- * luôn gửi `activation` + `order`, API tạo khách và đơn chờ trong một transaction. Tạo xong thì về
- * trang chi tiết của khách mới (Story 2.8 đổi sang mở Modal QR của `created.order`).
+ * luôn gửi `activation` + `order`, API tạo khách và đơn chờ trong một transaction. Tạo xong: có đơn
+ * chờ (`created.order`, "Chờ thanh toán") thì đóng Drawer, mở Modal QR của đơn và ở lại trang đang
+ * mở (UX 3.4 bước 3); không có đơn thì về trang chi tiết của khách mới.
  */
 export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProps) {
   const [form] = Form.useForm<CustomerFormValues>();
   const create = useCreateCustomer();
   const { message } = App.useApp();
   const navigate = useNavigate();
+  /** Đơn chờ vừa tạo đang hiện Modal QR; null khi Modal đóng. */
+  const [qrOrderId, setQrOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -131,70 +136,79 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
       onSuccess: (created) => {
         void message.success(CREATED_MESSAGE);
         onClose();
-        navigate(`/customers/${created.id}`);
+        // Chỉ đơn chờ ("Chờ thanh toán") mới có QR; đơn đã thu (Story 2.9) về trang chi tiết.
+        if (created.order?.status === OrderStatus.PENDING) {
+          setQrOrderId(created.order.id);
+        } else {
+          navigate(`/customers/${created.id}`);
+        }
       },
       onError: showError,
     });
   };
 
+  // Modal QR nằm ngoài Drawer: Drawer `destroyOnHidden` gỡ nội dung khi đóng.
   return (
-    <Drawer
-      title={CREATE_CUSTOMER_TITLE}
-      open={open}
-      onClose={onClose}
-      size={DRAWER_WIDTH}
-      destroyOnHidden
-      footer={
-        <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Button onClick={onClose}>Hủy</Button>
-          <Button type="primary" loading={create.isPending} onClick={() => form.submit()}>
-            {CREATE_CUSTOMER_TITLE}
-          </Button>
-        </Space>
-      }
-    >
-      <Form<CustomerFormValues> form={form} layout="vertical" name={FORM_NAME} onFinish={submit}>
-        <Form.Item label="Họ tên" name="fullName" required rules={[zodRule(shape.fullName)]}>
-          <Input autoComplete="off" />
-        </Form.Item>
-        <Form.Item label="Username" name="username" required rules={[zodRule(shape.username)]}>
-          <Input autoComplete="off" />
-        </Form.Item>
-        <PasswordField />
-        <Form.Item label="Số điện thoại" name="phone" rules={[zodRule(shape.phone)]}>
-          <Input autoComplete="off" />
-        </Form.Item>
-        <Form.Item label="Email" name="email" rules={[zodRule(shape.email)]}>
-          <Input autoComplete="off" />
-        </Form.Item>
-        <Form.Item label="Ghi chú" name="note" rules={[zodRule(shape.note)]}>
-          <Input.TextArea rows={3} />
-        </Form.Item>
-        <Form.Item
-          label="Số máy tối đa"
-          name="maxDevices"
-          extra={MAX_DEVICES_HELP}
-          rules={[zodRule(shape.maxDevices)]}
-        >
-          <InputNumber
-            min={1}
-            max={PLAN_MAX_DEVICES_MAX}
-            precision={0}
-            placeholder="Theo cấu hình"
-            style={{ width: '100%' }}
-          />
-        </Form.Item>
-        <Divider />
-        <Form.Item
-          label="Kích hoạt"
-          name="activation"
-          initialValue={CustomerActivation.PENDING}
-          rules={[zodRule(shape.activation)]}
-        >
-          <Radio.Group optionType="button" options={ACTIVATION_OPTIONS} />
-        </Form.Item>
-        <OrderTermsFields />
-      </Form>
-    </Drawer>
+    <>
+      <Drawer
+        title={CREATE_CUSTOMER_TITLE}
+        open={open}
+        onClose={onClose}
+        size={DRAWER_WIDTH}
+        destroyOnHidden
+        footer={
+          <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button onClick={onClose}>Hủy</Button>
+            <Button type="primary" loading={create.isPending} onClick={() => form.submit()}>
+              {CREATE_CUSTOMER_TITLE}
+            </Button>
+          </Space>
+        }
+      >
+        <Form<CustomerFormValues> form={form} layout="vertical" name={FORM_NAME} onFinish={submit}>
+          <Form.Item label="Họ tên" name="fullName" required rules={[zodRule(shape.fullName)]}>
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item label="Username" name="username" required rules={[zodRule(shape.username)]}>
+            <Input autoComplete="off" />
+          </Form.Item>
+          <PasswordField />
+          <Form.Item label="Số điện thoại" name="phone" rules={[zodRule(shape.phone)]}>
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item label="Email" name="email" rules={[zodRule(shape.email)]}>
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item label="Ghi chú" name="note" rules={[zodRule(shape.note)]}>
+            <Input.TextArea rows={3} />
+          </Form.Item>
+          <Form.Item
+            label="Số máy tối đa"
+            name="maxDevices"
+            extra={MAX_DEVICES_HELP}
+            rules={[zodRule(shape.maxDevices)]}
+          >
+            <InputNumber
+              min={1}
+              max={PLAN_MAX_DEVICES_MAX}
+              precision={0}
+              placeholder="Theo cấu hình"
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+          <Divider />
+          <Form.Item
+            label="Kích hoạt"
+            name="activation"
+            initialValue={CustomerActivation.PENDING}
+            rules={[zodRule(shape.activation)]}
+          >
+            <Radio.Group optionType="button" options={ACTIVATION_OPTIONS} />
+          </Form.Item>
+          <OrderTermsFields />
+        </Form>
+      </Drawer>
+      <QrModal orderId={qrOrderId} onClose={() => setQrOrderId(null)} />
+    </>
   );
 }

@@ -88,6 +88,8 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | @nestjs/jwt (Story 1.4) | 11.0.2 | 12.x chỉ chạy ESM, api là CommonJS |
 | react-router · @tanstack/react-query · axios · dayjs · zustand (Story 1.5) | 8.5.3 · 5.108.6 · 1.22.0 · 1.11.23 · 5.1.0 | dayjs ghim trùng bản antd đang dùng để chỉ có một bản |
 | nodemailer (Story 1.7) | 10.6.5 | – |
+| qrcode · @types/qrcode (Story 2.8) | 1.5.4 · 1.5.6 | – |
+| jsqr · pngjs · @types/pngjs (Story 2.8, devDependency của api; ngoài danh sách mục này: giải mã ảnh QR PNG trong test để so với chuỗi EMVCo) | 1.4.0 · 7.0.0 · 6.0.5 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
@@ -676,7 +678,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | | `GET /customers/:id/sessions` · `DELETE /customers/:id/sessions/:sessionId` | ADMIN, STAFF (phạm vi) |
 | | `GET /customers/:id/logins` · `/usage?days=30` · `/audit` · `/orders` | ADMIN, STAFF (phạm vi) |
 | Đơn | `POST /orders/quote` · `GET/POST /orders` · `GET /orders/:id` | ADMIN, STAFF (phạm vi) |
-| | `GET /orders/:id/qr.png` · `POST /orders/:id/confirm` (multipart) · `POST /orders/:id/cancel` | ADMIN, STAFF (phạm vi) |
+| | `GET /orders/:id/qr.png` · `GET /orders/:id/payment-info` (ngân hàng nhận, số phải trả, mã chuyển khoản cho Modal QR; đơn không chờ: 409 `ORDER_NOT_PENDING`, chưa cấu hình ngân hàng: 409 `BANK_NOT_CONFIGURED`, cả hai route) · `POST /orders/:id/confirm` (multipart) · `POST /orders/:id/cancel` | ADMIN, STAFF (phạm vi) |
 | | `POST /orders/:id/void` {reason} | ADMIN |
 | | `GET /orders/:id/receipt.pdf` · `GET /orders/:id/receipt-image` | ADMIN, STAFF (phạm vi) |
 | Gói | `GET /plans` (mọi người) · `POST /plans` · `PATCH/DELETE /plans/:id` · `POST /plans/reorder` | ADMIN để sửa |
@@ -688,7 +690,7 @@ Phân trang: `?page=1&pageSize=20&sort=expiresAt:asc` → `{ items, total, page,
 | Phiên bản | CRUD `/app-versions` · `PUT /settings/app` | ADMIN |
 | Nhật ký | `GET /audit-logs` · `GET /audit-logs/actors` | ADMIN |
 | Thùng rác | `GET /trash?type=customer\|staff\|plan\|discount\|announcement` · `POST /trash/:type/:id/restore` · `DELETE /trash/:type/:id` | Khôi phục: ADMIN, STAFF (khách của mình) · Xóa vĩnh viễn: ADMIN |
-| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/company/logo` (ảnh logo đang dùng, để trang Cấu hình xem trước) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` | ADMIN. Riêng `GET /settings/public` cho mọi người đã đăng nhập, trả đúng `{ company: { name, address, phone, zalo, logoKey }, license: { warnDays } }` |
+| Cấu hình | `GET/PUT /settings/:group` (`company`, `bank`, `license`, `smtp`; nhóm `app` chỉ qua `PUT /settings/app` ở dòng Phiên bản) · `POST /settings/company/logo` (PNG / JPEG ≤ 1 MB, lưu qua `FileStorage`) · `GET /settings/company/logo` (ảnh logo đang dùng, để trang Cấu hình xem trước) · `GET /settings/public-key` · `GET /banks` · `POST /settings/smtp/test` · `GET /vietqr/preview.png?bin&accountNo` (QR mẫu 10.000 ₫, nội dung `QR MAU`, tới ngân hàng và số tài khoản đang nhập; không lưu, Story 2.8) | ADMIN. Riêng `GET /settings/public` cho mọi người đã đăng nhập, trả đúng `{ company: { name, address, phone, zalo, logoKey }, license: { warnDays } }` |
 
 **WebSocket** `/ws` (Socket.IO): đặt `path: '/ws'` ở cả gateway (`@WebSocketGateway({ path: '/ws' })`) lẫn `socket.io-client` (`io({ path: '/ws' })`), dùng namespace mặc định `/`, để proxy `/ws` ở Vite và Caddy bắt được. Client gửi access token trong `auth.token` khi kết nối. Server cho socket vào phòng `user:{id}`. Sự kiện: `notification:new` {notification}, `notification:count` {unread}. Khi access token hết hạn, client làm mới token rồi kết nối lại.
 

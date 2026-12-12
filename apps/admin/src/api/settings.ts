@@ -7,16 +7,21 @@ import {
   type EditableSettingsInput,
   type PublicSettings,
   type SmtpTestInput,
+  type VietQrPreviewQueryInput,
   smtpTestSchema,
+  vietQrPreviewQuerySchema,
 } from '@license-system/shared';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { http } from './http';
+import { fetchImageDataUrl } from './image';
 
 const SETTINGS_KEY = 'settings';
 const PUBLIC_SETTINGS_KEY = [SETTINGS_KEY, 'public'] as const;
 const BANKS_KEY = ['banks'] as const;
 const COMPANY_LOGO_KEY = 'company-logo';
 const LOGO_URL = '/settings/company/logo';
+const VIETQR_KEY = 'vietqr';
+const VIETQR_PREVIEW_URL = '/vietqr/preview.png';
 
 /** Cấu hình công khai đổi rất ít: dùng lại trong 1 phút. Lưu cấu hình thì làm mới ngay. */
 const PUBLIC_SETTINGS_STALE_TIME = 60_000;
@@ -74,19 +79,17 @@ export async function sendSmtpTest(input: SmtpTestInput): Promise<void> {
   await http.post('/settings/smtp/test', smtpTestSchema.parse(input));
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error('Không đọc được ảnh logo.'));
-    reader.readAsDataURL(blob);
-  });
+/** `GET /settings/company/logo` dạng data URL (cần Bearer nên không dùng thẳng làm `src`). */
+export function fetchCompanyLogo(): Promise<string> {
+  return fetchImageDataUrl(LOGO_URL);
 }
 
-/** `GET /settings/company/logo` dạng data URL (cần Bearer nên không dùng thẳng làm `src`). */
-export async function fetchCompanyLogo(): Promise<string> {
-  const { data } = await http.get<Blob>(LOGO_URL, { responseType: 'blob' });
-  return blobToDataUrl(data);
+/**
+ * `GET /vietqr/preview.png` (ADMIN) dạng data URL: QR mẫu tới ngân hàng và số tài khoản đang nhập
+ * (chưa lưu). Query đi qua schema dùng chung với API (khóa lạ bị bỏ).
+ */
+export function fetchVietQrPreview(input: VietQrPreviewQueryInput): Promise<string> {
+  return fetchImageDataUrl(VIETQR_PREVIEW_URL, vietQrPreviewQuerySchema.parse(input));
 }
 
 export function useSettings<G extends EditableSettingGroup>(group: G) {
@@ -149,6 +152,23 @@ export function useCompanyLogo(logoKey: string | null) {
     queryFn: fetchCompanyLogo,
     enabled: logoKey !== null,
     staleTime: Infinity,
+  });
+}
+
+/**
+ * QR mẫu (data URL) của ngân hàng và số tài khoản hợp lệ; `null` (chưa đủ, sai dạng) thì không gọi
+ * API. Cùng giá trị cho cùng ảnh nên không tải lại.
+ */
+export function useVietQrPreview(input: VietQrPreviewQueryInput | null) {
+  return useQuery({
+    queryKey: [VIETQR_KEY, 'preview', input],
+    queryFn: () =>
+      input === null
+        ? Promise.reject(new Error('Chưa đủ ngân hàng và số tài khoản'))
+        : fetchVietQrPreview(input),
+    enabled: input !== null,
+    staleTime: Infinity,
+    retry: false,
   });
 }
 
