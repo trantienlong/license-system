@@ -2,6 +2,7 @@ import {
   ERROR_MESSAGES,
   ErrorCode,
   formatVnd,
+  type OrderConfirmPreview,
   type OrderPaymentInfo,
 } from '@license-system/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -21,6 +22,27 @@ const INFO: OrderPaymentInfo = {
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const INFO_URL = `/orders/${ORDER_ID}/payment-info`;
 const QR_URL = `/orders/${ORDER_ID}/qr.png`;
+const PREVIEW_URL = `/orders/${ORDER_ID}/confirm-preview`;
+const CONFIRM_URL = `/orders/${ORDER_ID}/confirm`;
+/** Đơn NEW 450.000 ₫ của khách chưa kích hoạt (Story 2.9). */
+const PREVIEW: OrderConfirmPreview = {
+  orderId: ORDER_ID,
+  transferCode: INFO.transferCode,
+  type: 'NEW',
+  customer: {
+    id: '66666666-6666-4666-8666-666666666661',
+    code: 'KH000123',
+    fullName: 'Nguyễn Văn B',
+  },
+  planName: 'Gói 1 tháng',
+  durationValue: 1,
+  durationUnit: 'MONTH',
+  listPrice: 450_000,
+  discountAmount: 0,
+  amountDue: 450_000,
+  prevExpiresAt: null,
+  newExpiresAt: '2027-02-08T16:59:59.000Z',
+};
 
 /** Handler theo `"<method> <url>"`, ghi đè phản hồi mặc định của `qrApi`. */
 type Overrides = Partial<Record<string, FakeHandler>>;
@@ -37,6 +59,10 @@ function qrApi(overrides: Overrides = {}): FakeApi {
         return { status: 200, data: INFO };
       case `get ${QR_URL}`:
         return { status: 200, data: new Blob([PNG_BYTES], { type: 'image/png' }) };
+      case `get ${PREVIEW_URL}`:
+        return { status: 200, data: PREVIEW };
+      case `post ${CONFIRM_URL}`:
+        return { status: 200, data: { orderId: ORDER_ID } };
       default:
         return { status: 404, data: {} };
     }
@@ -84,7 +110,19 @@ describe('QrModal', () => {
     expect(api.callsTo(INFO_URL)).toHaveLength(1);
     expect(api.callsTo(QR_URL)).toHaveLength(1);
     expect(api.callsTo(QR_URL)[0]!.responseType).toBe('blob');
-    expect(screen.queryByRole('button', { name: /Xác nhận đã thu/ })).not.toBeInTheDocument();
+    // Chân Modal (UX 3.7): [Tải ảnh QR] [Đóng] [Xác nhận đã thu] (nút chính).
+    const footer = document.querySelector<HTMLElement>('.ant-modal-footer')!;
+    expect(
+      within(footer)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Đóng', 'Xác nhận đã thu']);
+    expect(within(footer).getByRole('link', { name: 'Tải ảnh QR' })).toBeInTheDocument();
+    expect(within(footer).getByRole('button', { name: 'Xác nhận đã thu' })).toHaveClass(
+      'ant-btn-primary',
+    );
+    expect(within(footer).getByRole('button', { name: 'Đóng' })).not.toHaveClass('ant-btn-primary');
+    expect(api.callsTo(PREVIEW_URL)).toHaveLength(0);
   });
 
   it('copies the account number, the amount digits and the transfer code', async () => {
@@ -137,21 +175,33 @@ describe('QrModal', () => {
       '409 BANK_NOT_CONFIGURED',
       apiError(409, ErrorCode.BANK_NOT_CONFIGURED),
       ErrorCode.BANK_NOT_CONFIGURED,
+      // Chưa cấu hình ngân hàng: vẫn xác nhận được (khách trả tiền mặt).
+      true,
     ],
     [
       '409 ORDER_NOT_PENDING',
       apiError(409, ErrorCode.ORDER_NOT_PENDING),
       ErrorCode.ORDER_NOT_PENDING,
+      false,
     ],
-  ] as const)('shows the message of %s without an image', async (_name, reply, code) => {
-    qrApi({ [`get ${INFO_URL}`]: () => reply, [`get ${QR_URL}`]: () => reply });
-    renderModal();
+  ] as const)(
+    'shows the message of %s without an image',
+    async (_name, reply, code, canConfirm) => {
+      qrApi({ [`get ${INFO_URL}`]: () => reply, [`get ${QR_URL}`]: () => reply });
+      renderModal();
 
-    expect(await screen.findByText(ERROR_MESSAGES[code])).toBeInTheDocument();
-    expect(document.querySelector('img')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Tải ảnh QR' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tải ảnh QR' })).toBeDisabled();
-  });
+      expect(await screen.findByText(ERROR_MESSAGES[code])).toBeInTheDocument();
+      expect(document.querySelector('img')).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Tải ảnh QR' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Tải ảnh QR' })).toBeDisabled();
+      const confirm = screen.getByRole('button', { name: 'Xác nhận đã thu' });
+      if (canConfirm) {
+        expect(confirm).toBeEnabled();
+      } else {
+        expect(confirm).toBeDisabled();
+      }
+    },
+  );
 
   it('shows the bank details with the image error when only the image fails', async () => {
     qrApi({
@@ -199,5 +249,50 @@ describe('QrModal', () => {
     fireEvent.click(within(footer!).getByRole('button', { name: 'Đóng' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the confirmation with the summary from the server, then closes both after confirming (TCCN 5)', async () => {
+    const api = qrApi();
+    const onClose = renderModal();
+    await screen.findByAltText('Mã VietQR LIC7K2Q9M');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã thu' }));
+
+    expect(
+      await screen.findByText('Hạn hiện tại: Chưa kích hoạt → Hạn mới: 08/02/2027'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Khách: Nguyễn Văn B (KH000123)')).toBeInTheDocument();
+    expect(api.callsTo(PREVIEW_URL)).toHaveLength(1);
+    const submit = await screen.findByRole('button', {
+      name: `Xác nhận đã thu ${formatVnd(450_000)} & kích hoạt`,
+    });
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(api.callsTo(CONFIRM_URL)).toHaveLength(1));
+    const sent = api.callsTo(CONFIRM_URL)[0]!.data as FormData;
+    expect([...sent.keys()]).toEqual(['amountReceived', 'paidAt', 'paymentMethod']);
+    expect(sent.get('amountReceived')).toBe('450000');
+    expect(sent.get('paymentMethod')).toBe('BANK_TRANSFER');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the confirmation open with the error under Ảnh biên lai on RECEIPT_REQUIRED', async () => {
+    const api = qrApi({
+      [`post ${CONFIRM_URL}`]: () => apiError(422, ErrorCode.RECEIPT_REQUIRED),
+    });
+    const onClose = renderModal();
+    await screen.findByAltText('Mã VietQR LIC7K2Q9M');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã thu' }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: `Xác nhận đã thu ${formatVnd(450_000)} & kích hoạt`,
+      }),
+    );
+
+    await waitFor(() => expect(api.callsTo(CONFIRM_URL)).toHaveLength(1));
+    const field = screen.getByText('Ảnh biên lai').closest<HTMLElement>('.ant-form-item')!;
+    expect(await within(field).findByText(ERROR_MESSAGES.RECEIPT_REQUIRED)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

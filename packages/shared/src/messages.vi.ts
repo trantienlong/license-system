@@ -29,4 +29,6 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   SESSION_REVOKED: 'Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.',
   DEVICE_REVOKED: 'Máy này đã bị gỡ khỏi tài khoản. Đăng nhập lại hoặc liên hệ người bán.',
   PASSWORD_RESET: 'Mật khẩu đã được đặt lại. Đăng nhập bằng mật khẩu mới từ người bán.',
+  RECEIPT_REQUIRED: 'Cần đính kèm ảnh biên lai.',
+  DISCOUNT_EXHAUSTED: 'Mã giảm giá đã hết lượt.',
 });

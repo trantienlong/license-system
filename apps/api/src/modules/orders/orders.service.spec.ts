@@ -12,13 +12,20 @@ import {
   orderCreateSchema,
   orderQuoteSchema,
 } from '@license-system/shared';
+import { Logger } from '@nestjs/common';
 import type { AuditService } from '../../common/audit/audit.service';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { SETTING_DEFAULTS } from '../settings/defaults';
+import type { FileStorage } from '../files/file-storage';
 import type { SettingsService } from '../settings/settings.service';
-import { OrdersService, TRANSFER_CODE_LOCK_NS } from './orders.service';
+import {
+  ORDER_COMPLETED_BY_STAFF_TITLE,
+  OrdersService,
+  TRANSFER_CODE_LOCK_NS,
+} from './orders.service';
+import { ReceiptImageService } from './receipt-image.service';
 import type { TransferCodeGenerator } from './transfer-code';
 
 /** 08/01/2027 12:00 giờ VN. */
@@ -83,6 +90,15 @@ function orderRow(overrides: Record<string, unknown> = {}) {
     createdAt: NOW,
     cancelledById: null,
     cancelledAt: null,
+    amountReceived: null,
+    paymentMethod: null,
+    paidAt: null,
+    receiptNo: null,
+    prevExpiresAt: null,
+    newExpiresAt: null,
+    confirmedById: null,
+    creditedToId: null,
+    commissionRate: null,
     ...overrides,
   };
 }
@@ -113,13 +129,34 @@ function setup({
   suffixes = ['7K2Q9M'],
   current = orderRow() as Record<string, unknown> | null,
   prefix = 'LIC',
+  now = NOW,
+  requireReceiptImage = false,
+  counter = 1,
+  discountRows = 1,
+  admins = [{ id: ADMIN.id }] as { id: string }[],
+  commissionRate = 10 as unknown,
+  planMaxDevices = 1,
 } = {}) {
   const customerWrites = writes();
   const discountWrites = writes();
   const tx = {
-    $queryRaw: jest.fn(() => Promise.resolve([])),
-    $executeRaw: jest.fn(() => Promise.resolve(1)),
-    plan: { findFirst: jest.fn(() => Promise.resolve(plan)) },
+    $queryRaw: jest.fn((strings: TemplateStringsArray) =>
+      Promise.resolve(strings.join('?').includes('"Counter"') ? [{ value: counter }] : []),
+    ),
+    $executeRaw: jest.fn((strings: TemplateStringsArray) =>
+      Promise.resolve(strings.join('?').includes('"DiscountCode"') ? discountRows : 1),
+    ),
+    plan: {
+      findFirst: jest.fn(() => Promise.resolve(plan)),
+      findUnique: jest.fn(() =>
+        Promise.resolve({ maxDevices: planMaxDevices, name: 'Gói 1 tháng' }),
+      ),
+    },
+    adminUser: {
+      findUnique: jest.fn(() => Promise.resolve({ commissionRate })),
+      findMany: jest.fn(() => Promise.resolve(admins)),
+    },
+    notification: { createMany: jest.fn(() => Promise.resolve({ count: admins.length })) },
     discountCode: { findFirst: jest.fn(() => Promise.resolve(discount)), ...discountWrites },
     customer: { findFirst: jest.fn(() => Promise.resolve(customer)), ...customerWrites },
     order: {
@@ -141,11 +178,24 @@ function setup({
       ),
     },
   };
+  /** Thứ tự các lệnh SQL thô và lệnh ghi, để kiểm thứ tự khóa dòng. */
+  const sqlOf = () =>
+    [...tx.$queryRaw.mock.calls, ...tx.$executeRaw.mock.calls]
+      .map((call, index) => ({
+        sql: (call[0] as unknown as TemplateStringsArray).join('?').replace(/\s+/g, ' ').trim(),
+        order:
+          index < tx.$queryRaw.mock.calls.length
+            ? tx.$queryRaw.mock.invocationCallOrder[index]!
+            : tx.$executeRaw.mock.invocationCallOrder[index - tx.$queryRaw.mock.calls.length]!,
+      }))
+      .sort((a, b) => a.order - b.order)
+      .map((entry) => entry.sql);
   const prisma = {
     plan: tx.plan,
     discountCode: tx.discountCode,
     customer: { findFirst: jest.fn(() => Promise.resolve(quoteCustomer)), ...customerWrites },
     order: tx.order,
+    adminUser: tx.adminUser,
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
     $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -153,9 +203,19 @@ function setup({
   const audit = { log: jest.fn(() => Promise.resolve()) };
   const settings = {
     get: jest.fn(() =>
-      Promise.resolve({ ...SETTING_DEFAULTS.license, transferCodePrefix: prefix }),
+      Promise.resolve({
+        ...SETTING_DEFAULTS.license,
+        transferCodePrefix: prefix,
+        requireReceiptImage,
+      }),
     ),
   };
+  const storage = {
+    put: jest.fn((): Promise<void> => Promise.resolve()),
+    get: jest.fn(),
+    delete: jest.fn((): Promise<void> => Promise.resolve()),
+  };
+  const receipts = new ReceiptImageService(storage as unknown as FileStorage);
   const suffix = jest.fn();
   for (const value of suffixes) {
     suffix.mockReturnValueOnce(value);
@@ -169,9 +229,21 @@ function setup({
     audit as unknown as AuditService,
     settings as unknown as SettingsService,
     codes as unknown as TransferCodeGenerator,
-    { now: () => NOW },
+    receipts,
+    { now: () => now },
   );
-  return { service, prisma, tx, audit, settings, codes, customerWrites, discountWrites };
+  return {
+    service,
+    prisma,
+    tx,
+    audit,
+    settings,
+    codes,
+    customerWrites,
+    discountWrites,
+    storage,
+    sqlOf,
+  };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -595,5 +667,531 @@ describe('OrdersService.cancel', () => {
     expect(err.getStatus()).toBe(404);
     expect(ctx.tx.order.update).not.toHaveBeenCalled();
     expect(ctx.audit.log).not.toHaveBeenCalled();
+  });
+});
+
+/** Khách của đơn khi xác nhận: còn hạn tới 10/01/2027, đang dùng thử, đã sửa tay lên 5 máy. */
+const CONFIRM_CUSTOMER = {
+  expiresAt: EXPIRES_AT,
+  isTrial: true,
+  currentPlanId: null,
+  maxDevices: 5,
+  firstActivatedAt: new Date('2026-06-01T03:00:00.000Z'),
+  fullName: 'Nguyễn Văn B',
+  code: 'KH000123',
+};
+const PAYMENT = { amountReceived: 450_000, paymentMethod: 'BANK_TRANSFER' } as const;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+function confirmSetup(overrides: Parameters<typeof setup>[0] = {}) {
+  return setup({
+    customer: CONFIRM_CUSTOMER,
+    current: orderRow({ type: OrderType.RENEWAL, discountCodeId: DISCOUNT_ID }),
+    ...overrides,
+  });
+}
+
+function orderUpdate(tx: Setup['tx']): Record<string, unknown> {
+  return (tx.order.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+}
+
+function customerUpdate(tx: Setup['tx']): Record<string, unknown> {
+  return (tx.customer.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0]
+    .data;
+}
+
+describe('OrdersService.confirm', () => {
+  it('answers 404 for a malformed id without touching the DB or storing the receipt', async () => {
+    const ctx = confirmSetup();
+    const err = await errorOf(
+      ctx.service.confirm('khong-phai-uuid', PAYMENT, { buffer: PNG, size: PNG.length }, STAFF_A),
+    );
+
+    expect(err.getStatus()).toBe(404);
+    expect(ctx.settings.get).not.toHaveBeenCalled();
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.storage.put).not.toHaveBeenCalled();
+  });
+
+  it('locks Order, then Customer, then counts the discount, then takes the receipt number', async () => {
+    const ctx = confirmSetup();
+    await ctx.service.confirm(ORDER_ID.toUpperCase(), PAYMENT, undefined, STAFF_A);
+
+    expect(ctx.sqlOf()).toEqual([
+      'SELECT "id" FROM "Order" WHERE "id" = ?::uuid FOR UPDATE',
+      'SELECT "id" FROM "Customer" WHERE "id" = ?::uuid FOR UPDATE',
+      'UPDATE "DiscountCode" SET "usedCount" = "usedCount" + 1 WHERE "id" = ?::uuid AND ("maxUses" IS NULL OR "usedCount" < "maxUses")',
+      'INSERT INTO "Counter" ("key", "value") VALUES (?, 1) ON CONFLICT ("key") DO UPDATE SET "value" = "Counter"."value" + 1 RETURNING "value"',
+    ]);
+    const [, orderId] = ctx.tx.$queryRaw.mock.calls[0] as unknown as [unknown, string];
+    expect(orderId).toBe(ORDER_ID);
+    const [, discountId] = ctx.tx.$executeRaw.mock.calls[0] as unknown as [unknown, string];
+    expect(discountId).toBe(DISCOUNT_ID);
+    // Đơn và khách đọc lại trong phạm vi sau khi khóa.
+    expect(ctx.tx.order.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          AND: [
+            { customer: { AND: [{ deletedAt: null, ownerId: STAFF_A.id }, {}] } },
+            { id: ORDER_ID },
+          ],
+        },
+      }),
+    );
+    expect(ctx.tx.customer.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { AND: [{ deletedAt: null, ownerId: STAFF_A.id }, { id: CUSTOMER_ID }] },
+      }),
+    );
+    expect(ctx.tx.order.findFirst.mock.invocationCallOrder[0]).toBeGreaterThan(
+      ctx.tx.$queryRaw.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('completes the order and renews the customer from its current expiry (TCCN 1)', async () => {
+    const ctx = confirmSetup();
+    const item = await ctx.service.confirm(
+      ORDER_ID,
+      { ...PAYMENT, paidAt: '2027-01-08T02:00:00.000Z' },
+      undefined,
+      STAFF_A,
+    );
+
+    expect(customerUpdate(ctx.tx)).toEqual({
+      expiresAt: new Date('2027-02-10T16:59:59.000Z'),
+      firstActivatedAt: CONFIRM_CUSTOMER.firstActivatedAt,
+      isTrial: false,
+      currentPlanId: PLAN_ID,
+      maxDevices: 5,
+    });
+    expect(orderUpdate(ctx.tx)).toEqual({
+      status: OrderStatus.COMPLETED,
+      amountReceived: 450_000,
+      paidAt: new Date('2027-01-08T02:00:00.000Z'),
+      paymentMethod: 'BANK_TRANSFER',
+      receiptImageKey: null,
+      receiptNo: 'PT-202701-0001',
+      prevExpiresAt: EXPIRES_AT,
+      newExpiresAt: new Date('2027-02-10T16:59:59.000Z'),
+      prevState: {
+        expiresAt: EXPIRES_AT.toISOString(),
+        isTrial: true,
+        currentPlanId: null,
+        maxDevices: 5,
+        firstActivatedAt: '2026-06-01T03:00:00.000Z',
+      },
+      creditedToId: STAFF_A.id,
+      commissionRate: 10,
+      confirmedById: STAFF_A.id,
+    });
+    expect(item).toMatchObject({
+      status: 'COMPLETED',
+      paidAt: '2027-01-08T02:00:00.000Z',
+      prevExpiresAt: '2027-01-10T16:59:59.000Z',
+      newExpiresAt: '2027-02-10T16:59:59.000Z',
+      receiptNo: 'PT-202701-0001',
+      commissionRate: 10,
+    });
+    expect(ctx.tx.adminUser.findUnique).toHaveBeenCalledWith({
+      where: { id: STAFF_A.id },
+      select: { commissionRate: true },
+    });
+    const [strings, key] = ctx.tx.$queryRaw.mock.calls[2] as unknown as [unknown, string];
+    expect(strings).toBeDefined();
+    expect(key).toBe('receipt:202701');
+  });
+
+  it('pays now when paidAt is absent or null, and sets firstActivatedAt for a new customer', async () => {
+    const ctx = confirmSetup({
+      customer: { ...CONFIRM_CUSTOMER, expiresAt: null, firstActivatedAt: null, isTrial: false },
+    });
+    await ctx.service.confirm(ORDER_ID, { ...PAYMENT, paidAt: null }, undefined, ADMIN);
+
+    expect(orderUpdate(ctx.tx)).toMatchObject({ paidAt: NOW, prevExpiresAt: null });
+    expect(customerUpdate(ctx.tx)).toMatchObject({
+      // Chưa kích hoạt: cộng từ hôm nay (08/01) theo giờ VN.
+      expiresAt: new Date('2027-02-08T16:59:59.000Z'),
+      firstActivatedAt: NOW,
+    });
+  });
+
+  it('credits the creator of the order with its rate when an ADMIN confirms, without notifying', async () => {
+    const ctx = confirmSetup({ commissionRate: 12.5 });
+    await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, ADMIN);
+
+    expect(orderUpdate(ctx.tx)).toMatchObject({
+      creditedToId: STAFF_A.id,
+      commissionRate: 12.5,
+      confirmedById: ADMIN.id,
+    });
+    expect(ctx.tx.adminUser.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: STAFF_A.id } }),
+    );
+    expect(ctx.tx.notification.createMany).not.toHaveBeenCalled();
+    expect(ctx.tx.adminUser.findMany).not.toHaveBeenCalled();
+  });
+
+  it('takes a 0 rate when the credited user is gone', async () => {
+    const ctx = confirmSetup();
+    ctx.tx.adminUser.findUnique.mockResolvedValueOnce(null as never);
+    await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+    expect(orderUpdate(ctx.tx).commissionRate).toBe(0);
+  });
+
+  it('notifies every active ADMIN once when a STAFF confirms (FR-94)', async () => {
+    const other = '6f1c0000-0000-4000-8000-0000000000ae';
+    const ctx = confirmSetup({ admins: [{ id: ADMIN.id }, { id: other }] });
+    await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+
+    expect(ctx.tx.adminUser.findMany).toHaveBeenCalledWith({
+      where: { role: 'ADMIN', isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    const body =
+      'Nhân viên A đã xác nhận thu 450.000 ₫ của khách Nguyễn Văn B (KH000123), đơn LIC7K2Q9M.';
+    expect(ctx.tx.notification.createMany).toHaveBeenCalledWith({
+      data: [ADMIN.id, other].map((recipientId) => ({
+        recipientId,
+        type: 'ORDER_COMPLETED_BY_STAFF',
+        customerId: CUSTOMER_ID,
+        orderId: ORDER_ID,
+        title: ORDER_COMPLETED_BY_STAFF_TITLE,
+        body,
+        dedupeKey: `ORDER_COMPLETED_BY_STAFF:${ORDER_ID}`,
+      })),
+      skipDuplicates: true,
+    });
+    expect(ORDER_COMPLETED_BY_STAFF_TITLE).toBe('Nhân viên xác nhận đã thu');
+  });
+
+  it.each([
+    ['a smaller plan keeps the higher device count', 2, 5],
+    ['a bigger plan raises it', 10, 10],
+  ])('takes the max of the devices: %s', async (_name, planMaxDevices, expected) => {
+    const ctx = confirmSetup({ planMaxDevices });
+    await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+    expect(ctx.tx.plan.findUnique).toHaveBeenCalledWith({
+      where: { id: PLAN_ID },
+      select: { maxDevices: true },
+    });
+    expect(customerUpdate(ctx.tx).maxDevices).toBe(expected);
+  });
+
+  it('keeps the devices and clears the plan for a manual-duration order', async () => {
+    const ctx = confirmSetup({
+      current: orderRow({ planId: null, durationValue: 15, durationUnit: 'DAY' }),
+    });
+    await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+
+    expect(ctx.tx.plan.findUnique).not.toHaveBeenCalled();
+    expect(customerUpdate(ctx.tx)).toMatchObject({
+      maxDevices: 5,
+      currentPlanId: null,
+      expiresAt: new Date('2027-01-25T16:59:59.000Z'),
+    });
+    // Không có mã giảm giá: không đụng DiscountCode.
+    expect(ctx.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('numbers receipts by the VN month of the confirmation, padded to 4 digits', async () => {
+    // 01/01/2027 00:30 giờ VN, vẫn là 31/12/2026 theo UTC.
+    const ctx = confirmSetup({ now: new Date('2026-12-31T17:30:00.000Z'), counter: 1 });
+    const item = await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+
+    const [, key] = ctx.tx.$queryRaw.mock.calls[2] as unknown as [unknown, string];
+    expect(key).toBe('receipt:202701');
+    expect(item.receiptNo).toBe('PT-202701-0001');
+
+    const later = confirmSetup({ counter: 12345 });
+    expect((await later.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A)).receiptNo).toBe(
+      'PT-202701-12345',
+    );
+  });
+
+  it('audits ORDER_CONFIRM with the customer before and after, in the transaction', async () => {
+    const ctx = confirmSetup();
+    const item = await ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A);
+
+    expect(ctx.audit.log).toHaveBeenCalledTimes(1);
+    const [entry, db] = ctx.audit.log.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      unknown,
+    ];
+    expect(db).toBe(ctx.tx);
+    expect(entry).toEqual({
+      action: AuditAction.ORDER_CONFIRM,
+      entityType: AuditEntityType.ORDER,
+      entityId: ORDER_ID,
+      customerId: CUSTOMER_ID,
+      before: {
+        status: OrderStatus.PENDING,
+        customer: {
+          expiresAt: EXPIRES_AT.toISOString(),
+          isTrial: true,
+          currentPlanId: null,
+          maxDevices: 5,
+          firstActivatedAt: '2026-06-01T03:00:00.000Z',
+        },
+      },
+      after: {
+        ...item,
+        customer: {
+          expiresAt: '2027-02-10T16:59:59.000Z',
+          isTrial: false,
+          currentPlanId: PLAN_ID,
+          maxDevices: 5,
+          firstActivatedAt: '2026-06-01T03:00:00.000Z',
+        },
+      },
+    });
+  });
+
+  it('answers 400 on paidAt after today (VN) before locking anything', async () => {
+    const ctx = confirmSetup();
+    // 08/01/2027 23:59:59 và 23:59:59.999 giờ VN được; 09/01 00:00 giờ VN thì không.
+    await ctx.service.confirm(
+      ORDER_ID,
+      { ...PAYMENT, paidAt: '2027-01-08T16:59:59.000Z' },
+      undefined,
+      STAFF_A,
+    );
+    await confirmSetup().service.confirm(
+      ORDER_ID,
+      { ...PAYMENT, paidAt: '2027-01-08T23:59:59.999+07:00' },
+      undefined,
+      STAFF_A,
+    );
+    // Không gửi ngày nhận trong giây cuối của ngày (VN): ngày nhận = bây giờ, vẫn là hôm nay.
+    await confirmSetup({ now: new Date('2027-01-08T16:59:59.500Z') }).service.confirm(
+      ORDER_ID,
+      PAYMENT,
+      undefined,
+      STAFF_A,
+    );
+    const late = confirmSetup();
+    const err = await errorOf(
+      late.service.confirm(
+        ORDER_ID,
+        { ...PAYMENT, paidAt: '2027-01-09T00:00:00+07:00' },
+        { buffer: PNG, size: PNG.length },
+        STAFF_A,
+      ),
+    );
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.details).toEqual({
+      fields: [{ field: 'paidAt', message: 'Ngày nhận không được sau hôm nay.' }],
+    });
+    expect(late.tx.$queryRaw).not.toHaveBeenCalled();
+    expect(late.tx.order.update).not.toHaveBeenCalled();
+    // Ảnh đã ghi trước transaction bị xóa.
+    const [key] = late.storage.put.mock.calls[0] as unknown as [string];
+    expect(late.storage.delete).toHaveBeenCalledWith(key);
+  });
+
+  it.each([OrderStatus.COMPLETED, OrderStatus.CANCELLED, OrderStatus.VOIDED])(
+    'answers 409 ORDER_NOT_PENDING for a %s order before locking the customer',
+    async (status) => {
+      const ctx = confirmSetup({ current: orderRow({ status }) });
+      const err = await errorOf(ctx.service.confirm(ORDER_ID, PAYMENT, undefined, ADMIN));
+
+      expect(err.getStatus()).toBe(409);
+      expect(err.code).toBe(ErrorCode.ORDER_NOT_PENDING);
+      expect(ctx.tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(ctx.tx.order.update).not.toHaveBeenCalled();
+      expect(ctx.audit.log).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['the order', { current: null }],
+    ['the customer', { customer: null }],
+  ])('answers 404 when %s is out of scope, writing nothing', async (_name, overrides) => {
+    const ctx = confirmSetup(overrides);
+    const err = await errorOf(ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A));
+
+    expect(err.getStatus()).toBe(404);
+    expect(ctx.tx.order.update).not.toHaveBeenCalled();
+    expect(ctx.tx.$executeRaw).not.toHaveBeenCalled();
+    expectNoCustomerOrDiscountWrite(ctx);
+  });
+
+  it('answers 422 RECEIPT_REQUIRED without an image when required, writing nothing', async () => {
+    const ctx = confirmSetup({ requireReceiptImage: true });
+    const err = await errorOf(ctx.service.confirm(ORDER_ID, PAYMENT, undefined, STAFF_A));
+
+    expect(err.getStatus()).toBe(422);
+    expect(err.code).toBe(ErrorCode.RECEIPT_REQUIRED);
+    expect(ctx.tx.$executeRaw).not.toHaveBeenCalled();
+    expect(ctx.tx.order.update).not.toHaveBeenCalled();
+    expect(ctx.tx.customer.update).not.toHaveBeenCalled();
+  });
+
+  it('stores a required receipt image and keeps its key on the order', async () => {
+    const ctx = confirmSetup({ requireReceiptImage: true });
+    await ctx.service.confirm(ORDER_ID, PAYMENT, { buffer: PNG, size: PNG.length }, STAFF_A);
+
+    const [key] = ctx.storage.put.mock.calls[0] as unknown as [string];
+    expect(key).toMatch(/^receipts\/.+\.png$/);
+    expect(orderUpdate(ctx.tx).receiptImageKey).toBe(key);
+    expect(ctx.storage.delete).not.toHaveBeenCalled();
+  });
+
+  it('answers 422 DISCOUNT_EXHAUSTED when the code has no use left, and deletes the image', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const ctx = confirmSetup({ discountRows: 0 });
+    const err = await errorOf(
+      ctx.service.confirm(ORDER_ID, PAYMENT, { buffer: PNG, size: PNG.length }, STAFF_A),
+    );
+
+    expect(err.getStatus()).toBe(422);
+    expect(err.code).toBe(ErrorCode.DISCOUNT_EXHAUSTED);
+    expect(ctx.tx.order.update).not.toHaveBeenCalled();
+    expect(ctx.tx.customer.update).not.toHaveBeenCalled();
+    expect(ctx.storage.delete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OrdersService.create with confirm', () => {
+  it('creates then confirms the order in one transaction, naming payment fields with payment.', async () => {
+    const ctx = confirmSetup({ current: orderRow({ type: OrderType.RENEWAL }) });
+    const createForCustomer = jest.spyOn(ctx.service, 'createForCustomer');
+    const confirmInTx = jest.spyOn(ctx.service, 'confirmInTx');
+
+    const item = await ctx.service.create(create({ planId: PLAN_ID, payment: PAYMENT }), STAFF_A, {
+      confirm: true,
+    });
+
+    expect(ctx.prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(createForCustomer).toHaveBeenCalledWith(
+      ctx.tx,
+      CONFIRM_CUSTOMER,
+      expect.not.objectContaining({ payment: expect.anything() }),
+      STAFF_A,
+    );
+    expect(confirmInTx).toHaveBeenCalledWith(ctx.tx, ORDER_ID, {
+      payment: PAYMENT,
+      receiptKey: null,
+      requireReceipt: false,
+      user: STAFF_A,
+      fieldPrefix: 'payment.',
+    });
+    expect(item.status).toBe('COMPLETED');
+    const err = await errorOf(
+      confirmSetup().service.create(
+        create({ planId: PLAN_ID, payment: { ...PAYMENT, paidAt: '2027-01-10T00:00:00.000Z' } }),
+        STAFF_A,
+        { confirm: true },
+      ),
+    );
+    expect(err.details).toEqual({
+      fields: [{ field: 'payment.paidAt', message: 'Ngày nhận không được sau hôm nay.' }],
+    });
+  });
+
+  it('answers 400 on payment for confirm without payment, before touching the DB', async () => {
+    const ctx = confirmSetup();
+    const err = await errorOf(
+      ctx.service.create(create({ planId: PLAN_ID }), STAFF_A, {
+        confirm: true,
+        receiptImage: { buffer: PNG, size: PNG.length },
+      }),
+    );
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.details).toEqual({
+      fields: [{ field: 'payment', message: 'Nhập thông tin đã thu.' }],
+    });
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.storage.put).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 on payment and receiptImage when sent without confirm', async () => {
+    const ctx = confirmSetup();
+    const err = await errorOf(
+      ctx.service.create(create({ planId: PLAN_ID, payment: PAYMENT }), STAFF_A, {
+        receiptImage: { buffer: PNG, size: PNG.length },
+      }),
+    );
+
+    expect(err.details).toEqual({
+      fields: [
+        { field: 'payment', message: 'Chỉ gửi thông tin đã thu khi xác nhận ngay.' },
+        { field: 'receiptImage', message: 'Chỉ gửi ảnh biên lai khi xác nhận đã thu.' },
+      ],
+    });
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.storage.put).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService.confirmPreview', () => {
+  function previewSetup(
+    order: Record<string, unknown> | null,
+    customer: unknown = CONFIRM_CUSTOMER,
+  ) {
+    const ctx = setup();
+    const prisma = ctx.prisma as unknown as {
+      order: { findFirst: jest.Mock };
+      customer: { findFirst: jest.Mock };
+    };
+    prisma.order.findFirst.mockResolvedValue(order);
+    prisma.customer.findFirst.mockResolvedValue(
+      customer === null ? null : { id: CUSTOMER_ID, ...(customer as object) },
+    );
+    return ctx;
+  }
+
+  it('summarizes the pending order with the expiry before and after confirming now, writing nothing', async () => {
+    const ctx = previewSetup(orderRow({ discountAmount: 50_000, amountDue: 450_000 }));
+    const preview = await ctx.service.confirmPreview(ORDER_ID, STAFF_A);
+
+    expect(preview).toEqual({
+      orderId: ORDER_ID,
+      transferCode: 'LIC7K2Q9M',
+      type: 'NEW',
+      customer: { id: CUSTOMER_ID, code: 'KH000123', fullName: 'Nguyễn Văn B' },
+      planName: 'Gói 1 tháng',
+      durationValue: 1,
+      durationUnit: 'MONTH',
+      listPrice: 500_000,
+      discountAmount: 50_000,
+      amountDue: 450_000,
+      prevExpiresAt: '2027-01-10T16:59:59.000Z',
+      newExpiresAt: '2027-02-10T16:59:59.000Z',
+    });
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.tx.order.update).not.toHaveBeenCalled();
+    expectNoCustomerOrDiscountWrite(ctx);
+  });
+
+  it('has no plan name for a manual order and no previous expiry for a new customer', async () => {
+    const ctx = previewSetup(orderRow({ planId: null, durationValue: 15, durationUnit: 'DAY' }), {
+      ...CONFIRM_CUSTOMER,
+      expiresAt: null,
+    });
+    const preview = await ctx.service.confirmPreview(ORDER_ID, ADMIN);
+    expect(preview).toMatchObject({
+      planName: null,
+      prevExpiresAt: null,
+      newExpiresAt: '2027-01-23T16:59:59.000Z',
+    });
+    expect(ctx.tx.plan.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 for an order no longer pending and 404 out of scope or malformed', async () => {
+    const done = previewSetup(orderRow({ status: OrderStatus.COMPLETED }));
+    expect((await errorOf(done.service.confirmPreview(ORDER_ID, ADMIN))).code).toBe(
+      ErrorCode.ORDER_NOT_PENDING,
+    );
+    const missing = previewSetup(null);
+    expect((await errorOf(missing.service.confirmPreview(ORDER_ID, STAFF_A))).getStatus()).toBe(
+      404,
+    );
+    expect((await errorOf(missing.service.confirmPreview('x', STAFF_A))).getStatus()).toBe(404);
+    const noCustomer = previewSetup(orderRow(), null);
+    expect((await errorOf(noCustomer.service.confirmPreview(ORDER_ID, STAFF_A))).getStatus()).toBe(
+      404,
+    );
   });
 });

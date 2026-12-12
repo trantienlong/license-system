@@ -100,6 +100,13 @@ describe('ERROR_MESSAGES', () => {
     );
   });
 
+  it('has the order confirmation messages of Story 2.9', () => {
+    expect(ErrorCode.RECEIPT_REQUIRED).toBe('RECEIPT_REQUIRED');
+    expect(ERROR_MESSAGES.RECEIPT_REQUIRED).toBe('Cần đính kèm ảnh biên lai.');
+    expect(ErrorCode.DISCOUNT_EXHAUSTED).toBe('DISCOUNT_EXHAUSTED');
+    expect(ERROR_MESSAGES.DISCOUNT_EXHAUSTED).toBe('Mã giảm giá đã hết lượt.');
+  });
+
   it('has the staff management messages', () => {
     expect(ERROR_MESSAGES.USERNAME_TAKEN).toBe('Tên đăng nhập đã được dùng.');
     expect(ERROR_MESSAGES.STAFF_HAS_CUSTOMERS).toBe(

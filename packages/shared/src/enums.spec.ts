@@ -6,6 +6,7 @@ import {
   DurationUnit,
   OrderStatus,
   OrderType,
+  PaymentMethod,
   SessionPolicy,
 } from './index';
 
@@ -96,5 +97,16 @@ describe('OrderStatus', () => {
   it('is usable as a type', () => {
     const status: OrderStatus = OrderStatus.CANCELLED;
     expect(Object.values(OrderStatus)).toContain(status);
+  });
+});
+
+describe('PaymentMethod', () => {
+  it('has exactly BANK_TRANSFER and CASH, with values equal to keys', () => {
+    expect(PaymentMethod).toEqual({ BANK_TRANSFER: 'BANK_TRANSFER', CASH: 'CASH' });
+  });
+
+  it('is usable as a type', () => {
+    const method: PaymentMethod = PaymentMethod.CASH;
+    expect(Object.values(PaymentMethod)).toContain(method);
   });
 });

@@ -243,8 +243,10 @@ describe('CustomerDetailPage', () => {
     expect(within(header).getByText('Hết hạn 03/01/2027 · còn 31 ngày')).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: 'Khóa' })).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: 'Thao tác khác' })).toBeInTheDocument();
-    // Không có nút Gia hạn (Story 2.9).
-    expect(screen.queryByRole('button', { name: /gia hạn/i })).not.toBeInTheDocument();
+    // [Gia hạn] (Story 2.9) là nút chính, đứng trước [Khóa] [⋯] (UX 3.5).
+    const renew = within(header).getByRole('button', { name: 'Gia hạn' });
+    expect(renew).toHaveClass('ant-btn-primary');
+    expect(within(header).getAllByRole('button')[0]).toBe(renew);
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Thông tin',

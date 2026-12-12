@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ORDER_CUSTOMER_INVALID_MESSAGE,
+  PAYMENT_METHOD_LABELS,
+  RECEIPT_IMAGE_MAX_BYTES,
   ORDER_CUSTOMER_REQUIRED_MESSAGE,
   ORDER_DURATION_UNIT_MESSAGE,
   ORDER_PLAN_INVALID_MESSAGE,
@@ -8,7 +10,9 @@ import {
   ORDER_TERMS_REQUIRED_MESSAGE,
   PLAN_DURATION_VALUE_MESSAGE,
   PLAN_PRICE_MESSAGE,
+  orderCreateQuerySchema,
   orderCreateSchema,
+  orderPaymentSchema,
   orderQuoteSchema,
   orderTermsSchema,
 } from '../index';
@@ -177,5 +181,93 @@ describe('orderCreateSchema', () => {
     expect(
       fields(orderCreateSchema.safeParse({ customerId: CUSTOMER_ID, planId: PLAN_ID, ...MANUAL })),
     ).toEqual(['planId']);
+  });
+});
+
+const PAYMENT = { amountReceived: 450_000, paymentMethod: 'BANK_TRANSFER' } as const;
+
+describe('orderPaymentSchema', () => {
+  it('accepts a payment, with paidAt absent, null or an ISO time with an offset', () => {
+    expect(orderPaymentSchema.parse(PAYMENT)).toEqual(PAYMENT);
+    expect(orderPaymentSchema.parse({ ...PAYMENT, paidAt: null })).toEqual({
+      ...PAYMENT,
+      paidAt: null,
+    });
+    for (const paidAt of ['2027-01-08T05:00:00.000Z', '2027-01-08T12:00:00+07:00']) {
+      expect(orderPaymentSchema.parse({ ...PAYMENT, paymentMethod: 'CASH', paidAt })).toEqual({
+        ...PAYMENT,
+        paymentMethod: 'CASH',
+        paidAt,
+      });
+    }
+    expect(orderPaymentSchema.parse({ ...PAYMENT, amountReceived: 0 }).amountReceived).toBe(0);
+    expect(orderPaymentSchema.parse({ ...PAYMENT, extra: 1 })).not.toHaveProperty('extra');
+  });
+
+  it('asks for the amount and the method when missing', () => {
+    const result = orderPaymentSchema.safeParse({});
+    expect(fields(result)).toEqual(['amountReceived', 'paymentMethod']);
+    expect(messages(result)).toEqual([
+      'Nhập số tiền thực nhận.',
+      'Chọn phương thức: chuyển khoản hoặc tiền mặt.',
+    ]);
+    expect(fields(orderPaymentSchema.safeParse({ ...PAYMENT, amountReceived: null }))).toEqual([
+      'amountReceived',
+    ]);
+  });
+
+  it('rejects each wrong field on its own path', () => {
+    const range = 'Số tiền thực nhận phải là số nguyên VND từ 0 đến 1.000.000.000.';
+    for (const [input, field, message] of [
+      [{ ...PAYMENT, amountReceived: -1 }, 'amountReceived', range],
+      [{ ...PAYMENT, amountReceived: 1.5 }, 'amountReceived', range],
+      [{ ...PAYMENT, amountReceived: 1_000_000_001 }, 'amountReceived', range],
+      [{ ...PAYMENT, amountReceived: 'abc' }, 'amountReceived', range],
+      [{ ...PAYMENT, amountReceived: '450000' }, 'amountReceived', range],
+      [
+        { ...PAYMENT, paymentMethod: 'CARD' },
+        'paymentMethod',
+        'Chọn phương thức: chuyển khoản hoặc tiền mặt.',
+      ],
+      [{ ...PAYMENT, paidAt: '08/01/2027' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
+      [{ ...PAYMENT, paidAt: '2027-01-08T05:00:00' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
+      [{ ...PAYMENT, paidAt: '' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
+    ] as const) {
+      const result = orderPaymentSchema.safeParse(input);
+      expect(fields(result)).toEqual([field]);
+      expect(messages(result)).toEqual([message]);
+    }
+  });
+
+  it('labels the methods and caps receipt images at 5 MB', () => {
+    expect(PAYMENT_METHOD_LABELS).toEqual({ BANK_TRANSFER: 'Chuyển khoản', CASH: 'Tiền mặt' });
+    expect(RECEIPT_IMAGE_MAX_BYTES).toBe(5 * 1024 * 1024);
+  });
+});
+
+describe('orderCreateSchema with payment', () => {
+  it('keeps an optional payment and checks it under payment.*', () => {
+    const base = { customerId: CUSTOMER_ID, planId: PLAN_ID };
+    expect(orderCreateSchema.parse(base)).not.toHaveProperty('payment');
+    expect(orderCreateSchema.parse({ ...base, payment: PAYMENT }).payment).toEqual(PAYMENT);
+    const result = orderCreateSchema.safeParse({ ...base, payment: { amountReceived: -1 } });
+    expect(fields(result)).toEqual(['payment.amountReceived', 'payment.paymentMethod']);
+  });
+});
+
+describe('orderCreateQuerySchema', () => {
+  it('turns confirm into a boolean, false when absent', () => {
+    expect(orderCreateQuerySchema.parse({ confirm: 'true' })).toEqual({ confirm: true });
+    expect(orderCreateQuerySchema.parse({ confirm: 'false' })).toEqual({ confirm: false });
+    expect(orderCreateQuerySchema.parse({})).toEqual({ confirm: false });
+    expect(orderCreateQuerySchema.parse({ other: 'x' })).toEqual({ confirm: false });
+  });
+
+  it('rejects any other value on confirm', () => {
+    for (const confirm of ['yes', '1', 'TRUE', '']) {
+      const result = orderCreateQuerySchema.safeParse({ confirm });
+      expect(fields(result)).toEqual(['confirm']);
+      expect(messages(result)).toEqual(['confirm chỉ nhận true hoặc false.']);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DurationUnit, type OrderStatus, type OrderType } from '../enums';
+import { DurationUnit, type OrderStatus, type OrderType, PaymentMethod } from '../enums';
 import { DISCOUNT_CODE_MAX_LENGTH } from './discount-codes';
 import { intInRange, optionalText, trimmedText } from './fields';
 import {
@@ -33,6 +33,25 @@ export const ORDER_DURATION_UNIT_MESSAGE = 'Chọn đơn vị thời hạn: ngà
 export const ORDER_LIST_PRICE_REQUIRED_MESSAGE = 'Nhập giá.';
 export const ORDER_CUSTOMER_REQUIRED_MESSAGE = 'Chọn khách.';
 export const ORDER_CUSTOMER_INVALID_MESSAGE = 'Khách không hợp lệ.';
+
+/** Ảnh biên lai khi xác nhận đã thu (Story 2.9): JPEG, PNG hoặc WebP, tối đa 5 MB (lớn hơn thì 413). */
+export const RECEIPT_IMAGE_MAX_BYTES = 5_242_880;
+export const RECEIPT_IMAGE_TYPE_MESSAGE = 'Ảnh biên lai chỉ nhận JPEG, PNG hoặc WebP.';
+export const RECEIPT_IMAGE_TOO_LARGE_MESSAGE = 'Ảnh biên lai tối đa 5 MB.';
+/** Gửi ảnh biên lai cho thao tác không xác nhận đã thu (tạo đơn chờ, tạo khách không "Kích hoạt ngay"). */
+export const RECEIPT_IMAGE_UNEXPECTED_MESSAGE = 'Chỉ gửi ảnh biên lai khi xác nhận đã thu.';
+/** Ngày nhận tiền sau 23:59:59 hôm nay (giờ VN). */
+export const ORDER_PAID_AT_FUTURE_MESSAGE = 'Ngày nhận không được sau hôm nay.';
+/** Xác nhận ngay (`POST /orders?confirm=true`, "Kích hoạt ngay") mà không gửi `payment`. */
+export const ORDER_PAYMENT_REQUIRED_MESSAGE = 'Nhập thông tin đã thu.';
+/** Gửi `payment` khi tạo đơn chờ (`POST /orders` không có `confirm=true`). */
+export const ORDER_PAYMENT_UNEXPECTED_MESSAGE = 'Chỉ gửi thông tin đã thu khi xác nhận ngay.';
+
+/** Nhãn tiếng Việt của phương thức nhận tiền. */
+export const PAYMENT_METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = Object.freeze({
+  BANK_TRANSFER: 'Chuyển khoản',
+  CASH: 'Tiền mặt',
+});
 
 /** Shape chung của điều khoản đơn. Mọi trường tùy chọn; refine `checkOrderTerms` kiểm sự kết hợp. */
 const TERMS = {
@@ -124,7 +143,32 @@ export const orderQuoteSchema = z
 export type OrderQuoteInput = z.input<typeof orderQuoteSchema>;
 export type OrderQuote = z.output<typeof orderQuoteSchema>;
 
-/** Body của `POST /orders`: đơn chờ thanh toán cho một khách có sẵn. Thiếu ghi chú thì là null. */
+/**
+ * Thông tin đã thu khi xác nhận (FR-44, Story 2.9): body của `POST /orders/:id/confirm`, phần
+ * `payment` của `POST /orders?confirm=true` và của tạo khách "Kích hoạt ngay". Số tiền thực nhận là
+ * số nguyên VND; ngày nhận là ISO 8601 có múi giờ, vắng hoặc null thì là lúc xác nhận (server kiểm
+ * thêm: không sau hôm nay theo giờ VN). Ảnh biên lai đi riêng ở field file `receiptImage`.
+ */
+export const orderPaymentSchema = z.object({
+  amountReceived: intInRange(
+    'Nhập số tiền thực nhận.',
+    'Số tiền thực nhận phải là số nguyên VND từ 0 đến 1.000.000.000.',
+    0,
+    PLAN_PRICE_MAX,
+  ),
+  paidAt: z.iso.datetime({ offset: true, error: 'Ngày nhận không hợp lệ.' }).nullish(),
+  paymentMethod: z.enum(PaymentMethod, {
+    error: 'Chọn phương thức: chuyển khoản hoặc tiền mặt.',
+  }),
+});
+export type OrderPaymentInput = z.input<typeof orderPaymentSchema>;
+export type OrderPayment = z.output<typeof orderPaymentSchema>;
+
+/**
+ * Body của `POST /orders`: đơn chờ thanh toán cho một khách có sẵn. Thiếu ghi chú thì là null.
+ * `payment` chỉ gửi kèm `?confirm=true` (Gia hạn nhanh, Story 2.9: tạo và xác nhận trong một
+ * request); server kiểm sự kết hợp đó.
+ */
 export const orderCreateSchema = z
   .object({
     ...TERMS,
@@ -137,14 +181,29 @@ export const orderCreateSchema = z
       })
       .toLowerCase(),
     note: optionalText(trimmedText('Ghi chú', ORDER_NOTE_MAX_LENGTH)).default(null),
+    payment: orderPaymentSchema.optional(),
   })
   .superRefine(checkOrderTerms);
 export type OrderCreateInput = z.input<typeof orderCreateSchema>;
 export type OrderCreate = z.output<typeof orderCreateSchema>;
 
 /**
- * Một đơn như API trả về (tạo, hủy, đơn kèm khách vừa tạo). Thời điểm là ISO 8601 (UTC), null khi
- * chưa có. Tiền là số nguyên VND.
+ * Query của `POST /orders`: `confirm=true` tạo đơn và xác nhận đã thu ngay (cần `payment`); vắng
+ * hoặc `false` chỉ tạo đơn chờ. Giá trị khác bị từ chối ở trường `confirm`.
+ */
+export const orderCreateQuerySchema = z.object({
+  confirm: z
+    .enum(['true', 'false'], { error: 'confirm chỉ nhận true hoặc false.' })
+    .optional()
+    .transform((value) => value === 'true'),
+});
+export type OrderCreateQueryInput = z.input<typeof orderCreateQuerySchema>;
+export type OrderCreateQuery = z.output<typeof orderCreateQuerySchema>;
+
+/**
+ * Một đơn như API trả về (tạo, hủy, xác nhận, đơn kèm khách vừa tạo). Thời điểm là ISO 8601 (UTC),
+ * null khi chưa có. Tiền là số nguyên VND. Các trường xác nhận (Story 2.9) là null khi đơn chưa hoàn
+ * tất. Không trả khóa ảnh biên lai hay ảnh chụp khách trước khi xác nhận.
  */
 export interface OrderItem {
   id: string;
@@ -167,6 +226,22 @@ export interface OrderItem {
   createdAt: string;
   cancelledById: string | null;
   cancelledAt: string | null;
+  /** Số tiền thực nhận (VND). */
+  amountReceived: number | null;
+  paymentMethod: PaymentMethod | null;
+  /** Ngày nhận tiền (ISO UTC). */
+  paidAt: string | null;
+  /** Số phiếu thu `PT-YYYYMM-NNNN` (tháng giờ VN lúc xác nhận). */
+  receiptNo: string | null;
+  /** Hạn của khách ngay trước khi xác nhận; null khi khách chưa kích hoạt. */
+  prevExpiresAt: string | null;
+  /** Hạn của khách sau khi xác nhận (23:59:59 giờ VN). */
+  newExpiresAt: string | null;
+  confirmedById: string | null;
+  /** Người được tính doanh số, hoa hồng (chốt lúc xác nhận). */
+  creditedToId: string | null;
+  /** % hoa hồng của người được tính doanh số, chốt lúc xác nhận. */
+  commissionRate: number | null;
 }
 
 /**
@@ -184,6 +259,28 @@ export interface OrderPaymentInfo {
     accountNo: string;
     accountName: string;
   };
+}
+
+/**
+ * `GET /orders/:id/confirm-preview` (Story 2.9): tóm tắt của đơn chờ cho hộp xác nhận đã thu (UX mục
+ * 1 nguyên tắc 1): khách, gói, tiền và hạn trước → sau nếu xác nhận ngay bây giờ (server tính).
+ */
+export interface OrderConfirmPreview {
+  orderId: string;
+  transferCode: string;
+  type: OrderType;
+  customer: { id: string; code: string; fullName: string };
+  /** Tên gói của đơn; null khi đơn tự nhập thời hạn. */
+  planName: string | null;
+  durationValue: number;
+  durationUnit: DurationUnit;
+  listPrice: number;
+  discountAmount: number;
+  amountDue: number;
+  /** Hạn hiện tại của khách (ISO UTC); null khi chưa kích hoạt. */
+  prevExpiresAt: string | null;
+  /** Hạn sau khi xác nhận ngay bây giờ: 23:59:59 giờ VN. */
+  newExpiresAt: string;
 }
 
 /** Kết quả của `POST /orders/quote` (không ghi gì). */

@@ -338,6 +338,7 @@ describe('SettingsService.setCompanyLogo', () => {
   it.each([
     ['text', Buffer.from('not an image')],
     ['GIF', Buffer.from('GIF89a', 'latin1')],
+    ['WebP (receipt images only)', Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'latin1')],
     ['empty', Buffer.alloc(0)],
   ])('rejects %s on the file field before storing anything', async (_name, data) => {
     const { service, storage, prisma } = setup();

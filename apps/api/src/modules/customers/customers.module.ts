@@ -7,9 +7,10 @@ import { CustomersService } from './customers.service';
 
 /**
  * Khách hàng (`/api/admin/customers`). `warnDays`, `defaultMaxDevices` đọc qua `SettingsService` của
- * `SettingsModule`; nhật ký của khách đọc qua `AuditLogsService` của `AuditLogsModule`; đơn chờ khi
- * tạo khách "Chờ thanh toán" tạo qua `OrdersService` của `OrdersModule`; PrismaService,
- * CustomerScopeService, AuditService, CLOCK lấy từ module toàn cục.
+ * `SettingsModule`; nhật ký của khách đọc qua `AuditLogsService` của `AuditLogsModule`; đơn khi tạo
+ * khách "Chờ thanh toán" / "Kích hoạt ngay" tạo và xác nhận qua `OrdersService`, ảnh biên lai qua
+ * `ReceiptImageService` của `OrdersModule`; PrismaService, CustomerScopeService, AuditService, CLOCK
+ * lấy từ module toàn cục.
  */
 @Module({
   imports: [SettingsModule, AuditLogsModule, OrdersModule],

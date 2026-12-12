@@ -453,6 +453,7 @@ describe('Settings API (e2e)', () => {
       it.each([
         ['text', Buffer.from('hello, not an image')],
         ['a GIF', Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00', 'latin1')],
+        ['a WebP image', Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 \x00\x00\x00\x00', 'latin1')],
       ])('rejects %s named logo.png with type image/png on the file field', async (_name, data) => {
         const res = await uploadLogo(data, 'logo.png', 'image/png').expect(400);
         expect(res.body.error).toEqual({

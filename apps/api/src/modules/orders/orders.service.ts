@@ -1,32 +1,43 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   type AdminMe,
+  AdminRole,
   AuditAction,
   AuditEntityType,
   DISCOUNT_REJECT_REASON_LABELS,
   DiscountRejectReason,
   type DurationUnit,
   ErrorCode,
+  ORDER_PAID_AT_FUTURE_MESSAGE,
+  ORDER_PAYMENT_REQUIRED_MESSAGE,
+  ORDER_PAYMENT_UNEXPECTED_MESSAGE,
   ORDER_PLAN_UNAVAILABLE_MESSAGE,
+  type OrderConfirmPreview,
   type OrderCreate,
   type OrderItem,
+  type OrderPayment,
   type OrderQuote,
   type OrderQuoteResult,
   OrderStatus,
   type OrderTerms,
   OrderType,
+  RECEIPT_IMAGE_UNEXPECTED_MESSAGE,
+  type ValidationFieldError,
   calcDiscount,
+  formatVnd,
 } from '@license-system/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import { CLOCK, type Clock } from '../../common/time/clock';
-import { computeNewExpiry } from '../../common/time/vnTime';
+import { computeNewExpiry, vnDate, vnStartOfDayAfter } from '../../common/time/vnTime';
 import { parseUuid } from '../../common/validation/uuid';
-import type { Prisma } from '../../generated/prisma/client';
+import { NotificationType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { discountRejection } from '../discount-codes/discount-rules';
+import type { MemoryFile } from '../files/uploaded-file';
 import { SettingsService } from '../settings/settings.service';
+import { ReceiptImageService } from './receipt-image.service';
 import { TransferCodeGenerator } from './transfer-code';
 
 /**
@@ -56,9 +67,32 @@ const ORDER_SELECT = {
   createdAt: true,
   cancelledById: true,
   cancelledAt: true,
+  amountReceived: true,
+  paymentMethod: true,
+  paidAt: true,
+  receiptNo: true,
+  prevExpiresAt: true,
+  newExpiresAt: true,
+  confirmedById: true,
+  creditedToId: true,
+  commissionRate: true,
 } as const satisfies Prisma.OrderSelect;
 
 type OrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
+
+/** Cột của khách mà xác nhận đọc, chụp (`prevState`) và ghi. */
+const CONFIRM_CUSTOMER_SELECT = {
+  expiresAt: true,
+  isTrial: true,
+  currentPlanId: true,
+  maxDevices: true,
+  firstActivatedAt: true,
+  fullName: true,
+  code: true,
+} as const satisfies Prisma.CustomerSelect;
+
+/** Tiêu đề thông báo cho Admin khi nhân viên xác nhận đã thu (FR-94). */
+export const ORDER_COMPLETED_BY_STAFF_TITLE = 'Nhân viên xác nhận đã thu';
 
 /** Cột của mã giảm giá mà quy tắc hiệu lực và tính tiền giảm đọc. */
 const DISCOUNT_SELECT = {
@@ -96,6 +130,33 @@ export interface OrderCustomer {
 /** Điều khoản của đơn cần tạo, kèm ghi chú (body `POST /orders`; phần `order` khi tạo khách thì không có). */
 export type OrderCreateTerms = OrderTerms & { note?: string | null };
 
+/** Tùy chọn của `POST /orders`: `confirm=true` tạo và xác nhận ngay; ảnh biên lai (multipart). */
+export interface OrderCreateOptions {
+  confirm?: boolean;
+  receiptImage?: MemoryFile;
+}
+
+/** Tham số của `confirmInTx`. */
+export interface ConfirmInput {
+  payment: OrderPayment;
+  /** Khóa ảnh biên lai đã ghi qua `FileStorage`; null khi không có ảnh. */
+  receiptKey: string | null;
+  /** `license.requireReceiptImage` đọc trước transaction. */
+  requireReceipt: boolean;
+  user: AdminMe;
+  /** Đặt trước tên trường của lỗi thông tin đã thu (`payment.` khi tạo cùng đơn / khách). */
+  fieldPrefix: string;
+}
+
+/** Ảnh chụp khách trước khi xác nhận (`Order.prevState`, để void khôi phục ở Story 2.11). */
+interface CustomerSnapshot {
+  expiresAt: string | null;
+  isTrial: boolean;
+  currentPlanId: string | null;
+  maxDevices: number;
+  firstActivatedAt: string | null;
+}
+
 /** Ngoài phạm vi, đã xóa, không tồn tại, sai dạng: cùng một lỗi (không lộ bản ghi có tồn tại). */
 function notFound(): AppException {
   return new AppException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND);
@@ -110,20 +171,28 @@ function discountInvalid(reason: DiscountRejectReason): AppException {
   );
 }
 
+function validationError(fields: ValidationFieldError[]): AppException {
+  return new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, { fields });
+}
+
 function toOrderItem(row: OrderRow): OrderItem {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
+    paidAt: row.paidAt?.toISOString() ?? null,
+    prevExpiresAt: row.prevExpiresAt?.toISOString() ?? null,
+    newExpiresAt: row.newExpiresAt?.toISOString() ?? null,
+    commissionRate: row.commissionRate === null ? null : Number(row.commissionRate),
   };
 }
 
 /**
- * Đơn hàng (FR-40, FR-41, FR-43, FR-46, FR-50). Một nơi tính tiền (`price`) cho báo giá, tạo đơn và
- * tạo khách "Chờ thanh toán". Mọi truy vấn khách, đơn đi qua `CustomerScopeService`; ngoài phạm vi
- * thì 404, không ghi gì. Không đổi hạn dùng, `firstActivatedAt`, `isTrial`, gói hiện tại hay số máy
- * của khách (AGENTS.md quy tắc 3), không đổi `usedCount` của mã giảm giá: xác nhận đơn (Story 2.9)
- * mới làm. Tạo và hủy đơn ghi đúng một dòng nhật ký có `customerId` trong cùng transaction.
+ * Đơn hàng (FR-40 đến FR-46, FR-50, FR-94). Một nơi tính tiền (`price`) cho báo giá, tạo đơn và tạo
+ * khách "Chờ thanh toán". Mọi truy vấn khách, đơn đi qua `CustomerScopeService`; ngoài phạm vi thì
+ * 404, không ghi gì. Chỉ xác nhận đã thu (`confirmInTx`, architecture 6.4) đổi hạn dùng,
+ * `firstActivatedAt`, `isTrial`, gói hiện tại, số máy của khách (AGENTS.md quy tắc 3) và `usedCount`
+ * của mã giảm giá. Mỗi thao tác ghi một dòng nhật ký có `customerId` trong cùng transaction.
  */
 @Injectable()
 export class OrdersService {
@@ -133,6 +202,7 @@ export class OrdersService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly codes: TransferCodeGenerator,
+    private readonly receipts: ReceiptImageService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -170,20 +240,124 @@ export class OrdersService {
 
   /**
    * Tạo đơn chờ thanh toán cho khách có sẵn (FR-40). Khóa dòng khách (`SELECT … FOR UPDATE`) rồi đọc
-   * lại trong phạm vi; ngoài phạm vi thì 404.
+   * lại trong phạm vi; ngoài phạm vi thì 404. `confirm` (Gia hạn nhanh, FR-45): tạo và xác nhận đã
+   * thu trong cùng một transaction (`confirmInTx`, lỗi phần xác nhận thì không còn đơn, không còn
+   * ảnh); cần `payment`. Không `confirm` thì không nhận `payment` hay ảnh biên lai.
    */
-  async create(input: OrderCreate, user: AdminMe): Promise<OrderItem> {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${input.customerId}::uuid FOR UPDATE`;
-      const customer = await tx.customer.findFirst({
-        where: this.scope.customerWhere(user, { id: input.customerId }),
-        select: { id: true, firstActivatedAt: true },
-      });
-      if (!customer) {
-        throw notFound();
+  async create(
+    input: OrderCreate,
+    user: AdminMe,
+    opts: OrderCreateOptions = {},
+  ): Promise<OrderItem> {
+    const { payment, ...terms } = input;
+    if (opts.confirm) {
+      if (payment === undefined) {
+        throw validationError([{ field: 'payment', message: ORDER_PAYMENT_REQUIRED_MESSAGE }]);
       }
-      return this.createForCustomer(tx, customer, input, user);
-    });
+    } else {
+      const fields: ValidationFieldError[] = [];
+      if (payment !== undefined) {
+        fields.push({ field: 'payment', message: ORDER_PAYMENT_UNEXPECTED_MESSAGE });
+      }
+      if (opts.receiptImage) {
+        fields.push({ field: 'receiptImage', message: RECEIPT_IMAGE_UNEXPECTED_MESSAGE });
+      }
+      if (fields.length > 0) {
+        throw validationError(fields);
+      }
+      return this.prisma.$transaction(async (tx) => {
+        const customer = await this.lockCustomerInScope(tx, input.customerId, user);
+        return this.createForCustomer(tx, customer, terms, user);
+      });
+    }
+
+    const { requireReceiptImage } = await this.settings.get('license');
+    return this.receipts.run(opts.receiptImage, (receiptKey) =>
+      this.prisma.$transaction(async (tx) => {
+        const customer = await this.lockCustomerInScope(tx, input.customerId, user);
+        const pending = await this.createForCustomer(tx, customer, terms, user);
+        return this.confirmInTx(tx, pending.id, {
+          payment,
+          receiptKey,
+          requireReceipt: requireReceiptImage,
+          user,
+          fieldPrefix: 'payment.',
+        });
+      }),
+    );
+  }
+
+  /**
+   * Xác nhận đã thu một đơn chờ (`POST /orders/:id/confirm`, FR-44). Thứ tự lỗi: id sai dạng 404
+   * (trước mọi thứ); ảnh không phải JPEG / PNG / WebP 400; rồi các lỗi của `confirmInTx`. Ảnh ghi
+   * trước transaction và bị xóa khi transaction lỗi.
+   */
+  async confirm(
+    rawId: string,
+    payment: OrderPayment,
+    file: MemoryFile | undefined,
+    user: AdminMe,
+  ): Promise<OrderItem> {
+    const id = parseUuid(rawId);
+    if (id === null) {
+      throw notFound();
+    }
+    const { requireReceiptImage } = await this.settings.get('license');
+    return this.receipts.run(file, (receiptKey) =>
+      this.prisma.$transaction((tx) =>
+        this.confirmInTx(tx, id, {
+          payment,
+          receiptKey,
+          requireReceipt: requireReceiptImage,
+          user,
+          fieldPrefix: '',
+        }),
+      ),
+    );
+  }
+
+  /**
+   * Tóm tắt của đơn chờ cho hộp xác nhận (UX mục 1 nguyên tắc 1): khách, gói, tiền và hạn trước →
+   * sau nếu xác nhận ngay bây giờ (`computeNewExpiry` với `clock.now()`). Chỉ đọc. Ngoài phạm vi,
+   * không tồn tại, id sai dạng: 404; đơn không còn chờ: 409 `ORDER_NOT_PENDING`.
+   */
+  async confirmPreview(rawId: string, user: AdminMe): Promise<OrderConfirmPreview> {
+    const order = await this.scope.findOrderOrThrow(user, rawId);
+    if (order.status !== OrderStatus.PENDING) {
+      throw new AppException(HttpStatus.CONFLICT, ErrorCode.ORDER_NOT_PENDING);
+    }
+    const [customer, plan] = await Promise.all([
+      this.prisma.customer.findFirst({
+        where: this.scope.customerWhere(user, { id: order.customerId }),
+        select: { id: true, code: true, fullName: true, expiresAt: true },
+      }),
+      // Gói của đơn ở mọi trạng thái (đã ngừng bán, đã xóa): đơn đã chốt điều khoản lúc tạo.
+      order.planId === null
+        ? null
+        : this.prisma.plan.findUnique({ where: { id: order.planId }, select: { name: true } }),
+    ]);
+    if (!customer) {
+      throw notFound();
+    }
+    return {
+      orderId: order.id,
+      transferCode: order.transferCode,
+      type: order.type,
+      customer: { id: customer.id, code: customer.code, fullName: customer.fullName },
+      planName: plan?.name ?? null,
+      durationValue: order.durationValue,
+      durationUnit: order.durationUnit,
+      listPrice: order.listPrice,
+      discountAmount: order.discountAmount,
+      amountDue: order.amountDue,
+      prevExpiresAt: customer.expiresAt?.toISOString() ?? null,
+      newExpiresAt: computeNewExpiry(
+        customer.expiresAt,
+        this.clock.now(),
+        order.durationValue,
+        order.durationUnit,
+      ).toISOString(),
+    };
   }
 
   /**
@@ -230,6 +404,185 @@ export class OrdersService {
   }
 
   /**
+   * Xác nhận đã thu trong transaction `tx` của người gọi (architecture 6.4, FR-44, FR-46, FR-94):
+   * `confirm`, Gia hạn nhanh (`create` với `confirm`) và tạo khách "Kích hoạt ngay" dùng chung.
+   * Khóa dòng theo thứ tự `Order` → `Customer` → `DiscountCode` → `Counter`, kiểm phạm vi sau khi
+   * khóa. Thứ tự lỗi: `paidAt` sau hôm nay (giờ VN) 400; đơn ngoài phạm vi 404; đơn không còn chờ
+   * 409 `ORDER_NOT_PENDING`; khách ngoài phạm vi 404; thiếu ảnh khi bắt buộc 422 `RECEIPT_REQUIRED`;
+   * mã giảm giá hết lượt 422 `DISCOUNT_EXHAUSTED`. Hạn mới chỉ bằng `computeNewExpiry`; số phiếu thu
+   * `PT-YYYYMM-NNNN` theo tháng giờ VN; người được tính doanh số là STAFF xác nhận, hoặc người tạo
+   * đơn khi ADMIN xác nhận, với tỉ lệ hoa hồng hiện tại của người đó; nhật ký `ORDER_CONFIRM`;
+   * STAFF xác nhận thì mỗi Admin đang hoạt động một thông báo `ORDER_COMPLETED_BY_STAFF`.
+   */
+  async confirmInTx(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    { payment, receiptKey, requireReceipt, user, fieldPrefix }: ConfirmInput,
+  ): Promise<OrderItem> {
+    const now = this.clock.now();
+    const paidAt = payment.paidAt ? new Date(payment.paidAt) : now;
+    // Sau hôm nay = từ 00:00 giờ VN ngày mai (cả giây cuối 23:59:59.xxx vẫn là hôm nay).
+    if (paidAt.getTime() >= vnStartOfDayAfter(now, 1).getTime()) {
+      throw validationError([
+        { field: `${fieldPrefix}paidAt`, message: ORDER_PAID_AT_FUTURE_MESSAGE },
+      ]);
+    }
+
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId}::uuid FOR UPDATE`;
+    const order = await tx.order.findFirst({
+      where: this.scope.orderWhere(user, { id: orderId }),
+      select: {
+        id: true,
+        customerId: true,
+        transferCode: true,
+        status: true,
+        planId: true,
+        durationValue: true,
+        durationUnit: true,
+        discountCodeId: true,
+        createdById: true,
+      },
+    });
+    if (!order) {
+      throw notFound();
+    }
+    if (order.status !== OrderStatus.PENDING) {
+      throw new AppException(HttpStatus.CONFLICT, ErrorCode.ORDER_NOT_PENDING);
+    }
+
+    await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${order.customerId}::uuid FOR UPDATE`;
+    const customer = await tx.customer.findFirst({
+      where: this.scope.customerWhere(user, { id: order.customerId }),
+      select: CONFIRM_CUSTOMER_SELECT,
+    });
+    if (!customer) {
+      throw notFound();
+    }
+    if (requireReceipt && receiptKey === null) {
+      throw new AppException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.RECEIPT_REQUIRED);
+    }
+
+    if (order.discountCodeId !== null) {
+      // Hiệu lực của mã đã chốt lúc tạo đơn: lúc xác nhận chỉ kiểm còn lượt, cộng lượt nguyên tử.
+      const counted = await tx.$executeRaw`
+        UPDATE "DiscountCode" SET "usedCount" = "usedCount" + 1
+        WHERE "id" = ${order.discountCodeId}::uuid
+          AND ("maxUses" IS NULL OR "usedCount" < "maxUses")`;
+      if (counted === 0) {
+        throw new AppException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.DISCOUNT_EXHAUSTED);
+      }
+    }
+
+    const newExpiresAt = computeNewExpiry(
+      customer.expiresAt,
+      now,
+      order.durationValue,
+      order.durationUnit,
+    );
+    // Gói của đơn ở mọi trạng thái (đã ngừng bán, đã xóa): đơn đã chốt điều khoản lúc tạo.
+    const plan =
+      order.planId === null
+        ? null
+        : await tx.plan.findUnique({ where: { id: order.planId }, select: { maxDevices: true } });
+    const prevState: CustomerSnapshot = {
+      expiresAt: customer.expiresAt?.toISOString() ?? null,
+      isTrial: customer.isTrial,
+      currentPlanId: customer.currentPlanId,
+      maxDevices: customer.maxDevices,
+      firstActivatedAt: customer.firstActivatedAt?.toISOString() ?? null,
+    };
+    const nextCustomer = {
+      expiresAt: newExpiresAt,
+      firstActivatedAt: customer.firstActivatedAt ?? now,
+      isTrial: false,
+      currentPlanId: order.planId,
+      // Không tự giảm số máy đã sửa tay; đơn tự nhập (không gói) giữ nguyên.
+      maxDevices: plan ? Math.max(customer.maxDevices, plan.maxDevices) : customer.maxDevices,
+    };
+    await tx.customer.update({
+      where: { id: order.customerId },
+      data: nextCustomer,
+      select: { id: true },
+    });
+
+    const month = vnDate(now).replace(/-/g, '').slice(0, 6);
+    const [counter] = await tx.$queryRaw<{ value: number }[]>`
+      INSERT INTO "Counter" ("key", "value") VALUES (${`receipt:${month}`}, 1)
+      ON CONFLICT ("key") DO UPDATE SET "value" = "Counter"."value" + 1
+      RETURNING "value"`;
+    const receiptNo = `PT-${month}-${String(counter!.value).padStart(4, '0')}`;
+
+    const creditedToId = user.role === AdminRole.STAFF ? user.id : order.createdById;
+    const credited = await tx.adminUser.findUnique({
+      where: { id: creditedToId },
+      select: { commissionRate: true },
+    });
+    const row = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: OrderStatus.COMPLETED,
+        amountReceived: payment.amountReceived,
+        paidAt,
+        paymentMethod: payment.paymentMethod,
+        receiptImageKey: receiptKey,
+        receiptNo,
+        prevExpiresAt: customer.expiresAt,
+        newExpiresAt,
+        prevState: { ...prevState },
+        creditedToId,
+        commissionRate: credited?.commissionRate ?? 0,
+        confirmedById: user.id,
+      },
+      select: ORDER_SELECT,
+    });
+    const item = toOrderItem(row);
+
+    await this.audit.log(
+      {
+        action: AuditAction.ORDER_CONFIRM,
+        entityType: AuditEntityType.ORDER,
+        entityId: order.id,
+        customerId: order.customerId,
+        before: { status: OrderStatus.PENDING, customer: prevState },
+        after: {
+          ...item,
+          customer: {
+            expiresAt: nextCustomer.expiresAt.toISOString(),
+            isTrial: nextCustomer.isTrial,
+            currentPlanId: nextCustomer.currentPlanId,
+            maxDevices: nextCustomer.maxDevices,
+            firstActivatedAt: nextCustomer.firstActivatedAt.toISOString(),
+          },
+        },
+      },
+      tx,
+    );
+
+    if (user.role === AdminRole.STAFF) {
+      const admins = await tx.adminUser.findMany({
+        where: { role: AdminRole.ADMIN, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      const body =
+        `${user.fullName} đã xác nhận thu ${formatVnd(payment.amountReceived)} của khách ` +
+        `${customer.fullName} (${customer.code}), đơn ${order.transferCode}.`;
+      await tx.notification.createMany({
+        data: admins.map((admin) => ({
+          recipientId: admin.id,
+          type: NotificationType.ORDER_COMPLETED_BY_STAFF,
+          customerId: order.customerId,
+          orderId: order.id,
+          title: ORDER_COMPLETED_BY_STAFF_TITLE,
+          body,
+          dedupeKey: `${NotificationType.ORDER_COMPLETED_BY_STAFF}:${order.id}`,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    return item;
+  }
+
+  /**
    * Hủy đơn chờ (FR-43). Khóa dòng đơn trước (thứ tự khóa architecture 6.4) rồi đọc lại trong phạm
    * vi; ngoài phạm vi thì 404, đơn không còn chờ thì 409 `ORDER_NOT_PENDING` (không ghi gì).
    */
@@ -269,6 +622,23 @@ export class OrdersService {
       );
       return toOrderItem(row);
     });
+  }
+
+  /** Khóa dòng khách (`SELECT … FOR UPDATE`) rồi đọc lại trong phạm vi; ngoài phạm vi thì 404. */
+  private async lockCustomerInScope(
+    tx: Prisma.TransactionClient,
+    customerId: string,
+    user: AdminMe,
+  ): Promise<OrderCustomer> {
+    await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId}::uuid FOR UPDATE`;
+    const customer = await tx.customer.findFirst({
+      where: this.scope.customerWhere(user, { id: customerId }),
+      select: { id: true, firstActivatedAt: true },
+    });
+    if (!customer) {
+      throw notFound();
+    }
+    return customer;
   }
 
   /**

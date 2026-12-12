@@ -40,6 +40,10 @@ export const ErrorCode = {
   SESSION_REVOKED: 'SESSION_REVOKED',
   DEVICE_REVOKED: 'DEVICE_REVOKED',
   PASSWORD_RESET: 'PASSWORD_RESET',
+  // Xác nhận đã thu (Story 2.9, 422): thiếu ảnh biên lai khi Cấu hình bắt buộc
+  // (`license.requireReceiptImage`), mã giảm giá của đơn đã hết lượt lúc xác nhận.
+  RECEIPT_REQUIRED: 'RECEIPT_REQUIRED',
+  DISCOUNT_EXHAUSTED: 'DISCOUNT_EXHAUSTED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

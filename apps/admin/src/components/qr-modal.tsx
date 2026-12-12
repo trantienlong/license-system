@@ -1,7 +1,9 @@
-import { formatVnd } from '@license-system/shared';
+import { ErrorCode, formatVnd } from '@license-system/shared';
 import { Alert, App, Button, Descriptions, Flex, Modal, Space, Spin, Typography } from 'antd';
+import { useState } from 'react';
 import { useOrderPaymentInfo, useOrderQrImage } from '../api/orders';
-import { apiErrorMessage } from '../utils/api-error';
+import { apiErrorCode, apiErrorMessage } from '../utils/api-error';
+import { OrderConfirmModal } from './order-confirm-modal';
 
 const { Text } = Typography;
 
@@ -18,14 +20,17 @@ export interface QrModalProps {
 
 /**
  * Modal QR của một đơn chờ (UX 3.7, FR-42): ảnh VietQR 280px của `GET /orders/:id/qr.png`, ngân hàng
- * nhận, số tài khoản, chủ tài khoản, số tiền, nội dung (mã chuyển khoản), ba nút sao chép và nút tải
- * ảnh PNG. Nút [Xác nhận đã thu] thuộc Story 2.9. Đơn không còn chờ hoặc chưa cấu hình ngân hàng thì
- * hiện câu lỗi của API, không có ảnh.
+ * nhận, số tài khoản, chủ tài khoản, số tiền, nội dung (mã chuyển khoản), ba nút sao chép, nút tải
+ * ảnh PNG và nút [Xác nhận đã thu] (Story 2.9: mở hộp xác nhận; xác nhận xong đóng cả hai). Đơn không
+ * còn chờ hoặc chưa cấu hình ngân hàng thì hiện câu lỗi của API, không có ảnh; chưa cấu hình ngân
+ * hàng vẫn xác nhận được (khách trả tiền mặt), lỗi khác thì nút xác nhận bị tắt.
  */
 export function QrModal({ orderId, onClose }: QrModalProps) {
   const info = useOrderPaymentInfo(orderId);
   const qr = useOrderQrImage(orderId);
   const { message } = App.useApp();
+  /** Đơn đang mở hộp xác nhận; khác `orderId` (Modal đã chuyển đơn / đóng) thì coi như đóng. */
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const copy = (value: string, label: string) => {
     if (!navigator.clipboard) {
@@ -134,23 +139,42 @@ export function QrModal({ orderId, onClose }: QrModalProps) {
       ? { href: qr.data, download: `${info.data.transferCode}.png` }
       : null;
 
+  const confirmDisabled =
+    info.isError && apiErrorCode(info.error) !== ErrorCode.BANK_NOT_CONFIGURED;
+
   return (
-    <Modal
-      open={orderId !== null}
-      title={QR_MODAL_TITLE}
-      onCancel={onClose}
-      footer={
-        <Space>
-          <Button href={download?.href} download={download?.download} disabled={download === null}>
-            Tải ảnh QR
-          </Button>
-          <Button type="primary" onClick={onClose}>
-            Đóng
-          </Button>
-        </Space>
-      }
-    >
-      {body}
-    </Modal>
+    <>
+      <Modal
+        open={orderId !== null}
+        title={QR_MODAL_TITLE}
+        onCancel={onClose}
+        footer={
+          <Space>
+            <Button
+              href={download?.href}
+              download={download?.download}
+              disabled={download === null}
+            >
+              Tải ảnh QR
+            </Button>
+            <Button onClick={onClose}>Đóng</Button>
+            <Button
+              type="primary"
+              disabled={confirmDisabled}
+              onClick={() => setConfirmingId(orderId)}
+            >
+              Xác nhận đã thu
+            </Button>
+          </Space>
+        }
+      >
+        {body}
+      </Modal>
+      <OrderConfirmModal
+        orderId={confirmingId !== null && confirmingId === orderId ? orderId : null}
+        onClose={() => setConfirmingId(null)}
+        onConfirmed={onClose}
+      />
+    </>
   );
 }

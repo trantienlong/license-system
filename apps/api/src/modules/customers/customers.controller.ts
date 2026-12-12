@@ -9,9 +9,13 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  RECEIPT_IMAGE_MAX_BYTES,
   type AdminMe,
   type AuditLogItem,
   type CustomerCreateResult,
@@ -23,6 +27,7 @@ import {
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
+import type { MemoryFile } from '../files/uploaded-file';
 import {
   CustomerAuditQueryDto,
   CustomerCreateDto,
@@ -49,14 +54,20 @@ export class CustomersController {
 
   /**
    * Tạo khách chưa kích hoạt; người gọi là người tạo và người phụ trách. `activation: PENDING` kèm
-   * `order`: tạo cùng một đơn chờ thanh toán và trả đơn đó trong `order`.
+   * `order`: tạo cùng một đơn chờ thanh toán và trả đơn đó trong `order`. `activation: ACTIVATE_NOW`
+   * kèm `order`, `payment` (multipart khi có ảnh biên lai `receiptImage`, tối đa 5 MB): tạo khách,
+   * đơn và xác nhận đã thu trong một transaction, trả khách đã kích hoạt và đơn đã hoàn tất.
    */
   @Post()
+  @UseInterceptors(
+    FileInterceptor('receiptImage', { limits: { fileSize: RECEIPT_IMAGE_MAX_BYTES, files: 1 } }),
+  )
   create(
     @Body() body: CustomerCreateDto,
+    @UploadedFile() file: MemoryFile | undefined,
     @CurrentUser() me: AdminMe,
   ): Promise<CustomerCreateResult> {
-    return this.customers.create(body, me);
+    return this.customers.create(body, me, file);
   }
 
   @Get(':id')

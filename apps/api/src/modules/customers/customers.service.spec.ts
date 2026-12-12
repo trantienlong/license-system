@@ -16,7 +16,9 @@ import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
+import type { FileStorage } from '../files/file-storage';
 import type { OrdersService } from '../orders/orders.service';
+import { ReceiptImageService } from '../orders/receipt-image.service';
 import { SETTING_DEFAULTS } from '../settings/defaults';
 import type { SettingsService } from '../settings/settings.service';
 import { customerStatusWhere } from './customer-status';
@@ -64,7 +66,32 @@ const ORDER_ITEM: OrderItem = {
   createdAt: '2026-12-15T05:00:00.000Z',
   cancelledById: null,
   cancelledAt: null,
+  amountReceived: null,
+  paymentMethod: null,
+  paidAt: null,
+  receiptNo: null,
+  prevExpiresAt: null,
+  newExpiresAt: null,
+  confirmedById: null,
+  creditedToId: null,
+  commissionRate: null,
 };
+
+/** Đơn đã hoàn tất mà `OrdersService.confirmInTx` (giả) trả về. */
+const COMPLETED_ITEM: OrderItem = {
+  ...ORDER_ITEM,
+  status: 'COMPLETED',
+  amountReceived: 500_000,
+  paymentMethod: 'BANK_TRANSFER',
+  paidAt: '2026-12-15T05:00:00.000Z',
+  receiptNo: 'PT-202612-0001',
+  newExpiresAt: '2027-01-15T16:59:59.000Z',
+  confirmedById: '6f1c0000-0000-4000-8000-00000000000a',
+  creditedToId: '6f1c0000-0000-4000-8000-00000000000a',
+  commissionRate: 10,
+};
+const PAYMENT = { amountReceived: 500_000, paymentMethod: 'BANK_TRANSFER' } as const;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
 const CREATE: CustomerCreate = {
   fullName: 'Nguyễn Văn Khách',
@@ -143,6 +170,7 @@ function setup({
   updateError = null as unknown,
   endedSessions = 2,
   orderError = null as unknown,
+  confirmError = null as unknown,
 } = {}) {
   const tx = {
     $queryRaw: jest.fn(() => Promise.resolve([{ n: nextval }])),
@@ -191,6 +219,20 @@ function setup({
           ...people,
         });
       }),
+      // Đọc lại khách sau khi xác nhận ("Kích hoạt ngay"): đã kích hoạt tới 15/01/2027.
+      findFirstOrThrow: jest.fn((args: FindFirstArgs) =>
+        Promise.resolve({
+          ...customerRow({
+            expiresAt: new Date('2027-01-15T16:59:59.000Z'),
+            plan: { id: PLAN_ID, name: 'Gói 1 tháng' },
+            _count: { devices: 0 },
+            lastLoginAt: null,
+          }),
+          note: CREATE.note,
+          currentPlanId: PLAN_ID,
+          ...('createdBy' in args.select ? PEOPLE : {}),
+        }),
+      ),
     },
   };
   let countCall = 0;
@@ -221,7 +263,16 @@ function setup({
     createForCustomer: jest.fn(() =>
       orderError ? Promise.reject(orderError) : Promise.resolve(ORDER_ITEM),
     ),
+    confirmInTx: jest.fn(() =>
+      confirmError ? Promise.reject(confirmError) : Promise.resolve(COMPLETED_ITEM),
+    ),
   };
+  const storage = {
+    put: jest.fn((): Promise<void> => Promise.resolve()),
+    get: jest.fn(),
+    delete: jest.fn((): Promise<void> => Promise.resolve()),
+  };
+  const receipts = new ReceiptImageService(storage as unknown as FileStorage);
   const scope = new CustomerScopeService(prisma as unknown as PrismaService);
   const service = new CustomersService(
     prisma as unknown as PrismaService,
@@ -230,9 +281,10 @@ function setup({
     settings as unknown as SettingsService,
     auditLogs as unknown as AuditLogsService,
     orders as unknown as OrdersService,
+    receipts,
     { now: () => NOW },
   );
-  return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage, orders };
+  return { service, prisma, tx, audit, settings, scope, auditLogs, auditPage, orders, storage };
 }
 
 function query(input: Record<string, unknown> = {}): CustomerListQuery {
@@ -608,6 +660,117 @@ describe('CustomersService.create', () => {
         STAFF_A,
       ),
     ).rejects.toBe(discountInvalid);
+  });
+
+  it('creates and confirms the order of ACTIVATE_NOW in the same transaction, returning the activated customer', async () => {
+    const { service, tx, orders, storage, scope } = setup();
+    const order = { planId: PLAN_ID };
+    const item = await service.create(
+      { ...CREATE, activation: 'ACTIVATE_NOW', order, payment: PAYMENT },
+      STAFF_A,
+      { buffer: PNG, size: PNG.length },
+    );
+
+    expect(orders.createForCustomer).toHaveBeenCalledWith(
+      tx,
+      { id: CUSTOMER_ID, firstActivatedAt: null },
+      order,
+      STAFF_A,
+      'order.',
+    );
+    const [key] = storage.put.mock.calls[0] as unknown as [string];
+    expect(key).toMatch(/^receipts\/.+\.png$/);
+    expect(orders.confirmInTx).toHaveBeenCalledWith(tx, ORDER_ITEM.id, {
+      payment: PAYMENT,
+      receiptKey: key,
+      requireReceipt: SETTING_DEFAULTS.license.requireReceiptImage,
+      user: STAFF_A,
+      fieldPrefix: 'payment.',
+    });
+    expect(orders.createForCustomer.mock.invocationCallOrder[0]).toBeLessThan(
+      orders.confirmInTx.mock.invocationCallOrder[0]!,
+    );
+    expect(storage.put.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.customer.create.mock.invocationCallOrder[0]!,
+    );
+    // Khách đọc lại trong transaction sau khi xác nhận: đã kích hoạt.
+    expect(tx.customer.findFirstOrThrow).toHaveBeenCalledWith(
+      expect.objectContaining({ where: scope.customerWhere(STAFF_A, { id: CUSTOMER_ID }) }),
+    );
+    expect(tx.customer.findFirstOrThrow.mock.invocationCallOrder[0]).toBeGreaterThan(
+      orders.confirmInTx.mock.invocationCallOrder[0]!,
+    );
+    expect(item).toMatchObject({
+      id: CUSTOMER_ID,
+      status: CustomerStatus.ACTIVE,
+      expiresAt: '2027-01-15T16:59:59.000Z',
+      plan: { id: PLAN_ID, name: 'Gói 1 tháng' },
+      order: COMPLETED_ITEM,
+    });
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
+  it('confirms ACTIVATE_NOW without a receipt key when no file is sent', async () => {
+    const { service, orders, storage } = setup();
+    await service.create(
+      { ...CREATE, activation: 'ACTIVATE_NOW', order: { planId: PLAN_ID }, payment: PAYMENT },
+      ADMIN,
+    );
+
+    expect(storage.put).not.toHaveBeenCalled();
+    expect(orders.confirmInTx).toHaveBeenCalledWith(
+      expect.anything(),
+      ORDER_ITEM.id,
+      expect.objectContaining({ receiptKey: null, user: ADMIN }),
+    );
+  });
+
+  it.each([
+    ['without activation', {}],
+    ['with PENDING', { activation: 'PENDING' as const, order: { planId: PLAN_ID } }],
+  ])('answers 400 on receiptImage for a file %s before touching the DB', async (_name, extra) => {
+    const { service, prisma, tx, storage, orders } = setup();
+    const err = await errorOf(
+      service.create({ ...CREATE, ...extra }, STAFF_A, { buffer: PNG, size: PNG.length }),
+    );
+
+    expect(err.getStatus()).toBe(400);
+    expect(err.code).toBe(ErrorCode.VALIDATION_ERROR);
+    expect(err.details).toEqual({
+      fields: [{ field: 'receiptImage', message: 'Chỉ gửi ảnh biên lai khi xác nhận đã thu.' }],
+    });
+    expect(prisma.customer.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.customer.create).not.toHaveBeenCalled();
+    expect(storage.put).not.toHaveBeenCalled();
+    expect(orders.createForCustomer).not.toHaveBeenCalled();
+  });
+
+  it('lets an error of the confirmation through, not as USERNAME_TAKEN, and deletes the receipt', async () => {
+    const required = new AppException(422, ErrorCode.RECEIPT_REQUIRED);
+    const { service, storage } = setup({ confirmError: required });
+    await expect(
+      service.create(
+        { ...CREATE, activation: 'ACTIVATE_NOW', order: { planId: PLAN_ID }, payment: PAYMENT },
+        STAFF_A,
+        { buffer: PNG, size: PNG.length },
+      ),
+    ).rejects.toBe(required);
+    const [key] = storage.put.mock.calls[0] as unknown as [string];
+    expect(storage.delete).toHaveBeenCalledWith(key);
+  });
+
+  it('deletes the receipt and maps P2002 to USERNAME_TAKEN for ACTIVATE_NOW', async () => {
+    const { service, storage } = setup({ createError: { code: 'P2002' } });
+    const err = await errorOf(
+      service.create(
+        { ...CREATE, activation: 'ACTIVATE_NOW', order: { planId: PLAN_ID }, payment: PAYMENT },
+        STAFF_A,
+        { buffer: PNG, size: PNG.length },
+      ),
+    );
+    expect(err.code).toBe(ErrorCode.USERNAME_TAKEN);
+    expect(storage.delete).toHaveBeenCalledTimes(1);
   });
 });
 

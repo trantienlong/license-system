@@ -70,3 +70,4 @@ Người dùng tạo khách dùng thử N ngày (không tạo đơn); khách th�
 - Dòng danh sách và chi tiết cần `isTrial` (Story 2.4 TCCN 3 không liệt kê) để `StatusTag` (prop `isTrial`, `apps/admin/src/components/status-tag.tsx`) hiện hai Tag.
 - Thẻ và bộ lọc "Dùng thử" là `isTrial AND expiresAt > now`, chưa khóa, chưa xóa; gồm cả khách thử sắp hết hạn, nên các thẻ không loại trừ nhau (architecture 6.2).
 - Từ Story 2.7: thêm `TRIAL` vào `CustomerActivation` (`packages/shared/src/schemas/customers.ts`); `TRIAL` không gửi `order` (refine của `customerCreateSchema` báo lỗi ở trường `order` khi có `order` mà `activation` không phải `PENDING`).
+- Từ Story 2.9: `CustomerActivation` đã có `ACTIVATE_NOW`; thêm `TRIAL` vào refine `order` / `payment` của `customerCreateSchema`; `OrdersService.confirmInTx` đặt `isTrial` false và cộng nối tiếp từ hạn thử còn lại (`computeNewExpiry`).

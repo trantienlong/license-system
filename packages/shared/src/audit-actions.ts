@@ -79,6 +79,12 @@ export const AuditAction = {
   ORDER_CREATE: 'ORDER_CREATE',
   /** Hủy đơn chờ; `before` / `after` là `status` (và người hủy, thời điểm hủy). */
   ORDER_CANCEL: 'ORDER_CANCEL',
+  /**
+   * Xác nhận đã thu (Story 2.9): đơn chờ thành hoàn tất và khách được kích hoạt / gia hạn.
+   * `before` là `{ status: PENDING, customer }` (khách trước khi đổi, như `prevState`), `after` là
+   * đơn như API trả về kèm `customer` (hạn, `isTrial`, gói hiện tại, số máy, ngày kích hoạt mới).
+   */
+  ORDER_CONFIRM: 'ORDER_CONFIRM',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -115,6 +121,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   DISCOUNT_CODE_DELETE: 'Xóa mã giảm giá',
   ORDER_CREATE: 'Tạo đơn',
   ORDER_CANCEL: 'Hủy đơn',
+  ORDER_CONFIRM: 'Xác nhận đã thu',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */

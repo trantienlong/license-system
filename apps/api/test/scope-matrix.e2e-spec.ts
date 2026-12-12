@@ -66,10 +66,17 @@ interface Fixtures {
   orderToCancelByA: string;
   /** Đơn chờ của khách B, đích của hủy đơn bởi admin. */
   orderToCancelByAdmin: string;
+  /** Đơn chờ của khách A, đích của xác nhận đã thu bởi A (Story 2.9). */
+  orderToConfirmByA: string;
+  /** Đơn chờ của khách B, đích của xác nhận đã thu bởi admin. */
+  orderToConfirmByAdmin: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
 const DISCOUNT_CODE = 'SCOPE10';
+
+/** Thông tin đã thu khi xác nhận đơn (Story 2.9). */
+const CONFIRM_BODY = { amountReceived: 100_000, paymentMethod: 'BANK_TRANSFER' };
 
 type Body = object | ((fx: Fixtures) => object);
 
@@ -260,6 +267,46 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+
+  // Xác nhận đã thu (Story 2.9): theo phạm vi như hủy đơn, mỗi vai trò thành công một đơn đích riêng.
+  // Gia hạn nhanh (`?confirm=true`) tạo và xác nhận một đơn mới mỗi lần nên lặp lại được; xem trước
+  // chỉ đọc.
+  {
+    method: 'POST',
+    path: '/api/admin/orders/:orderToConfirmByA/confirm',
+    role: 'staffA',
+    status: 200,
+    body: CONFIRM_BODY,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/orders/:orderA/confirm',
+    role: 'staffB',
+    status: 404,
+    body: CONFIRM_BODY,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/orders/:orderToConfirmByAdmin/confirm',
+    role: 'admin',
+    status: 200,
+    body: CONFIRM_BODY,
+  },
+  ...rows(
+    'POST',
+    '/api/admin/orders?confirm=true',
+    { staffA: 201, staffB: 404, admin: 201 },
+    (fx) => ({
+      customerId: fx.customerA,
+      planId: fx.plan,
+      payment: CONFIRM_BODY,
+    }),
+  ),
+  ...rows('GET', '/api/admin/orders/:orderA/confirm-preview', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
   ...rows('GET', '/api/admin/vietqr/preview.png?bin=970436&accountNo=0123456789', {
     staffA: 403,
     staffB: 403,
@@ -329,8 +376,14 @@ describe('Scope matrix (e2e)', () => {
         },
       }),
     ]);
-    const [orderA, orderToCancelByA, orderToCancelByAdmin] = await Promise.all(
-      [customerA, customerA, customerB].map((customer) =>
+    const [
+      orderA,
+      orderToCancelByA,
+      orderToCancelByAdmin,
+      orderToConfirmByA,
+      orderToConfirmByAdmin,
+    ] = await Promise.all(
+      [customerA, customerA, customerB, customerA, customerB].map((customer) =>
         createOrder(prisma, {
           customerId: customer.id,
           createdById: customer.ownerId,
@@ -352,6 +405,8 @@ describe('Scope matrix (e2e)', () => {
       orderA: orderA.id,
       orderToCancelByA: orderToCancelByA.id,
       orderToCancelByAdmin: orderToCancelByAdmin.id,
+      orderToConfirmByA: orderToConfirmByA.id,
+      orderToConfirmByAdmin: orderToConfirmByAdmin.id,
     };
   });
 

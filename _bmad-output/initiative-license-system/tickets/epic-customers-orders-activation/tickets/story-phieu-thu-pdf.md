@@ -77,3 +77,4 @@ risk: medium
 - Font: nhúng Roboto hoặc Be Vietnam Pro vào `apps/api/assets/fonts` kèm file giấy phép (Apache 2.0 / OFL). Đường dẫn font phải chạy được cả khi test (`ts-jest`) lẫn bản build `dist` (khai báo assets trong `nest-cli.json` hoặc tính từ thư mục gốc của app).
 - Test trích chữ từ PDF cần một thư viện đọc PDF làm devDependency (ví dụ `pdfjs-dist` hoặc `pdf-parse`): ngoài architecture mục 3, ghi lý do vào Dev Notes.
 - Mã lỗi `ORDER_NOT_COMPLETED` thêm vào `packages/shared/src/error-codes.ts` và `messages.vi.ts`. Tải PDF không đổi dữ liệu nên không ghi audit.
+- Từ Story 2.9: đơn hoàn tất có `receiptNo` `PT-YYYYMM-NNNN` (tháng giờ VN, `Counter` key `receipt:YYYYMM`), `paidAt`, `paymentMethod` (`BANK_TRANSFER` / `CASH`, nhãn `PAYMENT_METHOD_LABELS`), `amountReceived`.
