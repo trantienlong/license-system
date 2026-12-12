@@ -121,6 +121,46 @@ export function clientLicenseCall(
   return call.send(nonce === null ? {} : { nonce: nonce ?? randomNonce() });
 }
 
+/**
+ * Tùy chọn của `clientApiCall`. `token`, `fingerprint`: không có mặc định, `undefined` hay `null` thì
+ * bỏ header. `appVersion`: `undefined` dùng `DEFAULT_APP_VERSION`, `null` bỏ header. `body`: chỉ gửi
+ * khi có. `ip`: `X-Forwarded-For`, mặc định `nextClientIp()`, `null` bỏ header.
+ */
+export interface ClientApiCallOptions {
+  token?: string | null;
+  fingerprint?: string | null;
+  appVersion?: string | null;
+  body?: object;
+  ip?: string | null;
+}
+
+/**
+ * Gọi một route Client API như phần mềm (Story 3.6): `method` lên `/api/client${path}` (`path` bắt
+ * đầu bằng `/`, ví dụ `/account`, `/auth/logout`) kèm `Authorization: Bearer <token>`,
+ * `X-Device-Fingerprint`, `X-App-Version`, `X-Forwarded-For`.
+ */
+export function clientApiCall(
+  app: NestExpressApplication,
+  method: 'get' | 'post',
+  path: string,
+  { token, fingerprint, appVersion, body, ip = nextClientIp() }: ClientApiCallOptions = {},
+): request.Test {
+  let call = request(app.getHttpServer())[method](`/api/client${path}`);
+  if (ip !== null) {
+    call = call.set('X-Forwarded-For', ip);
+  }
+  if (token != null) {
+    call = call.set('Authorization', `Bearer ${token}`);
+  }
+  if (fingerprint != null) {
+    call = call.set(CLIENT_HEADER.FINGERPRINT, fingerprint);
+  }
+  if (appVersion !== null) {
+    call = call.set(CLIENT_HEADER.APP_VERSION, appVersion ?? DEFAULT_APP_VERSION);
+  }
+  return body === undefined ? call : call.send(body);
+}
+
 /** Ghi nhóm cấu hình `license`: `partial` gộp lên giá trị đang lưu (hoặc mặc định). */
 export async function setLicenseSettings(
   prisma: PrismaService,

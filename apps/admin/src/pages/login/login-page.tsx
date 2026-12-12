@@ -61,6 +61,7 @@ export function LoginPage() {
   const endReason = useAuthStore((state) => state.endReason);
   const setSession = useAuthStore((state) => state.setSession);
   const clearEndReason = useAuthStore((state) => state.clearEndReason);
+  const requestLoginSummary = useAuthStore((state) => state.requestLoginSummary);
   const location = useLocation();
   const navigate = useNavigate();
   const login = useLogin();
@@ -86,6 +87,8 @@ export function LoginPage() {
     login.mutate(adminLoginSchema.parse(values), {
       onSuccess: ({ accessToken, me }) => {
         setSession(accessToken, me);
+        // Hộp thoại tóm tắt (Story 5.3) hiện khi vào khung web admin, kể cả sau bước buộc đổi mật khẩu.
+        requestLoginSummary();
         navigate(target, { replace: true });
       },
     });

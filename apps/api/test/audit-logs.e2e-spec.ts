@@ -292,7 +292,7 @@ describe('GET /api/admin/audit-logs (e2e)', () => {
       ['page 0', { page: '0' }, 'page'],
       ['an actorId that is not a uuid', { actorId: 'abc' }, 'actorId'],
       ['an unknown action', { action: 'NOPE' }, 'action'],
-      ['an unknown entityType', { entityType: 'Device' }, 'entityType'],
+      ['an unknown entityType', { entityType: 'UnknownEntity' }, 'entityType'],
     ])('returns 400 VALIDATION_ERROR for %s', async (_name, query, field) => {
       const res = await get(LIST_URL, adminToken).query(query).expect(400);
 

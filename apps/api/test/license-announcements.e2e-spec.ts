@@ -263,8 +263,17 @@ describe('Announcements in license envelopes (e2e)', () => {
   });
 
   it('carries the same announcements in the envelope of a 403 LOCKED login', async () => {
-    const all = await announce({ createdById: actors.admin.id, content: 'Bảo trì\ntối nay' });
-    const ownerA = await announce({ createdById: actors.staffA.id, target: 'OWNER' });
+    // `createdAt` ghi rõ: hai lần tạo liền nhau có thể trùng mili giây, khi đó thứ tự theo `id` ngẫu nhiên.
+    const all = await announce({
+      createdById: actors.admin.id,
+      content: 'Bảo trì\ntối nay',
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+    });
+    const ownerA = await announce({
+      createdById: actors.staffA.id,
+      target: 'OWNER',
+      createdAt: new Date('2026-12-02T00:00:00.000Z'),
+    });
     const locked = await newCustomer({
       ownerId: actors.staffA.id,
       locked: true,

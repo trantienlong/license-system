@@ -2,10 +2,17 @@ import {
   notificationListQuerySchema,
   type NotificationItem,
   type NotificationListQueryInput,
+  type NotificationLoginSummary,
   type NotificationUnreadCount,
   type Paginated,
 } from '@license-system/shared';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { http } from './http';
 
 /**
@@ -15,6 +22,12 @@ import { http } from './http';
 export const NOTIFICATIONS_KEY = ['notifications'] as const;
 /** Khóa của số chưa đọc (badge của chuông). */
 export const UNREAD_COUNT_KEY = ['notifications-unread-count'] as const;
+
+/**
+ * Khóa của số khách cho hộp thoại tóm tắt khi đăng nhập (Story 5.3). Nằm ngoài `NOTIFICATIONS_KEY`:
+ * đánh dấu đã đọc làm mới danh sách nhưng không gọi lại `login-summary`.
+ */
+export const LOGIN_SUMMARY_KEY = ['notifications-login-summary'] as const;
 
 /** Trang 10 thông báo mới nhất của dropdown chuông (UX 3.11). */
 export const LATEST_NOTIFICATIONS_QUERY = { page: 1, pageSize: 10 } as const;
@@ -26,6 +39,12 @@ export async function fetchNotifications(
   const { data } = await http.get<Paginated<NotificationItem>>('/notifications', {
     params: notificationListQuerySchema.parse(query),
   });
+  return data;
+}
+
+/** `GET /notifications/login-summary`: số khách sắp hết hạn / vừa hết hạn trong phạm vi. */
+export async function fetchLoginSummary(): Promise<NotificationLoginSummary> {
+  const { data } = await http.get<NotificationLoginSummary>('/notifications/login-summary');
   return data;
 }
 
@@ -59,6 +78,26 @@ export function useLatestNotifications(enabled: boolean) {
     queryFn: () => fetchNotifications(LATEST_NOTIFICATIONS_QUERY),
     enabled,
   });
+}
+
+/**
+ * Một trang thông báo của trang Tất cả thông báo (Story 5.3): lọc loại, đã đọc / chưa đọc. Đổi
+ * trang, bộ lọc thì giữ dòng cũ tới khi có dữ liệu mới.
+ */
+export function useNotifications(query: NotificationListQueryInput) {
+  return useQuery({
+    queryKey: [...NOTIFICATIONS_KEY, 'list', query],
+    queryFn: () => fetchNotifications(query),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Số cho hộp thoại tóm tắt khi đăng nhập (Story 5.3). Chỉ gọi khi hộp thoại đang chờ (sau khi đăng
+ * nhập ở `/login`); đăng xuất xóa cache nên lần đăng nhập sau tải lại số.
+ */
+export function useLoginSummary() {
+  return useQuery({ queryKey: LOGIN_SUMMARY_KEY, queryFn: fetchLoginSummary });
 }
 
 /** Sau khi đánh dấu: đặt badge bằng số server trả, tải lại danh sách. */

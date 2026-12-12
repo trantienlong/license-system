@@ -106,8 +106,8 @@ describe('AuditService.log', () => {
     });
     await service.log({
       action: AuditAction.ADMIN_SEED,
-      // @ts-expect-error: 'Device' chưa có trong AuditEntityType.
-      entityType: 'Device',
+      // @ts-expect-error: 'UnknownEntity' không có trong AuditEntityType.
+      entityType: 'UnknownEntity',
       entityId: 'x',
     });
 

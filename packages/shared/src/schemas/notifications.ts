@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { NotificationType } from '../enums';
+import { NotificationType } from '../enums';
 import { PAGING_FIELDS, checkJsonPageSize } from './paging';
 
 /**
@@ -21,9 +21,20 @@ export type NotificationEvent = (typeof NotificationEvent)[keyof typeof Notifica
 
 /**
  * Query của `GET /notifications`. Số trang nhận chuỗi (query string) rồi đổi sang số; `format=xlsx`
- * tải file Excel (Story 6.1, `paging.ts`).
+ * tải file Excel (Story 6.1, `paging.ts`) theo cùng bộ lọc. Lọc tùy chọn (Story 5.3, FR-95): `type`
+ * là một `NotificationType`, `read` là `true` (đã đọc) / `false` (chưa đọc), đổi sang boolean. Vắng
+ * thì không lọc (không có khóa trong kết quả).
  */
-export const notificationListQuerySchema = z.object(PAGING_FIELDS).superRefine(checkJsonPageSize);
+export const notificationListQuerySchema = z
+  .object({
+    ...PAGING_FIELDS,
+    type: z.enum(NotificationType).optional(),
+    read: z
+      .enum(['true', 'false'], { error: 'read chỉ nhận true hoặc false.' })
+      .transform((value) => value === 'true')
+      .optional(),
+  })
+  .superRefine(checkJsonPageSize);
 export type NotificationListQueryInput = z.input<typeof notificationListQuerySchema>;
 export type NotificationListQuery = z.output<typeof notificationListQuerySchema>;
 
@@ -56,6 +67,16 @@ export interface NotificationItem {
  */
 export interface NotificationUnreadCount {
   unread: number;
+}
+
+/**
+ * Phản hồi của `GET /notifications/login-summary` (Story 5.3, FR-93): số khách trong phạm vi của
+ * người gọi sắp hết hạn (cùng điều kiện với thẻ "Sắp hết hạn" của danh sách khách) và vừa hết hạn
+ * (cùng điều kiện với thông báo `EXPIRED` của cron: chưa khóa, hết hạn trong 7 ngày qua).
+ */
+export interface NotificationLoginSummary {
+  expiringSoon: number;
+  expired: number;
 }
 
 /** Payload của sự kiện `notification:new`. */

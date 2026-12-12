@@ -28,7 +28,7 @@ import {
 } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useCustomers } from '../../api/customers';
 import { usePlans } from '../../api/plans';
 import { CUSTOMER_STATUS_LABELS } from '../../components/customer-color';
@@ -70,6 +70,15 @@ const STATUS_OPTIONS = Object.values(CustomerStatusFilter).map((status) => ({
   value: status,
   label: CUSTOMER_STATUS_LABELS[status],
 }));
+
+const STATUS_FILTERS: readonly string[] = Object.values(CustomerStatusFilter);
+
+/** `?status=` của URL (Story 5.3): chỉ nhận giá trị của `CustomerStatusFilter`, lạ thì bỏ qua. */
+function parseStatusParam(value: string | null): CustomerStatusFilter | undefined {
+  return value !== null && STATUS_FILTERS.includes(value)
+    ? (value as CustomerStatusFilter)
+    : undefined;
+}
 
 /** Cột sắp xếp được ở server (khóa cột = tên trường của `sort`). */
 type SortField = 'code' | 'fullName' | 'expiresAt' | 'lastLoginAt';
@@ -122,25 +131,40 @@ function quickFilterLabel(filter: QuickFilter, counts: CustomerCounts | undefine
 
 /**
  * Trang Danh sách khách (UX 3.3, FR-22, FR-23): tìm, lọc, sắp xếp và phân trang ở server; thẻ lọc
- * nhanh có số đếm do server tính theo phạm vi. ADMIN thấy thêm người tạo, người phụ trách và ô lọc
- * Người phụ trách. Cột Thao tác: [Xem] mở trang chi tiết, menu ⋯ dùng chung với trang chi tiết
- * (`CustomerActions`). Tạo khách xong thì chuyển về trang chi tiết của khách mới. ADMIN chọn được
- * nhiều dòng của trang hiện tại (Story 2.11) với thao tác hàng loạt "Chuyển người phụ trách" và "Xuất
- * Excel" (các khách đã chọn, theo thứ tự đang hiển thị); đổi bộ lọc, trang, sắp xếp hoặc chuyển xong
- * thì bỏ chọn. [Xuất Excel] ở tiêu đề tải mọi khách khớp bộ lọc và cách sắp xếp đang áp dụng (Story
- * 6.1).
+ * nhanh có số đếm do server tính theo phạm vi. `?status=` của URL (Story 5.3) chọn sẵn bộ lọc trạng
+ * thái. ADMIN thấy thêm người tạo, người phụ trách và ô lọc Người phụ trách. Cột Thao tác: [Xem] mở
+ * trang chi tiết, menu ⋯ dùng chung với trang chi tiết (`CustomerActions`). Tạo khách xong thì chuyển
+ * về trang chi tiết của khách mới. ADMIN chọn được nhiều dòng của trang hiện tại (Story 2.11) với thao
+ * tác hàng loạt "Chuyển người phụ trách" và "Xuất Excel" (các khách đã chọn, theo thứ tự đang hiển
+ * thị); đổi bộ lọc, trang, sắp xếp hoặc chuyển xong thì bỏ chọn. [Xuất Excel] ở tiêu đề tải mọi khách
+ * khớp bộ lọc và cách sắp xếp đang áp dụng (Story 6.1).
  */
 export function CustomersPage() {
   const me = useMe();
   const isAdmin = me?.role === AdminRole.ADMIN;
   const warnDays = useWarnDays();
-  const [filters, setFilters] = useState<Filters>({});
+  const [searchParams] = useSearchParams();
+  const statusParam = parseStatusParam(searchParams.get('status'));
+  const [filters, setFilters] = useState<Filters>(() =>
+    statusParam ? { status: statusParam } : {},
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [sort, setSort] = useState<CustomerSort>(DEFAULT_CUSTOMER_SORT);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [lastStatusParam, setLastStatusParam] = useState(statusParam);
+  // `?status=` đổi khi trang đang mở (ví dụ [Xem danh sách] của hộp thoại tóm tắt khi đăng nhập):
+  // áp bộ lọc trạng thái mới từ trang 1. Bộ lọc không được ghi ngược lên URL.
+  if (statusParam !== lastStatusParam) {
+    setLastStatusParam(statusParam);
+    if (statusParam) {
+      setFilters((current) => ({ ...current, status: statusParam }));
+      setPage(1);
+      setSelectedIds([]);
+    }
+  }
   const customers = useCustomers(toQuery(filters, page, pageSize, sort));
   const plans = usePlans();
   /** Các dòng đã chọn còn trên trang đang hiện. */

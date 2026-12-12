@@ -24,8 +24,10 @@ import { apiErrorCode, apiErrorMessage } from '../../utils/api-error';
 import { formatVnDate } from '../../utils/vn-time';
 import { CustomerActions } from './customer-actions';
 import { CustomerAuditTab } from './customer-audit-tab';
+import { CustomerDevicesTab } from './customer-devices-tab';
 import { CustomerEditDrawer } from './customer-edit-drawer';
 import { CustomerOrdersTab } from './customer-orders-tab';
+import { CustomerSessionsTab } from './customer-sessions-tab';
 import { RENEW_TITLE, RenewModal } from './renew-modal';
 
 const { Title, Text } = Typography;
@@ -35,15 +37,15 @@ const NOT_FOUND_TEXT = 'Không tìm thấy khách hàng.';
 const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 const INFO_TAB = 'info';
 const ORDERS_TAB = 'orders';
+const DEVICES_TAB = 'devices';
+const SESSIONS_TAB = 'sessions';
 const AUDIT_TAB = 'audit';
 
 /**
- * Các tab khung theo thứ tự UX 3.5, giữa Giao dịch và Nhật ký: Thiết bị và Phiên đăng nhập (3.7),
- * Lịch sử đăng nhập (6.6), Sử dụng (6.5) mới có khung, chưa gọi API.
+ * Các tab khung theo thứ tự UX 3.5, giữa Phiên đăng nhập và Nhật ký: Lịch sử đăng nhập (6.6), Sử
+ * dụng (6.5) mới có khung, chưa gọi API.
  */
 const PLACEHOLDER_TABS = [
-  { key: 'devices', label: 'Thiết bị' },
-  { key: 'sessions', label: 'Phiên đăng nhập' },
   { key: 'logins', label: 'Lịch sử đăng nhập' },
   { key: 'usage', label: 'Sử dụng' },
 ] as const;
@@ -133,6 +135,18 @@ function CustomerView({ customer }: CustomerViewProps) {
       label: 'Giao dịch',
       // Chỉ gọi API lịch sử giao dịch khi tab được chọn.
       children: tab === ORDERS_TAB ? <CustomerOrdersTab customerId={customer.id} /> : null,
+    },
+    {
+      key: DEVICES_TAB,
+      label: 'Thiết bị',
+      // Chỉ gọi API thiết bị khi tab được chọn (Story 3.7).
+      children: tab === DEVICES_TAB ? <CustomerDevicesTab customer={customer} /> : null,
+    },
+    {
+      key: SESSIONS_TAB,
+      label: 'Phiên đăng nhập',
+      // Chỉ gọi API phiên khi tab được chọn (Story 3.7).
+      children: tab === SESSIONS_TAB ? <CustomerSessionsTab customerId={customer.id} /> : null,
     },
     ...PLACEHOLDER_TABS.map(({ key, label }) => ({
       key,
