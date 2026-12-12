@@ -14,7 +14,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp } from './support/create-test-app';
 import { FakeClock } from './support/fake-clock';
 import { pdfBody, readPdf } from './support/pdf-text';
-import { corruptIdatPng, rgbaPng } from './support/png-images';
+import { corruptIdatPng, crashingPngs, rgbaPng, tinyInterlacedPng } from './support/png-images';
 import {
   type CreateCustomerInput,
   createCustomer,
@@ -334,9 +334,13 @@ describe('Receipt PDF (e2e)', () => {
     expect(raw).not.toContain('/Subtype /Image');
   });
 
-  it('puts the company logo at the top of the receipt', async () => {
+  it.each([
+    ['an RGBA', rgbaPng()],
+    // png-js của pdfkit đọc sai ảnh interlace rộng ≤ 4 px và làm sập tiến trình nếu nhận nguyên ảnh.
+    ['a tiny interlaced', tinyInterlacedPng()],
+  ])('puts %s PNG company logo at the top of the receipt', async (_name, logo) => {
     await saveCompany();
-    await uploadLogo(rgbaPng());
+    await uploadLogo(logo);
     const order = await completedOrder(await customerB());
 
     const { raw, text, pages } = await receiptOk(asA(), order);
@@ -345,20 +349,29 @@ describe('Receipt PDF (e2e)', () => {
     expect(text.startsWith(COMPANY.name)).toBe(true);
   });
 
-  it('prints without the logo, and keeps serving, when the stored PNG logo data is corrupt', async () => {
-    await saveCompany();
-    // Đúng magic bytes và cấu trúc chunk (tải lên được), dữ liệu IDAT hỏng: nếu tới tay pdfkit thì
-    // lỗi zlib bất đồng bộ làm sập tiến trình.
-    await uploadLogo(corruptIdatPng());
-    const order = await completedOrder(await customerB());
+  it.each<[string, Buffer]>([
+    ['has a wrong IDAT CRC', corruptIdatPng()],
+    ...Object.entries(crashingPngs).map(([name, make]): [string, Buffer] => [
+      `has ${name}`,
+      make(),
+    ]),
+  ])(
+    'prints without the logo, and keeps serving, when the stored PNG logo %s',
+    async (_name, logo) => {
+      await saveCompany();
+      // Đúng magic bytes (tải lên được), dữ liệu IDAT hỏng: nếu tới tay pdfkit thì lỗi zlib bất đồng bộ
+      // làm sập tiến trình.
+      await uploadLogo(logo);
+      const order = await completedOrder(await customerB());
 
-    for (const client of [asA(), asAdmin()]) {
-      const { raw, text } = await receiptOk(client, order);
-      expect(raw).not.toContain('/Subtype /Image');
-      expect(text).toContain('Nguyễn Văn B (KH000123)');
-    }
-    // Tiến trình vẫn sống: một request khác sau đó vẫn được phục vụ.
-    const after = await asA().get(PUBLIC_SETTINGS_URL);
-    expect(after.status).toBe(200);
-  });
+      for (const client of [asA(), asAdmin()]) {
+        const { raw, text } = await receiptOk(client, order);
+        expect(raw).not.toContain('/Subtype /Image');
+        expect(text).toContain('Nguyễn Văn B (KH000123)');
+      }
+      // Tiến trình vẫn sống: một request khác sau đó vẫn được phục vụ.
+      const after = await asA().get(PUBLIC_SETTINGS_URL);
+      expect(after.status).toBe(200);
+    },
+  );
 });

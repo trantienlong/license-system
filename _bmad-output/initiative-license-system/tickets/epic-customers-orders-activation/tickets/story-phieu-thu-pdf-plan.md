@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-license-system/tickets/epic-customers-orders-activation/tickets/story-phieu-thu-pdf.md'
 warnings: [oversized]
@@ -112,11 +112,18 @@ deferred: []
 - Ghi chú cho Story 2.12 đã thêm bằng `tickets.py note … 12` (vào `## Notes` của `story-lich-su-giao-dich-va-danh-sach-on.md`).
 - Kiểm thử tay đã làm: dựng 3 phiếu mẫu (thường có logo, đã hủy, dài tối đa) từ bản build `dist`, đổi sang PNG bằng `sips` và xem: chữ có dấu, ₫, dấu chìm ĐÃ HỦY, bố cục một trang đúng. Chưa làm: mở bằng hai trình xem PDF (Chrome, Preview) và in thử A5 (Notes của story, người dùng làm sau).
 
+- Sửa sau review lượt 2 (follow-up): `PNG.sync.read` chưa đủ chặn logo làm sập tiến trình. Đã tái hiện ba loại PNG pngjs nhận nhưng png-js trong pdfkit ném lỗi trong callback zlib: luồng zlib của IDAT thiếu Adler-32, dữ liệu deflate hỏng mà CRC đúng (pngjs 7 trên Node 24 bỏ qua lỗi zlib và trả byte chưa khởi tạo), PNG interlace rộng ≤ 4 px hợp lệ. `ReceiptsService` giờ dùng `normalizedPng`: chặn ảnh quá 2048 × 2048 điểm ảnh (đọc ở IHDR, trước khi giải mã), giải nén thử luồng IDAT bằng `zlib.inflateSync` của Node (`maxOutputLength` = 9 byte mỗi điểm ảnh), giải mã bằng `pngjs` rồi viết lại thành RGB 8 bit không interlace, alpha trộn lên nền trắng. pdfkit nhúng thẳng loại PNG này (nhánh `finalize()`, không giải nén bất đồng bộ). JPEG giữ nguyên byte. Logo PNG bị bỏ thì ghi `warn`.
+- Kiểm thêm ở scratchpad: PNG 16 bit RGBA, bảng màu + tRNS, xám + alpha, RGB + tRNS, luồng zlib hợp lệ nhưng thiếu dòng đều qua đường mới và pdfmake dựng được; phần thiếu dòng ra điểm ảnh 0, không phải byte bộ nhớ. Logo RGBA có vùng trong suốt và bán trong suốt dựng thành PDF, đổi sang PNG bằng `sips` và xem: nền trắng, màu trộn đúng.
+- Test lượt 2: `test/support/png-images.ts` thêm `crashingPngs` (hai loại CRC đúng), `tinyInterlacedPng`, `blackBitmapPng`, `pngHeader`; sửa chú thích `corruptIdatPng` (CRC sai nên pngjs từ chối ngay ở bước CRC). Unit: logo PNG được viết lại thành RGB không interlace (cả ảnh interlace 4 × 1), biên 2048 × 2048 nhận, 2048 × 2048 + 1024 điểm ảnh bỏ, các loại hỏng bỏ logo và chỉ dựng một lần. E2E: tải lên từng loại hỏng, phiếu 200 không ảnh và request sau vẫn được phục vụ; ảnh interlace 4 × 1 in được logo. Chạy e2e mới với code cũ: Jest treo ở ca đầu tiên (tiến trình test hỏng vì lỗi không bắt được), đã dừng.
+- Sửa sau review lượt 2: `oneLine` gộp cả U+0085 (NEL), ký tự không thuộc `\s` nhưng linebreak của pdfmake coi là ngắt dòng bắt buộc (250 lần `X\u0085` ra 7 trang). Test: ca dài tối đa chạy với `\n` và U+0085, ca gộp khoảng trắng có U+0085.
+
 ## Plan Change Log
 
 - Design Notes `receiptDocument`: thông số khung trang và cỡ chữ đổi như Implementation Notes (lề 20, chữ 9, …) vì ca dài tối đa tràn trang; đây là nhánh "Nếu ca dài tối đa ra 2 trang" của chính Design Notes.
 - Thêm dựng lại không có logo khi ảnh logo hỏng (không có trong plan).
 - Sau review: giải mã thử logo PNG bằng `pngjs` (chuyển sang dependencies) trước khi nhúng; gộp khoảng trắng ở mọi chuỗi người dùng nhập trong `receiptView`.
+
+- Sau review lượt 2: logo PNG không chỉ giải mã thử mà được viết lại thành RGB 8 bit không interlace trên nền trắng sau khi qua giới hạn 2048 × 2048 điểm ảnh và `zlib.inflateSync`; `oneLine` gộp thêm U+0085. Architecture mục 3 (dòng pdfmake) và 6.6 đã sửa theo.
 
 ## Review Triage Log
 
@@ -126,6 +133,13 @@ deferred: []
   - `[high]` `[patch]` Logo PNG có cấu trúc chunk nguyên vẹn nhưng dữ liệu IDAT hỏng (RGBA, xám + alpha, interlace, bảng màu + tRNS) qua được `detectImageType`. Sau đó png-js trong pdfkit giải nén bất đồng bộ và ném lỗi trong callback zlib, nên cả tiến trình API sập ở mỗi lần gọi `GET /orders/:id/receipt.pdf`. Đã tái hiện: PNG RGBA 8×8, IDAT toàn `0xff`, Node thoát với `Z_DATA_ERROR`. Đã sửa: `ReceiptsService.logoDataUrl` giải mã thử bằng `PNG.sync.read` (`pngjs` 7.0.0 chuyển sang dependencies), lỗi thì in không logo. Có unit test, và e2e `corruptIdatPng()` trả 200 không ảnh, request sau vẫn 200.
   - `[low]` `[patch]` Chuỗi người dùng nhập có `\n` (shared chỉ trim, lý do nhập bằng TextArea). pdfmake coi mỗi `\n` là xuống dòng bắt buộc, nên phiếu tràn nhiều trang, trái "một trang khi mọi trường dài tối đa". Đã sửa: `oneLine` (`/\s+/g` → `' '`, trim) cho mọi chuỗi người dùng nhập trong `receiptView`. Test dài tối đa toàn `'X\n'` ra 1 trang; bỏ `oneLine` thì ra 16 trang.
   - `[low]` `[reject]` `toVietnameseWords` đọc số từ 10^12 có nhóm tỷ khác 0 thành "… nghìn tỷ … tỷ" (1.500.000.000.000 → "Một nghìn tỷ năm trăm tỷ đồng"), test `MAX_SAFE_INTEGER` khóa cách đọc đó. Lỗi có thật, nhưng không ai gặp khi dùng: phiếu thu chặn số tiền ở `PLAN_PRICE_MAX` = 1 tỷ, và hàm chưa có nơi gọi nào khác. Sửa phải đổi cách gắn "tỷ" theo khối 9 chữ số mà Design Notes đã chốt, không chỉ sửa một chỗ.
+
+### 2026-12-12 — Review pass (follow-up)
+- verdicts: 3 findings — high 1, medium 1, low 1, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` Bản sửa lượt 1 (`decodesAsPng` bằng `PNG.sync.read`) chưa chặn hết: luồng zlib của IDAT thiếu Adler-32, dữ liệu deflate hỏng mà CRC đúng (pngjs 7 trên Node 24 nuốt lỗi zlib), PNG interlace rộng ≤ 4 px hợp lệ đều qua pngjs rồi làm png-js trong pdfkit ném lỗi trong callback zlib, sập tiến trình API; test cũ dùng `corruptIdatPng` CRC sai nên không chạm bước giải nén. Đã tái hiện cả ba (Node thoát với `unexpected end of file`, `invalid block type`, `Invalid filter algorithm: 200`). Đã sửa: `normalizedPng` kiểm `zlib.inflateSync` của Node, giải mã bằng pngjs rồi viết lại thành RGB 8 bit không interlace trên nền trắng, pdfkit nhúng thẳng không giải nén. Unit + e2e cho từng loại; e2e mới treo khi chạy với code cũ.
+  - `[medium]` `[patch]` Mỗi lần in phiếu giải mã trọn logo PNG đồng bộ, không giới hạn số điểm ảnh: PNG xám 1 bit 8000 × 8000 chỉ 7,8 KB (qua giới hạn 1 MB) làm mỗi request chặn event loop 3 giây và cấp 256 MB. Đã tái hiện. Đã sửa: bỏ logo PNG quá 2048 × 2048 điểm ảnh, đọc ở IHDR trước khi giải mã, kèm `maxOutputLength` cho bước giải nén thử. Logo trong giới hạn vẫn giải mã mỗi request (khoảng 0,3 giây ở 2048 × 2048), chấp nhận cho thao tác in phiếu.
+  - `[low]` `[patch]` `oneLine` dùng `/\s+/g`, không gộp U+0085 (NEL) mà linebreak của pdfmake coi là ngắt dòng bắt buộc, nên trường dài tối đa chứa NEL làm phiếu tràn trang. Đã tái hiện: 250 lần `X\u0085` ra 7 trang, dấu cách ra 1 trang. Sửa trực tiếp: regex `/[\s\u0085]+/g`; test ca dài tối đa với U+0085.
 
 ## Design Notes
 
@@ -195,40 +209,39 @@ return { fileName: `${order.receiptNo ?? order.transferCode}.pdf`, pdf: await re
 
 Status: built
 
-**Tóm tắt:** Phiếu thu PDF A5 tiếng Việt có dấu cho đơn hoàn tất (`GET /orders/:id/receipt.pdf`, theo phạm vi, chỉ đọc). Nội dung theo FR-52, có số tiền bằng chữ (`toVietnameseWords` ở shared). Đơn `VOIDED` in kèm dấu "ĐÃ HỦY" và lý do, giữ số phiếu cũ. Đơn `PENDING` / `CANCELLED` trả 409 `ORDER_NOT_COMPLETED`. Phiếu dựng bằng `pdfmake` 0.2.23 với Roboto nhúng (`apps/api/assets/fonts`, OFL). Logo công ty là PNG / JPEG giải mã được; logo hỏng thì in không logo.
+**Tóm tắt:** Phiếu thu PDF A5 tiếng Việt có dấu cho đơn hoàn tất (`GET /orders/:id/receipt.pdf`, theo phạm vi, chỉ đọc). Nội dung theo FR-52, có số tiền bằng chữ (`toVietnameseWords` ở shared). Đơn `VOIDED` in kèm dấu "ĐÃ HỦY" và lý do, giữ số phiếu cũ. Đơn `PENDING` / `CANCELLED` trả 409 `ORDER_NOT_COMPLETED`. Phiếu dựng bằng `pdfmake` 0.2.23 với Roboto nhúng (`apps/api/assets/fonts`, OFL). Logo JPEG giữ nguyên byte; logo PNG tối đa 2048 × 2048 điểm ảnh, giải nén thử bằng zlib của Node rồi viết lại thành RGB không interlace trên nền trắng, nên pdfkit không giải nén bất đồng bộ; logo hỏng hoặc quá lớn thì in không logo.
 
-**File thay đổi:**
+**File thay đổi (cả story):**
 - `packages/shared/src/money.ts` (+spec): `toVietnameseWords`.
 - `packages/shared/src/{error-codes,messages.vi}.ts` (+spec): `ORDER_NOT_COMPLETED`.
-- `apps/api/src/modules/receipts/` (mới): `ReceiptsService`, `receiptView` / `receiptDocument`, `ReceiptPdfRenderer`, module, 2 spec.
+- `apps/api/src/modules/receipts/` (mới): `ReceiptsService` (kèm `normalizedPng`), `receiptView` / `receiptDocument`, `ReceiptPdfRenderer`, module, 2 spec.
 - `apps/api/src/modules/orders/{orders.controller,orders.module}.ts`: route `receipt.pdf`, import `ReceiptsModule`.
 - `apps/api/assets/fonts/`: Roboto Regular, Medium, `OFL.txt`.
-- `apps/api/package.json`, `pnpm-lock.yaml`:
-  - thêm `pdfmake` 0.2.23;
-  - `pngjs` chuyển sang dependencies;
-  - dev: `@types/pdfmake` 0.2.13, `pdf-parse` 2.4.5.
+- `apps/api/package.json`, `pnpm-lock.yaml`: thêm `pdfmake` 0.2.23; `pngjs` chuyển sang dependencies; dev: `@types/pdfmake` 0.2.13, `pdf-parse` 2.4.5.
 - `apps/api/test/receipts.e2e-spec.ts` (mới); `scope-matrix.e2e-spec.ts` (+3 dòng); `support/{pdf-text.ts,pdf-text-child.mjs,png-images.ts}` (mới); `support/sales-data.ts`.
 - `docs/planning/architecture.md`: mục 3 (bảng phiên bản), 4, 6.6, 7.1.
 - Ticket 12: ghi chú bàn giao (tải PDF bằng blob, nút cho `COMPLETED` / `VOIDED`).
 
-**Review (quick, lượt 1):** 3 phát hiện.
-- Đã sửa 2:
-  - high: logo PNG có dữ liệu IDAT hỏng làm sập tiến trình API;
-  - low: chuỗi có xuống dòng làm phiếu tràn trang.
-- Hoãn 0.
-- Bác bỏ 1 (low): `toVietnameseWords` đọc sai số từ 10^12. Phiếu thu không chạm tới vì số tiền chặn ở 1 tỷ; muốn sửa phải đổi cách gắn "tỷ" theo khối mà Design Notes đã chốt.
+**Lượt này (review follow-up) sửa:** `receipts.service.ts` (`normalizedPng`, `idatStream`, giới hạn điểm ảnh), `receipt-document.ts` (`oneLine` gộp U+0085), hai spec unit, `receipts.e2e-spec.ts`, `test/support/png-images.ts`, `architecture.md` mục 3 và 6.6.
 
-**Đề xuất review tiếp:** `true` (đã sửa 1 high, 0 medium). Rủi ro chưa kiểm: `PNG.sync.read` của pngjs nhận nhưng png-js của pdfkit vẫn ném lỗi bất đồng bộ. Lỗi không bắt được trong callback vẫn làm sập tiến trình, mà test chỉ phủ ca IDAT toàn `0xff`.
+**Review:**
+- Lượt 1 (quick): 3 phát hiện. Sửa 2 (high: logo PNG IDAT hỏng làm sập API; low: xuống dòng làm tràn trang). Bác bỏ 1 (low): `toVietnameseWords` đọc sai số từ 10^12; phiếu thu không chạm tới vì số tiền chặn ở 1 tỷ.
+- Lượt 2 (quick, follow-up): 3 phát hiện, sửa cả 3 (high 1, medium 1, low 1), hoãn 0, bác bỏ 0.
+  - high: ba loại PNG qua được `PNG.sync.read` vẫn làm sập tiến trình qua png-js của pdfkit;
+  - medium: giải mã logo PNG không giới hạn điểm ảnh ở mỗi request (7,8 KB → 256 MB, 3 giây);
+  - low: U+0085 không được gộp, phiếu tràn trang.
 
-**Kiểm thử (sau sửa):**
+**Đề xuất review tiếp:** `false`. Lượt follow-up này có sửa 1 high, nhưng không còn rủi ro chưa kiểm nào gọi tên được. Đường sập (pdfkit giải nén PNG bất đồng bộ) đã bị bỏ hẳn: PNG nhúng vào luôn là RGB 8 bit, không interlace, không tRNS, và pdfkit đi thẳng tới `finalize()` (đã đọc mã pdfkit). Ba loại gây sập, PNG 16 bit, bảng màu + tRNS, xám + alpha, RGB + tRNS và luồng thiếu dòng đều đã chạy thử. Logo trộn alpha đã xem bằng mắt. Đã sửa: high 1, medium 1, low 1.
+
+**Kiểm thử (sau sửa lượt 2):**
 - `pnpm lint`, `pnpm typecheck`: xanh.
-- `pnpm -r --workspace-concurrency=1 test`: shared 455, api 819, admin 401.
-- `test:vn-tz`: 107.
-- Lần `pnpm test` chạy song song trước sửa: admin chỉ lỗi `Test timed out in 5000ms` (máy tải ~25). Chạy lại từng gói thì xanh; story không sửa admin.
-- `pnpm --filter api test:e2e` trên `license_test_s213`: 33 suite, 678 test xanh (ma trận 120, thêm 3).
+- `pnpm test`: shared 455, admin 401, api 827, `test:vn-tz` 107; xanh ngay lần đầu, không cần chạy lại từng gói.
+- `pnpm --filter api test:e2e` trên `license_test_s213`: 33 suite, 681 test xanh. Nhóm `receipts scope-matrix orders-confirm admin-tools`: 190 test xanh.
+- E2E logo mới chạy với `receipts.service.ts` cũ: treo ở ca đầu tiên, đã dừng. Test bắt được lỗi cũ.
 - Build shared + api được. Render từ `dist` ra `%PDF-`.
 - `git status`: không có `uploads/`, không chạm `.claude/worktrees/`.
 
 **Rủi ro còn lại:**
 - Chưa mở bằng hai trình xem PDF và chưa in thử tờ A5 (Notes của story, người dùng làm sau). Phiếu mẫu đã đổi sang PNG và xem ở scratchpad.
 - Bố cục nhỏ hơn Design Notes ban đầu (chữ 9, lề 20) để ca dài tối đa vừa một trang.
+- Logo PNG lớn hơn 2048 × 2048 điểm ảnh không được in (chỉ ghi `warn` ở log server). Trang Cấu hình không báo điều này.

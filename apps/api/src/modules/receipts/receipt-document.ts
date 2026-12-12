@@ -91,10 +91,11 @@ function displayDate(date: Date | null): string {
 /**
  * Chuỗi người dùng nhập, gộp mọi khoảng trắng liên tiếp (kể cả xuống dòng) thành một dấu cách rồi
  * trim: pdfmake 0.2 coi mỗi `\n` trong node `text` là một lần xuống dòng bắt buộc, nên lý do nhiều
- * dòng có thể đẩy phiếu sang trang sau.
+ * dòng có thể đẩy phiếu sang trang sau. U+0085 (NEL) không thuộc `\s` nhưng cũng là ngắt dòng bắt
+ * buộc (UAX #14), nên gộp cùng.
  */
 function oneLine(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
+  return value.replace(/[\s\u0085]+/g, ' ').trim();
 }
 
 /**

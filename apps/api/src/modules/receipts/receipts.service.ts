@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ErrorCode, OrderStatus } from '@license-system/shared';
 import { PNG } from 'pngjs';
@@ -8,6 +9,13 @@ import { detectImageType } from '../files/image-type';
 import { SettingsService } from '../settings/settings.service';
 import { type ReceiptView, receiptDocument, receiptView } from './receipt-document';
 import { ReceiptPdfRenderer } from './receipt-pdf';
+
+/**
+ * Số điểm ảnh tối đa của logo PNG được giải mã (2048 × 2048). Logo in trong khung 56 pt (khoảng 233 px
+ * ở 300 dpi) nên thế là dư; giới hạn chặn file nhỏ mà kích thước ảnh lớn (PNG 1 bit 8000 × 8000 chỉ
+ * khoảng 8 KB) bắt mỗi phiếu thu cấp hàng trăm MB và chặn event loop nhiều giây.
+ */
+const LOGO_MAX_PIXELS = 2048 * 2048;
 
 /** Phiếu thu đã dựng: tên file gợi ý (`PT-….pdf`) và nội dung PDF. */
 export interface ReceiptPdf {
@@ -88,9 +96,8 @@ export class ReceiptsService {
 
   /**
    * Logo công ty dạng data URL. Chỉ nhận byte PNG / JPEG thật (`detectImageType`); file đã mất, khóa
-   * lạ (404 của `readCompanyLogo`) hoặc byte loại khác thì in phiếu không có logo. PNG phải giải mã
-   * trọn vẹn được (`PNG.sync.read`): pdfkit giải nén dữ liệu ảnh PNG bất đồng bộ và ném lỗi trong
-   * callback của zlib, lỗi đó không bắt được và làm sập cả tiến trình API.
+   * lạ (404 của `readCompanyLogo`) hoặc byte loại khác thì in phiếu không có logo. PNG được viết lại
+   * bằng `normalizedPng`; không viết lại được thì cũng in không có logo.
    */
   private async logoDataUrl(): Promise<string | null> {
     let data: Buffer;
@@ -103,22 +110,57 @@ export class ReceiptsService {
       throw err;
     }
     const type = detectImageType(data);
-    if (type !== 'image/png' && type !== 'image/jpeg') {
+    if (type === 'image/jpeg') {
+      return `data:${type};base64,${data.toString('base64')}`;
+    }
+    if (type !== 'image/png') {
       return null;
     }
-    if (type === 'image/png' && !decodesAsPng(data)) {
+    const png = normalizedPng(data);
+    if (png === null) {
+      this.logger.warn('Logo PNG hỏng hoặc quá lớn, in phiếu thu không có logo');
       return null;
     }
-    return `data:${type};base64,${data.toString('base64')}`;
+    return `data:image/png;base64,${png.toString('base64')}`;
   }
 }
 
-/** PNG giải mã đồng bộ được trọn vẹn (cấu trúc chunk, CRC, dữ liệu nén, bộ lọc dòng). */
-function decodesAsPng(data: Buffer): boolean {
+/**
+ * Logo PNG viết lại thành RGB 8 bit, không interlace, kênh alpha trộn lên nền trắng. pdfkit nhúng thẳng
+ * loại PNG này mà không giải nén. Với PNG có alpha, có tRNS bảng màu hoặc interlace, pdfkit giải nén
+ * bất đồng bộ qua png-js và ném lỗi trong callback của zlib (luồng zlib cụt hay hỏng, interlace rộng
+ * ≤ 4 px), lỗi đó không bắt được và làm sập cả tiến trình API. Trả null khi ảnh quá `LOGO_MAX_PIXELS`
+ * (đọc ở IHDR, trước khi giải mã), khi luồng zlib của IDAT hỏng hoặc cụt (`inflateSync` của Node:
+ * `pngjs` 7 trên Node 24 bỏ qua lỗi zlib và trả byte chưa khởi tạo), hoặc khi `pngjs` không giải mã được.
+ */
+function normalizedPng(data: Buffer): Buffer | null {
   try {
-    PNG.sync.read(data);
-    return true;
+    const pixels = data.readUInt32BE(16) * data.readUInt32BE(20);
+    if (pixels === 0 || pixels > LOGO_MAX_PIXELS) {
+      return null;
+    }
+    // Mỗi dòng đã lưu có ít nhất một điểm ảnh: dữ liệu giải nén ≤ 8 byte mỗi điểm ảnh + 1 byte lọc mỗi dòng.
+    inflateSync(idatStream(data), { maxOutputLength: pixels * 9 });
+    return PNG.sync.write(PNG.sync.read(data), { colorType: 2 });
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Dữ liệu nén của mọi chunk IDAT ghép lại; chunk bị cụt thì ném lỗi. */
+function idatStream(data: Buffer): Buffer {
+  const parts: Buffer[] = [];
+  let offset = 8;
+  while (offset + 8 <= data.length) {
+    const length = data.readUInt32BE(offset);
+    const end = offset + 12 + length;
+    if (end > data.length) {
+      throw new Error('Truncated PNG chunk');
+    }
+    if (data.toString('latin1', offset + 4, offset + 8) === 'IDAT') {
+      parts.push(data.subarray(offset + 8, offset + 8 + length));
+    }
+    offset = end;
+  }
+  return Buffer.concat(parts);
 }

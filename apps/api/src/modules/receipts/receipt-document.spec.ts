@@ -210,10 +210,10 @@ describe('receiptView', () => {
         order: order({
           status: OrderStatus.VOIDED,
           voidedAt: VOIDED_AT,
-          voidReason: ' Nhập\n\nnhầm\t ',
+          voidReason: ' Nhập\n\u0085nhầm\t ',
         }),
         customer: { code: ' KH000123\n', fullName: 'Nguyễn\nVăn  B ' },
-        planName: 'Gói\r\n1 tháng',
+        planName: 'Gói\u00851 tháng',
         confirmerName: '\nNhân viên\nA',
         company: {
           name: 'Công ty\nViệt',
@@ -410,11 +410,14 @@ describe('receipt PDF (pdfmake + Roboto)', () => {
     RENDER_TIMEOUT_MS,
   );
 
-  it(
-    'stays on one page when maximum-length fields are full of line breaks',
-    async () => {
-      /** `length` ký tự, cứ hai ký tự lại một `\n` (pdfmake coi mỗi `\n` là một lần xuống dòng). */
-      const broken = (length: number) => 'X\n'.repeat(length / 2);
+  it.each([
+    ['\\n', '\n'],
+    ['U+0085 (NEL)', '\u0085'],
+  ])(
+    'stays on one page when maximum-length fields are full of %s line breaks',
+    async (_name, newline) => {
+      /** `length` ký tự, cứ hai ký tự lại một ngắt dòng (pdfmake coi mỗi ngắt dòng là bắt buộc). */
+      const broken = (length: number) => `X${newline}`.repeat(length / 2);
       const longest = input({
         order: order({
           status: OrderStatus.VOIDED,
@@ -427,7 +430,7 @@ describe('receipt PDF (pdfmake + Roboto)', () => {
         company: {
           name: broken(200),
           address: broken(500),
-          phone: '0\n'.repeat(15),
+          phone: `0${newline}`.repeat(15),
           zalo: broken(100),
         },
       });

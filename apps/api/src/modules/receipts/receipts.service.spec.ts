@@ -1,7 +1,15 @@
 import { type AdminMe, ErrorCode, OrderStatus } from '@license-system/shared';
 import { HttpStatus, Logger } from '@nestjs/common';
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
-import { corruptIdatPng, rgbaPng } from '../../../test/support/png-images';
+import { PNG } from 'pngjs';
+import {
+  blackBitmapPng,
+  corruptIdatPng,
+  crashingPngs,
+  pngHeader,
+  rgbaPng,
+  tinyInterlacedPng,
+} from '../../../test/support/png-images';
 import { AppException } from '../../common/errors/app.exception';
 import { CustomerScopeService } from '../../common/scope/customer-scope.service';
 import type { PrismaService } from '../../prisma/prisma.service';
@@ -239,18 +247,53 @@ describe('ReceiptsService.receiptPdf', () => {
     });
   });
 
-  it.each([
-    ['PNG', PNG_BYTES, 'image/png'],
-    ['JPEG', JPEG_BYTES, 'image/jpeg'],
-  ])('embeds a %s logo as a data URL', async (_name, data, type) => {
-    const readCompanyLogo = jest.fn(async () => ({ data, contentType: type }));
-    const { service, renderedDoc } = setup({ logoKey: 'logos/x.png', readCompanyLogo });
+  it('embeds a JPEG logo as a data URL of its own bytes', async () => {
+    const readCompanyLogo = jest.fn(async () => ({ data: JPEG_BYTES, contentType: 'image/jpeg' }));
+    const { service, renderedDoc } = setup({ logoKey: 'logos/x.jpg', readCompanyLogo });
 
     await service.receiptPdf(ORDER_ID, STAFF_A);
     expect(readCompanyLogo).toHaveBeenCalledTimes(1);
     expect(renderedDoc().images).toEqual({
-      logo: `data:${type};base64,${data.toString('base64')}`,
+      logo: `data:image/jpeg;base64,${JPEG_BYTES.toString('base64')}`,
     });
+  });
+
+  /** Byte PNG của logo đã gửi cho renderer (data URL `image/png`). */
+  function embeddedPng(doc: TDocumentDefinitions): Buffer {
+    const logo = (doc.images as Record<string, string> | undefined)?.logo ?? '';
+    const prefix = 'data:image/png;base64,';
+    expect(logo.startsWith(prefix)).toBe(true);
+    return Buffer.from(logo.slice(prefix.length), 'base64');
+  }
+
+  it.each([
+    ['an RGBA', PNG_BYTES, 8, 8],
+    ['a tiny interlaced', tinyInterlacedPng(), 4, 1],
+  ])(
+    'embeds %s PNG logo rewritten as non-interlaced RGB on white',
+    async (_name, data, width, height) => {
+      const readCompanyLogo = jest.fn(async () => ({ data, contentType: 'image/png' }));
+      const { service, renderedDoc } = setup({ logoKey: 'logos/x.png', readCompanyLogo });
+
+      await service.receiptPdf(ORDER_ID, STAFF_A);
+      const png = embeddedPng(renderedDoc());
+      // pdfkit nhúng thẳng PNG RGB không interlace, không giải nén bất đồng bộ.
+      expect(pngHeader(png)).toEqual({ width, height, colorType: 2, interlace: 0 });
+      // Màu 200 với alpha 200 trộn lên nền trắng.
+      const pixel = PNG.sync.read(png).data.subarray(0, 4);
+      expect([...pixel]).toEqual([212, 212, 212, 255]);
+    },
+  );
+
+  it('embeds a PNG logo of exactly 2048 × 2048 pixels', async () => {
+    const readCompanyLogo = jest.fn(async () => ({
+      data: blackBitmapPng(4096, 1024),
+      contentType: 'image/png',
+    }));
+    const { service, renderedDoc } = setup({ logoKey: 'logos/x.png', readCompanyLogo });
+
+    await service.receiptPdf(ORDER_ID, STAFF_A);
+    expect(pngHeader(embeddedPng(renderedDoc()))).toMatchObject({ width: 4096, height: 1024 });
   });
 
   it('prints without the logo when the logo file is missing (404)', async () => {
@@ -274,16 +317,25 @@ describe('ReceiptsService.receiptPdf', () => {
     expect(renderedDoc().images).toBeUndefined();
   });
 
-  it('prints without the logo, rendering once, when the PNG logo data does not decode', async () => {
-    const readCompanyLogo = jest.fn(async () => ({
-      data: corruptIdatPng(),
-      contentType: 'image/png',
-    }));
+  it.each<[string, Buffer]>([
+    ['has a wrong IDAT CRC', corruptIdatPng()],
+    ...Object.entries(crashingPngs).map(([name, make]): [string, Buffer] => [
+      `has ${name}`,
+      make(),
+    ]),
+    ['is larger than 2048 × 2048 pixels', blackBitmapPng(4097, 1024)],
+    ['is cut inside a chunk', rgbaPng().subarray(0, 40)],
+    ['has no IHDR size', rgbaPng().subarray(0, 20)],
+  ])('prints without the logo, rendering once, when the PNG logo %s', async (_name, data) => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const readCompanyLogo = jest.fn(async () => ({ data, contentType: 'image/png' }));
     const { service, renderer, renderedDoc } = setup({ logoKey: 'logos/x.png', readCompanyLogo });
 
     await expect(service.receiptPdf(ORDER_ID, STAFF_A)).resolves.toMatchObject({ pdf: PDF });
     expect(renderer.render).toHaveBeenCalledTimes(1);
     expect(renderedDoc().images).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it('prints again without the logo when the logo image is corrupt', async () => {
