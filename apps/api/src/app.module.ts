@@ -12,6 +12,7 @@ import { IpThrottlerGuard } from './common/throttle/ip-throttler.guard';
 import { ClockModule } from './common/time/clock';
 import { ConfigModule } from './config/config.module';
 import { AdminAuthModule } from './modules/admin-auth/admin-auth.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { AppVersionsModule } from './modules/app-versions/app-versions.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { ClientAuthModule } from './modules/client-auth/client-auth.module';
@@ -49,6 +50,7 @@ import { PrismaModule } from './prisma/prisma.module';
     OrdersModule,
     VietqrModule,
     AppVersionsModule,
+    AnnouncementsModule,
     LicenseModule,
     ClientAuthModule,
   ],

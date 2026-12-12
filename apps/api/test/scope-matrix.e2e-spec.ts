@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { OrderStatus } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createAdminUser } from './support/admin-users';
+import { createAnnouncement } from './support/announcements';
 import { createAppVersion } from './support/app-versions';
 import { createTestApp } from './support/create-test-app';
 import { createCustomer, createDiscountCode, createOrder, createPlan } from './support/sales-data';
@@ -75,10 +76,21 @@ interface Fixtures {
   appVersion: string;
   /** Phiên bản app đích của DELETE (không được chọn làm bản mới nhất / tối thiểu). */
   appVersionToDelete: string;
+  /** Thông báo app `OWNER` của nhân viên A: đích của GET / PATCH, và DELETE bởi B (404). */
+  announcementA: string;
+  /** Thông báo app `ALL` của ADMIN: ngoài phạm vi của cả hai nhân viên. */
+  announcementAdmin: string;
+  /** Thông báo app `OWNER` của nhân viên A, đích của DELETE bởi A. */
+  announcementToDeleteByA: string;
+  /** Thông báo app `OWNER` của nhân viên B, đích của DELETE bởi admin. */
+  announcementToDeleteByAdmin: string;
 }
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
 const DISCOUNT_CODE = 'SCOPE10';
+
+/** Body tạo thông báo app (Story 3.5); `target` thêm theo dòng. */
+const ANNOUNCEMENT_BODY = { title: 'Thông báo phạm vi', content: 'Dòng 1\nDòng 2', level: 'INFO' };
 
 /** Thông tin đã thu khi xác nhận đơn (Story 2.9). */
 const CONFIRM_BODY = { amountReceived: 100_000, paymentMethod: 'BANK_TRANSFER' };
@@ -369,6 +381,61 @@ const ROWS: ScopeRow[] = [
     { staffA: 403, staffB: 403, admin: 200 },
     { latestVersion: null, minSupportedVersion: null },
   ),
+
+  // Thông báo app (Story 3.5): mọi vai trò, STAFF chỉ thông báo do mình tạo (ngoài phạm vi 404) và
+  // chỉ đối tượng `OWNER` (đối tượng khác 403). Tạo `OWNER` lặp lại được (mỗi lần một thông báo).
+  ...rows('GET', '/api/admin/announcements', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows(
+    'POST',
+    '/api/admin/announcements',
+    { staffA: 201, staffB: 201, admin: 201 },
+    { ...ANNOUNCEMENT_BODY, target: 'OWNER' },
+  ),
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'POST',
+    path: '/api/admin/announcements',
+    role,
+    status: role === 'admin' ? 201 : 403,
+    label: 'ALL',
+    body: { ...ANNOUNCEMENT_BODY, target: 'ALL' },
+  })),
+  ...rows('GET', '/api/admin/announcements/:announcementA', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows(
+    'PATCH',
+    '/api/admin/announcements/:announcementA',
+    { staffA: 200, staffB: 404, admin: 200 },
+    { title: 'Thông báo đã sửa' },
+  ),
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'GET',
+    path: '/api/admin/announcements/:announcementAdmin',
+    role,
+    status: role === 'admin' ? 200 : 404,
+    label: 'của ADMIN',
+  })),
+  // Xóa thành công cho staffA và admin nên mỗi vai trò một dòng với thông báo đích riêng.
+  {
+    method: 'DELETE',
+    path: '/api/admin/announcements/:announcementA',
+    role: 'staffB',
+    status: 404,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/announcements/:announcementToDeleteByA',
+    role: 'staffA',
+    status: 204,
+  },
+  {
+    method: 'DELETE',
+    path: '/api/admin/announcements/:announcementToDeleteByAdmin',
+    role: 'admin',
+    status: 204,
+  },
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -408,6 +475,10 @@ describe('Scope matrix (e2e)', () => {
       discountCodeToDelete,
       appVersion,
       appVersionToDelete,
+      announcementA,
+      announcementAdmin,
+      announcementToDeleteByA,
+      announcementToDeleteByAdmin,
     ] = await Promise.all([
       createAdminUser(prisma, { username: 'scope.target', fullName: 'Nhân viên đích' }),
       createAdminUser(prisma, { username: 'scope.target.delete', fullName: 'Nhân viên sẽ xóa' }),
@@ -421,6 +492,10 @@ describe('Scope matrix (e2e)', () => {
       createDiscountCode(prisma, { code: 'SCOPE-DELETE' }),
       createAppVersion(prisma, { version: '1.2.0' }),
       createAppVersion(prisma, { version: '1.1.0' }),
+      createAnnouncement(prisma, { createdById: actors.staffA.id, target: 'OWNER' }),
+      createAnnouncement(prisma, { createdById: actors.admin.id, target: 'ALL' }),
+      createAnnouncement(prisma, { createdById: actors.staffA.id, target: 'OWNER' }),
+      createAnnouncement(prisma, { createdById: actors.staffB.id, target: 'OWNER' }),
       // Ngân hàng nhận tiền, để route QR của đơn trả 200 (chưa cấu hình thì 409).
       prisma.setting.create({
         data: {
@@ -467,6 +542,10 @@ describe('Scope matrix (e2e)', () => {
       orderToConfirmByAdmin: orderToConfirmByAdmin.id,
       appVersion: appVersion.id,
       appVersionToDelete: appVersionToDelete.id,
+      announcementA: announcementA.id,
+      announcementAdmin: announcementAdmin.id,
+      announcementToDeleteByA: announcementToDeleteByA.id,
+      announcementToDeleteByAdmin: announcementToDeleteByAdmin.id,
     };
   });
 

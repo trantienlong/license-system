@@ -1,5 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { ErrorCode } from '@license-system/shared';
+import {
+  ErrorCode,
+  LICENSE_ANNOUNCEMENT_KEYS,
+  type LicenseAnnouncement,
+} from '@license-system/shared';
 import type { PinoLogger } from 'nestjs-pino';
 import type {
   ClientRejectionRequest,
@@ -9,6 +13,10 @@ import { AppException } from '../../common/errors/app.exception';
 import type { Clock } from '../../common/time/clock';
 import type { SessionEndReason } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
+import type {
+  AnnouncementAudience,
+  AnnouncementsService,
+} from '../announcements/announcements.service';
 import type { AppVersionsService } from '../app-versions/app-versions.service';
 import type { SettingsService } from '../settings/settings.service';
 import { rawPublicKeyBase64 } from './license-key';
@@ -37,7 +45,11 @@ const REQ = {
   ip: '127.0.0.1',
 } as unknown as ClientRejectionRequest;
 
-const CUSTOMER: LicenseCustomer = {
+const OWNER_ID = '5e0a0000-0000-4000-8000-0000000000a1';
+const PLAN_ID = '6f1c0000-0000-4000-8000-0000000000b1';
+
+/** Dòng khách đọc dưới khóa: cột của payload và người phụ trách, gói (Story 3.5). */
+const CUSTOMER: LicenseCustomer & AnnouncementAudience = {
   id: CTX.customerId,
   code: 'KH000123',
   deletedAt: null,
@@ -45,7 +57,19 @@ const CUSTOMER: LicenseCustomer = {
   lockedReason: null,
   expiresAt: new Date('2026-12-20T16:59:59.000Z'),
   isTrial: false,
+  ownerId: OWNER_ID,
+  currentPlanId: PLAN_ID,
 };
+
+/** Thông báo mà `AnnouncementsService.activeFor` trả. */
+const ANNOUNCEMENTS: LicenseAnnouncement[] = [
+  {
+    id: '9c4f0000-0000-4000-8000-000000000001',
+    title: 'Bảo trì',
+    content: 'A\nB',
+    level: 'WARNING',
+  },
+];
 
 interface SessionRow {
   lastHeartbeatAt: Date;
@@ -64,7 +88,7 @@ const NO_VERSIONS: AppUpdateConfig = { latest: null, min: null };
  */
 function setup(
   session: SessionRow | null,
-  customer: LicenseCustomer | null = CUSTOMER,
+  customer: (LicenseCustomer & AnnouncementAudience) | null = CUSTOMER,
   versions: AppUpdateConfig = NO_VERSIONS,
 ) {
   const commands: Command[] = [];
@@ -101,7 +125,11 @@ function setup(
     },
   };
   const prisma = {
-    $transaction: jest.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+    $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => {
+      const result = await fn(tx);
+      commands.push({ kind: 'commit' });
+      return result;
+    }),
   } as unknown as PrismaService;
   const settings = {
     get: jest.fn().mockResolvedValue({
@@ -113,6 +141,11 @@ function setup(
   const appVersions = {
     updateConfig: jest.fn().mockResolvedValue(versions),
   } as unknown as AppVersionsService;
+  const activeFor = jest.fn((args: unknown, now: unknown) => {
+    commands.push({ kind: 'activeFor', args: [args, now] });
+    return Promise.resolve(ANNOUNCEMENTS);
+  });
+  const announcements = { activeFor } as unknown as AnnouncementsService;
   const { privateKey } = generateKeyPairSync('ed25519');
   const signer = new LicenseSigner({
     kid: 'k1',
@@ -122,8 +155,16 @@ function setup(
   const clock: Clock = { now: () => NOW };
   const warn = jest.fn();
   const logger = { setContext: jest.fn(), warn } as unknown as PinoLogger;
-  const service = new LicenseService(prisma, settings, appVersions, signer, clock, logger);
-  return { service, commands, warn, signer, appVersions };
+  const service = new LicenseService(
+    prisma,
+    settings,
+    appVersions,
+    announcements,
+    signer,
+    clock,
+    logger,
+  );
+  return { service, commands, warn, signer, appVersions, activeFor };
 }
 
 function open(minutesAgo: number): SessionRow {
@@ -167,6 +208,8 @@ describe('LicenseService', () => {
       'clientSession.update',
       'device.update',
       'customer.update',
+      'commit',
+      'activeFor',
     ]);
     const upsert = commands[2];
     expect(upsert.sql).toContain('INSERT INTO "UsageDaily"');
@@ -223,6 +266,8 @@ describe('LicenseService', () => {
       'clientSession.update',
       'device.update',
       'customer.update',
+      'commit',
+      'activeFor',
     ]);
     expect(commands[2].args).toMatchObject({ data: { lastHeartbeatAt: NOW } });
   });
@@ -247,6 +292,50 @@ describe('LicenseService', () => {
       nonce: NONCE,
       heartbeatSec: 300,
     });
+  });
+
+  it('selects the owner and plan of the locked customer (Story 3.5)', async () => {
+    const { service, commands } = setup(open(5));
+
+    await service.check(CTX, NONCE, REQ);
+
+    expect(commands[0].sql).toMatch(
+      /^SELECT "id", "code", "deletedAt", "locked", "lockedReason", "expiresAt", "isTrial", "ownerId", "currentPlanId" FROM "Customer"/,
+    );
+  });
+
+  it.each(['check', 'heartbeat'] as const)(
+    '%s reads the active announcements after the commit for the locked owner and plan, at now',
+    async (mode) => {
+      const { service, commands, activeFor } = setup(open(5));
+
+      const { envelope } = await service[mode](CTX, NONCE, REQ);
+
+      expect(activeFor).toHaveBeenCalledTimes(1);
+      const [audience, now, db] = activeFor.mock.calls[0] as unknown as [
+        AnnouncementAudience,
+        Date,
+        unknown,
+      ];
+      expect(audience).toMatchObject({ ownerId: OWNER_ID, currentPlanId: PLAN_ID });
+      expect(now).toEqual(NOW);
+      // Ngoài transaction: không truyền `tx`, gọi sau khi commit.
+      expect(db).toBeUndefined();
+      expect(commands.map((c) => c.kind).slice(-2)).toEqual(['commit', 'activeFor']);
+      const payload = decode(envelope);
+      expect(payload.announcements).toEqual(ANNOUNCEMENTS);
+      expect(Object.keys((payload.announcements as object[])[0]!)).toEqual([
+        ...LICENSE_ANNOUNCEMENT_KEYS,
+      ]);
+    },
+  );
+
+  it('passes a null plan for a customer without a plan', async () => {
+    const { service, activeFor } = setup(open(5), { ...CUSTOMER, currentPlanId: null });
+
+    await service.check(CTX, NONCE, REQ);
+
+    expect(activeFor.mock.calls[0]![0]).toMatchObject({ ownerId: OWNER_ID, currentPlanId: null });
   });
 
   it('carries no update and keeps ACTIVE when no version is configured', async () => {
@@ -320,7 +409,11 @@ describe('LicenseService', () => {
   ])(
     'answers 401 when the session was ended by %s before the lock, without writing',
     async (endReason, code) => {
-      const { service, commands, warn } = setup({ ...open(5), endedAt: NOW, endReason });
+      const { service, commands, warn, activeFor } = setup({
+        ...open(5),
+        endedAt: NOW,
+        endReason,
+      });
 
       let error: unknown;
       try {
@@ -333,6 +426,7 @@ describe('LicenseService', () => {
       expect((error as AppException).getStatus()).toBe(401);
       expect((error as AppException).code).toBe(code);
       expect(commands.map((c) => c.kind)).toEqual(['$queryRaw', '$queryRaw']);
+      expect(activeFor).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toMatchObject({
         event: 'client_request_rejected',

@@ -118,6 +118,25 @@ describe('AuditAction of Story 3.4', () => {
   });
 });
 
+describe('AuditAction of Story 3.5', () => {
+  it('has the announcement actions', () => {
+    expect(AuditAction).toMatchObject({
+      ANNOUNCEMENT_CREATE: 'ANNOUNCEMENT_CREATE',
+      ANNOUNCEMENT_UPDATE: 'ANNOUNCEMENT_UPDATE',
+      ANNOUNCEMENT_ACTIVATE: 'ANNOUNCEMENT_ACTIVATE',
+      ANNOUNCEMENT_DEACTIVATE: 'ANNOUNCEMENT_DEACTIVATE',
+      ANNOUNCEMENT_DELETE: 'ANNOUNCEMENT_DELETE',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      ANNOUNCEMENT_CREATE: 'Tạo thông báo app',
+      ANNOUNCEMENT_UPDATE: 'Sửa thông báo app',
+      ANNOUNCEMENT_ACTIVATE: 'Bật thông báo app',
+      ANNOUNCEMENT_DEACTIVATE: 'Tắt thông báo app',
+      ANNOUNCEMENT_DELETE: 'Xóa thông báo app',
+    });
+  });
+});
+
 describe('AUDIT_ACTION_LABELS', () => {
   it('has a non-empty label for every action and nothing else', () => {
     expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());
@@ -141,6 +160,7 @@ describe('AuditEntityType', () => {
       DISCOUNT_CODE: 'DiscountCode',
       ORDER: 'Order',
       APP_VERSION: 'AppVersion',
+      ANNOUNCEMENT: 'Announcement',
     });
     expect(AUDIT_ENTITY_TYPE_LABELS.Setting).toBe('Cấu hình');
     expect(AUDIT_ENTITY_TYPE_LABELS.Plan).toBe('Gói');
@@ -148,6 +168,7 @@ describe('AuditEntityType', () => {
     expect(AUDIT_ENTITY_TYPE_LABELS.DiscountCode).toBe('Mã giảm giá');
     expect(AUDIT_ENTITY_TYPE_LABELS.Order).toBe('Đơn hàng');
     expect(AUDIT_ENTITY_TYPE_LABELS.AppVersion).toBe('Phiên bản app');
+    expect(AUDIT_ENTITY_TYPE_LABELS.Announcement).toBe('Thông báo app');
   });
 });
 

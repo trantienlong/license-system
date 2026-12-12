@@ -1,3 +1,5 @@
+import type { AnnouncementLevel } from './enums';
+
 /**
  * Trạng thái và payload của envelope license (architecture 8.1, 8.5), dùng chung cho api (xây và ký
  * payload) và tài liệu giao thức của phần mềm. Khác trạng thái hiển thị của web admin
@@ -77,13 +79,26 @@ export const LICENSE_UPDATE_KEYS = [
   'notes',
 ] as const satisfies readonly (keyof LicenseUpdateInfo)[];
 
-/** Một thông báo trong `announcements` (Story 3.5 điền; hiện luôn rỗng). */
+/**
+ * Một thông báo app trong `announcements` (Story 3.5), đúng thứ tự khóa `LICENSE_ANNOUNCEMENT_KEYS`.
+ * Danh sách là các thông báo đang hiệu lực khớp khách (`AnnouncementsService.activeFor`), sắp theo
+ * `startsAt` tăng dần; có ở mọi trạng thái, phần mềm chỉ hiện khi `ACTIVE` / `TRIAL` (Story 4.6).
+ */
 export interface LicenseAnnouncement {
   id: string;
   title: string;
+  /** Nội dung giữ nguyên xuống dòng (`\n`). */
   content: string;
-  level: 'INFO' | 'WARNING';
+  level: AnnouncementLevel;
 }
+
+/** Các khóa của một phần tử `announcements` đúng thứ tự (thứ tự khóa của JSON được ký). */
+export const LICENSE_ANNOUNCEMENT_KEYS = [
+  'id',
+  'title',
+  'content',
+  'level',
+] as const satisfies readonly (keyof LicenseAnnouncement)[];
 
 /**
  * Payload v1 (architecture 8.1). Thời gian là chuỗi ISO-8601 UTC (`toISOString()`). `sessionId`,

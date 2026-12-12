@@ -1,7 +1,9 @@
 import {
   ErrorCode,
+  LICENSE_ANNOUNCEMENT_KEYS,
   LICENSE_PAYLOAD_KEYS,
   LICENSE_UPDATE_KEYS,
+  type LicenseAnnouncement,
   type LicenseLoginRejectionStatus,
   LicenseStatus,
   type LicenseUpdateInfo,
@@ -52,6 +54,22 @@ const CONFIG: AppUpdateConfig = {
   min: '1.2.0',
 };
 
+/** Hai thông báo đang hiệu lực như `AnnouncementsService.activeFor` trả (Story 3.5). */
+const ANNOUNCEMENTS: LicenseAnnouncement[] = [
+  {
+    id: '9c4f0000-0000-4000-8000-000000000001',
+    title: 'Bảo trì',
+    content: 'Tối nay bảo trì.\nDự kiến 30 phút.',
+    level: 'WARNING',
+  },
+  {
+    id: '9c4f0000-0000-4000-8000-000000000002',
+    title: 'Mẫu mới',
+    content: 'Đã có 10 mẫu video mới.',
+    level: 'INFO',
+  },
+];
+
 function customer(overrides: Partial<LicenseCustomer> = {}): LicenseCustomer {
   return {
     id: '6f1c0000-0000-4000-8000-000000000002',
@@ -76,6 +94,7 @@ function build(
     now: NOW,
     nonce: NONCE,
     update: NO_UPDATE,
+    announcements: [],
     ...overrides,
   });
 }
@@ -217,6 +236,33 @@ describe('buildLicensePayload', () => {
     );
   });
 
+  it('carries the announcements it is given as is, keys in order (Story 3.5)', () => {
+    const payload = build({}, { announcements: ANNOUNCEMENTS });
+
+    expect(payload.announcements).toBe(ANNOUNCEMENTS);
+    expect(Object.keys(payload)).toEqual([...LICENSE_PAYLOAD_KEYS]);
+    for (const item of payload.announcements) {
+      expect(Object.keys(item)).toEqual([...LICENSE_ANNOUNCEMENT_KEYS]);
+    }
+    const json = JSON.stringify(payload);
+    expect(json).toContain(
+      '"announcements":[{"id":"9c4f0000-0000-4000-8000-000000000001","title":"Bảo trì","content":"Tối nay bảo trì.\\nDự kiến 30 phút.","level":"WARNING"},',
+    );
+    expect(json.endsWith('"level":"INFO"}]}')).toBe(true);
+  });
+
+  it('carries the announcements whatever the status', () => {
+    const past = new Date(NOW.getTime() - SECOND);
+    for (const c of [
+      { expiresAt: past },
+      { expiresAt: null },
+      { locked: true, lockedReason: 'Nợ' },
+      { deletedAt: past },
+    ]) {
+      expect(build(c, { announcements: ANNOUNCEMENTS }).announcements).toEqual(ANNOUNCEMENTS);
+    }
+  });
+
   it('gives UPDATE_REQUIRED without offline validity when the app is older than the minimum', () => {
     const update = licenseUpdate('1.1.9', CONFIG);
     for (const isTrial of [false, true]) {
@@ -348,6 +394,7 @@ describe('buildLoginRejectionPayload', () => {
         now: NOW,
         nonce: NONCE,
         update: NO_UPDATE,
+        announcements: [],
       },
       status,
     );
@@ -390,7 +437,7 @@ describe('buildLoginRejectionPayload', () => {
     },
   );
 
-  it('keeps the update block it is given, with its status as the error code', () => {
+  it('keeps the update block and announcements it is given, with its status as the error code', () => {
     const update = licenseUpdate('1.1.9', CONFIG);
     for (const status of ['DELETED', 'LOCKED', 'DEVICE_LIMIT', 'TRIAL_USED_ON_DEVICE'] as const) {
       const payload = buildLoginRejectionPayload(
@@ -401,11 +448,14 @@ describe('buildLoginRejectionPayload', () => {
           now: NOW,
           nonce: NONCE,
           update,
+          announcements: ANNOUNCEMENTS,
         },
         status,
       );
       expect(payload).toMatchObject({ status, offlineValidUntil: null, update });
       expect(Object.keys(payload.update)).toEqual([...LICENSE_UPDATE_KEYS]);
+      expect(Object.keys(payload)).toEqual([...LICENSE_PAYLOAD_KEYS]);
+      expect(payload.announcements).toBe(ANNOUNCEMENTS);
     }
   });
 

@@ -22,6 +22,10 @@ import { CLOCK, type Clock } from '../../common/time/clock';
 import { vnDate } from '../../common/time/vnTime';
 import { LoginResult, type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  type AnnouncementAudience,
+  AnnouncementsService,
+} from '../announcements/announcements.service';
 import { AppVersionsService } from '../app-versions/app-versions.service';
 import {
   type AppUpdateConfig,
@@ -60,8 +64,11 @@ interface FoundCustomer {
   passwordHash: string;
 }
 
-/** Dòng khách đọc dưới khóa (`SELECT … FOR UPDATE`), kể cả khách đã xóa mềm. */
-interface LockedCustomer extends LicenseCustomer {
+/**
+ * Dòng khách đọc dưới khóa (`SELECT … FOR UPDATE`), kể cả khách đã xóa mềm. Người phụ trách và gói
+ * cho bộ lọc thông báo của envelope (Story 3.5).
+ */
+interface LockedCustomer extends LicenseCustomer, AnnouncementAudience {
   passwordHash: string;
   maxDevices: number;
   mustChangePassword: boolean;
@@ -91,6 +98,7 @@ export class ClientAuthService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly appVersions: AppVersionsService,
+    private readonly announcements: AnnouncementsService,
     private readonly signer: LicenseSigner,
     private readonly attempts: ClientLoginAttempts,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -196,7 +204,9 @@ export class ClientAuthService implements OnModuleInit {
    *   kết thúc mọi phiên đang mở của khách (`KICKED_BY_NEW_LOGIN`, cả hai chính sách), phiên mới,
    *   `lastLoginAt`, `UsageDaily.sessions += 1`, `LoginEvent` SUCCESS. Trả token và envelope
    *   (`EXPIRED` / `PENDING_PAYMENT` / `UPDATE_REQUIRED` vẫn 200).
-   * Mọi envelope (thành công và kèm lỗi 403) mang cùng khối `update` tính từ `input.appVersion`.
+   * Mọi envelope (thành công và kèm lỗi 403) mang cùng khối `update` tính từ `input.appVersion` và
+   * cùng danh sách thông báo đang hiệu lực (Story 3.5), đọc trong transaction ngay sau khi có `now`
+   * theo người phụ trách, gói của dòng khách đã khóa.
    */
   private async loginLocked(
     tx: Prisma.TransactionClient,
@@ -208,12 +218,13 @@ export class ClientAuthService implements OnModuleInit {
   ): Promise<ClientLoginResponse> {
     const [customer] = await tx.$queryRaw<LockedCustomer[]>`
       SELECT "id", "code", "passwordHash", "deletedAt", "locked", "lockedReason", "expiresAt",
-             "isTrial", "maxDevices", "mustChangePassword"
+             "isTrial", "maxDevices", "mustChangePassword", "ownerId", "currentPlanId"
       FROM "Customer" WHERE "id" = ${found.id}::uuid FOR UPDATE`;
     if (!customer || customer.passwordHash !== found.passwordHash) {
       throw new AppException(HttpStatus.UNAUTHORIZED, ErrorCode.INVALID_CREDENTIALS);
     }
     const now = this.clock.now();
+    const announcements = await this.announcements.activeFor(customer, now, tx);
     const { fingerprint, nonce, appVersion } = input;
     const update = licenseUpdate(appVersion, versions);
     const rejection: LoginRejectionPayloadInput = {
@@ -223,6 +234,7 @@ export class ClientAuthService implements OnModuleInit {
       now,
       nonce,
       update,
+      announcements,
     };
 
     if (customer.deletedAt !== null) {
@@ -353,6 +365,7 @@ export class ClientAuthService implements OnModuleInit {
       now,
       nonce,
       update,
+      announcements,
     });
     return {
       sessionToken,

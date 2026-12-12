@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   AdminRole,
+  AnnouncementLevel,
+  AnnouncementTarget,
   CustomerStatus,
   DiscountType,
   DurationUnit,
@@ -108,5 +110,27 @@ describe('PaymentMethod', () => {
   it('is usable as a type', () => {
     const method: PaymentMethod = PaymentMethod.CASH;
     expect(Object.values(PaymentMethod)).toContain(method);
+  });
+});
+
+describe('AnnouncementLevel', () => {
+  it('has exactly INFO and WARNING, with values equal to keys', () => {
+    expect(AnnouncementLevel).toEqual({ INFO: 'INFO', WARNING: 'WARNING' });
+  });
+
+  it('is usable as a type', () => {
+    const level: AnnouncementLevel = AnnouncementLevel.WARNING;
+    expect(Object.values(AnnouncementLevel)).toContain(level);
+  });
+});
+
+describe('AnnouncementTarget', () => {
+  it('has exactly ALL, PLAN and OWNER, with values equal to keys', () => {
+    expect(AnnouncementTarget).toEqual({ ALL: 'ALL', PLAN: 'PLAN', OWNER: 'OWNER' });
+  });
+
+  it('is usable as a type', () => {
+    const target: AnnouncementTarget = AnnouncementTarget.OWNER;
+    expect(Object.values(AnnouncementTarget)).toContain(target);
   });
 });

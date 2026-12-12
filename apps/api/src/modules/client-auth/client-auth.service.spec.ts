@@ -4,6 +4,8 @@ import {
   type ClientLoginInput,
   ERROR_MESSAGES,
   ErrorCode,
+  LICENSE_ANNOUNCEMENT_KEYS,
+  type LicenseAnnouncement,
   type LicensePayloadV1,
   lockedMessage,
 } from '@license-system/shared';
@@ -13,6 +15,7 @@ import { AppException } from '../../common/errors/app.exception';
 import type { Clock } from '../../common/time/clock';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { rawPublicKeyBase64 } from '../license/license-key';
+import type { AnnouncementsService } from '../announcements/announcements.service';
 import type { AppVersionsService } from '../app-versions/app-versions.service';
 import type { AppUpdateConfig } from '../license/license-payload';
 import { LicenseSigner } from '../license/license-signer';
@@ -39,6 +42,14 @@ const SESSION_ID = 'c0de0000-0000-4000-8000-000000000001';
 const REAL_HASH = '$argon2id$real';
 const DUMMY_HASH = '$argon2id$dummy';
 const PASSWORD = 'matkhau123';
+const OWNER_ID = '5e0a0000-0000-4000-8000-0000000000a1';
+const PLAN_ID = '6f1c0000-0000-4000-8000-0000000000b1';
+
+/** Thông báo mà `AnnouncementsService.activeFor` trả (Story 3.5). */
+const ANNOUNCEMENTS: LicenseAnnouncement[] = [
+  { id: '9c4f0000-0000-4000-8000-000000000001', title: 'Chào', content: 'A\nB', level: 'INFO' },
+  { id: '9c4f0000-0000-4000-8000-000000000002', title: 'Lưu ý', content: 'C', level: 'WARNING' },
+];
 
 const INPUT: ClientLoginInput = {
   username: 'khach1',
@@ -61,6 +72,8 @@ interface LockedRow {
   isTrial: boolean;
   maxDevices: number;
   mustChangePassword: boolean;
+  ownerId: string;
+  currentPlanId: string | null;
 }
 
 function lockedRow(overrides: Partial<LockedRow> = {}): LockedRow {
@@ -75,6 +88,8 @@ function lockedRow(overrides: Partial<LockedRow> = {}): LockedRow {
     isTrial: false,
     maxDevices: 1,
     mustChangePassword: false,
+    ownerId: OWNER_ID,
+    currentPlanId: PLAN_ID,
     ...overrides,
   };
 }
@@ -153,6 +168,9 @@ function setup({
   const appVersions = {
     updateConfig: jest.fn().mockResolvedValue(versions),
   } as unknown as AppVersionsService;
+  const announcements = {
+    activeFor: jest.fn(record('activeFor', ANNOUNCEMENTS)),
+  };
   const { privateKey } = generateKeyPairSync('ed25519');
   const signer = new LicenseSigner({
     kid: 'k1',
@@ -169,12 +187,13 @@ function setup({
     prisma as unknown as PrismaService,
     settings,
     appVersions,
+    announcements as unknown as AnnouncementsService,
     signer,
     realAttempts ?? (attempts as unknown as ClientLoginAttempts),
     clock,
   );
   service.onModuleInit();
-  return { service, prisma, tx, attempts, order };
+  return { service, prisma, tx, attempts, order, announcements };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<AppException> {
@@ -322,6 +341,7 @@ describe('ClientAuthService.login', () => {
     expect(order).toEqual([
       '$transaction:start',
       'tx.$queryRaw',
+      'activeFor',
       '$transaction:end',
       'prisma.loginEvent.create',
     ]);
@@ -347,7 +367,7 @@ describe('ClientAuthService.login', () => {
   });
 
   it('rejects with INVALID_CREDENTIALS when the password changed before the lock', async () => {
-    const { service, prisma, tx, attempts } = setup({
+    const { service, prisma, tx, attempts, announcements } = setup({
       row: lockedRow({ passwordHash: '$argon2id$new' }),
     });
 
@@ -358,6 +378,7 @@ describe('ClientAuthService.login', () => {
     // Mật khẩu đã đúng lúc kiểm: lần thử được xóa khỏi bộ đếm, không tính là sai.
     expectCounted(attempts, { cleared: true });
     expect(tx.clientSession.create).not.toHaveBeenCalled();
+    expect(announcements.activeFor).not.toHaveBeenCalled();
     expect(prisma.loginEvent.create.mock.calls[0][0]).toMatchObject({
       data: { result: 'FAILED', reason: ErrorCode.INVALID_CREDENTIALS },
     });
@@ -583,5 +604,58 @@ describe('ClientAuthService.login update block (Story 3.4)', () => {
       reason: 'Nợ tiền',
       update: UPDATE_FOR_119,
     });
+  });
+});
+
+describe('ClientAuthService.login announcements (Story 3.5)', () => {
+  it('reads the active announcements in the transaction for the locked owner and plan, at now', async () => {
+    const { service, tx, announcements, order } = setup();
+
+    const res = await service.login(INPUT, REQ);
+
+    expect(announcements.activeFor).toHaveBeenCalledTimes(1);
+    expect(announcements.activeFor).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: OWNER_ID, currentPlanId: PLAN_ID }),
+      NOW,
+      tx,
+    );
+    // Ngay sau khi khóa dòng khách và đọc `now`, trước mọi bước khác của transaction.
+    expect(order.slice(0, 3)).toEqual(['$transaction:start', 'tx.$queryRaw', 'activeFor']);
+    const [strings] = tx.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray];
+    expect(strings.join('?').replace(/\s+/g, ' ')).toContain(
+      '"maxDevices", "mustChangePassword", "ownerId", "currentPlanId" FROM "Customer"',
+    );
+    const payload = decode(res.envelope);
+    expect(payload.announcements).toEqual(ANNOUNCEMENTS);
+    for (const item of payload.announcements) {
+      expect(Object.keys(item)).toEqual([...LICENSE_ANNOUNCEMENT_KEYS]);
+    }
+  });
+
+  it('passes a null plan for a customer without a plan', async () => {
+    const { service, announcements } = setup({ row: lockedRow({ currentPlanId: null }) });
+
+    await service.login(INPUT, REQ);
+
+    expect(announcements.activeFor.mock.calls[0]![0]).toMatchObject({
+      ownerId: OWNER_ID,
+      currentPlanId: null,
+    });
+  });
+
+  it.each([
+    ['LOCKED', lockedRow({ locked: true, lockedReason: 'Nợ tiền' })],
+    ['DELETED', lockedRow({ deletedAt: new Date('2026-12-01T00:00:00.000Z') })],
+  ])('carries the same announcements in the envelope of a 403 %s', async (code, row) => {
+    const { service, announcements } = setup({ row });
+
+    const err = await errorOf(service.login(INPUT, REQ));
+
+    expect(err.getStatus()).toBe(403);
+    expect(err.code).toBe(code);
+    expect(announcements.activeFor).toHaveBeenCalledTimes(1);
+    expect(decode(err.details.envelope as { license: string }).announcements).toEqual(
+      ANNOUNCEMENTS,
+    );
   });
 });

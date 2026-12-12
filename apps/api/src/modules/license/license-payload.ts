@@ -1,5 +1,6 @@
 import {
   LICENSE_PAYLOAD_VERSION,
+  type LicenseAnnouncement,
   type LicenseLoginRejectionStatus,
   type LicensePayloadV1,
   type LicenseSettings,
@@ -102,6 +103,12 @@ export interface BuildLicensePayloadInput {
   nonce: string;
   /** Khối `update` (`licenseUpdate`); `update.required` quyết định `UPDATE_REQUIRED`. */
   update: LicenseUpdateInfo;
+  /**
+   * Thông báo đang hiệu lực khớp khách (Story 3.5), lấy bằng
+   * `AnnouncementsService.activeFor({ ownerId, currentPlanId }, now)`; mỗi phần tử đúng thứ tự khóa
+   * `LICENSE_ANNOUNCEMENT_KEYS`. Có ở mọi trạng thái.
+   */
+  announcements: LicenseAnnouncement[];
 }
 
 /**
@@ -111,7 +118,7 @@ export interface BuildLicensePayloadInput {
  *   warnDays` (khách `EXPIRED` cũng có thể `warn`, phần mềm chỉ dùng khi `ACTIVE` / `TRIAL`).
  * - `offlineValidUntil = min(now + offlineGraceHours, expiresAt)` chỉ với `ACTIVE` / `TRIAL` (null
  *   với `UPDATE_REQUIRED`).
- * - `update` như nhận vào (luôn là object, Story 3.4), `announcements: []` (Story 3.5).
+ * - `update` như nhận vào (luôn là object, Story 3.4), `announcements` như nhận vào (Story 3.5).
  */
 export function buildLicensePayload({
   customer,
@@ -120,6 +127,7 @@ export function buildLicensePayload({
   now,
   nonce,
   update,
+  announcements,
 }: BuildLicensePayloadInput): LicensePayloadV1 {
   const status = licenseStatus(customer, now, update.required);
   const { expiresAt } = customer;
@@ -147,7 +155,7 @@ export function buildLicensePayload({
     heartbeatSec: license.heartbeatIntervalMinutes * 60,
     nonce,
     update,
-    announcements: [],
+    announcements,
   };
 }
 
@@ -161,7 +169,8 @@ export type LoginRejectionPayloadInput = Omit<BuildLicensePayloadInput, 'session
  * `buildLicensePayload` (cùng thứ tự khóa `LICENSE_PAYLOAD_KEYS`, gán lại khóa đã có không đổi thứ
  * tự) với `status` bằng mã lỗi, `sessionId`, `deviceId`, `offlineValidUntil` là `null`, `fingerprint`
  * và `nonce` của request; `reason` là lý do khóa chỉ khi `LOCKED`. `expiresAt`, `daysLeft`, `warn` vẫn
- * theo khách (ví dụ `DEVICE_LIMIT` của khách còn hạn); `update` như nhận vào (Story 3.4).
+ * theo khách (ví dụ `DEVICE_LIMIT` của khách còn hạn); `update` (Story 3.4) và `announcements`
+ * (Story 3.5) như nhận vào.
  */
 export function buildLoginRejectionPayload(
   { fingerprint, ...input }: LoginRejectionPayloadInput,

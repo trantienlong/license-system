@@ -1,6 +1,14 @@
 import dayjs from 'dayjs';
 import { describe, expect, it } from 'vitest';
-import { VN_TZ, formatVnDate, formatVnDateTime, vnDateString, vnDay } from './vn-time';
+import {
+  VN_TZ,
+  formatVnDate,
+  formatVnDateTime,
+  vnDateString,
+  vnDay,
+  vnWallClock,
+  vnWallClockToIso,
+} from './vn-time';
 
 describe('vn-time', () => {
   it('runs with the process time zone set to UTC', () => {
@@ -42,6 +50,28 @@ describe('vn-time', () => {
     const day = vnDay(value);
     expect(day.format('YYYY-MM-DD')).toBe(expected);
     expect(day.format('HH:mm')).toBe('00:00');
+  });
+
+  it.each([
+    ['2026-12-12T01:00:00.000Z', '12/12/2026 08:00'],
+    ['2026-12-12T16:59:59.999Z', '12/12/2026 23:59'],
+    ['2026-12-12T17:00:00.000Z', '13/12/2026 00:00'],
+    ['2026-12-12T08:00:00+07:00', '12/12/2026 08:00'],
+  ])('gives the Vietnam wall clock of %s as %s in machine time, and back', (value, expected) => {
+    const day = vnWallClock(value);
+    expect(day.format('DD/MM/YYYY HH:mm')).toBe(expected);
+    expect(vnWallClockToIso(day)).toBe(new Date(value).toISOString());
+  });
+
+  it('keeps seconds and milliseconds through the round trip', () => {
+    const iso = '2026-12-12T01:02:03.456Z';
+    expect(vnWallClock(iso).format('HH:mm:ss.SSS')).toBe('08:02:03.456');
+    expect(vnWallClockToIso(vnWallClock(iso))).toBe(iso);
+    expect(vnWallClockToIso(vnWallClock(new Date(iso)))).toBe(iso);
+  });
+
+  it('reads a picker value at 08:00 on 12/12/2026 as 01:00 UTC', () => {
+    expect(vnWallClockToIso(dayjs('2026-12-12T08:00'))).toBe('2026-12-12T01:00:00.000Z');
   });
 
   it('sets Asia/Ho_Chi_Minh as the default zone and Vietnamese as the dayjs locale', () => {

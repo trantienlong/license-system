@@ -1,10 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  type AnnouncementLevel,
   CustomerStatus,
   ErrorCode,
+  LICENSE_ANNOUNCEMENT_KEYS,
   LICENSE_PAYLOAD_KEYS,
   LICENSE_PAYLOAD_VERSION,
   LICENSE_UPDATE_KEYS,
+  type LicenseAnnouncement,
   type LicenseLoginRejectionStatus,
   type LicensePayloadV1,
   LicenseStatus,
@@ -83,5 +86,14 @@ describe('payload v1', () => {
   it('lists the 6 update keys in the order of architecture 8.1', () => {
     expect(LICENSE_UPDATE_KEYS).toEqual(['required', 'available', 'latest', 'min', 'url', 'notes']);
     expectTypeOf<(typeof LICENSE_UPDATE_KEYS)[number]>().toEqualTypeOf<keyof LicenseUpdateInfo>();
+  });
+
+  it('lists the 4 announcement keys in the order of architecture 8.1 (Story 3.5)', () => {
+    expect(LICENSE_ANNOUNCEMENT_KEYS).toEqual(['id', 'title', 'content', 'level']);
+    expectTypeOf<(typeof LICENSE_ANNOUNCEMENT_KEYS)[number]>().toEqualTypeOf<
+      keyof LicenseAnnouncement
+    >();
+    expectTypeOf<LicenseAnnouncement['level']>().toEqualTypeOf<AnnouncementLevel>();
+    expectTypeOf<LicensePayloadV1['announcements']>().toEqualTypeOf<LicenseAnnouncement[]>();
   });
 });
