@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { iso } from './support/envelope-factory.ts';
 import { flush } from './support/fake-clock.ts';
-import type { Reply } from './support/fake-server.ts';
+import { type Reply, errorReply } from './support/fake-server.ts';
 import { MemoryStore, type SecureStore } from '../src/store.ts';
 import {
   APP_VERSION,
@@ -259,5 +259,114 @@ describe('kết quả cũ sau logout (I/O matrix)', () => {
     expect(await pending).toEqual({ type: 'loginRequired', code: null });
     expect(h.states).toEqual([{ type: 'loginRequired', code: null }]);
     expect((await storeState(h.store)).sessionToken).toBeNull();
+  });
+});
+
+/** Store bọc `MemoryStore`, có thể cho `get` hoặc `delete` ném lỗi (ví dụ FileStore EACCES, ENOSPC). */
+function faultyStore() {
+  const inner = new MemoryStore(loggedInStore());
+  const fail = { get: false, delete: false };
+  const store: SecureStore = {
+    get: (key) => (fail.get ? Promise.reject(new Error('EACCES')) : inner.get(key)),
+    set: (key, value) => inner.set(key, value),
+    delete: (key) => (fail.delete ? Promise.reject(new Error('ENOSPC')) : inner.delete(key)),
+  };
+  return { store, fail };
+}
+
+describe('lỗi store không để app mở (fail-closed)', () => {
+  it('heartbeat nhận 401 mà xóa store lỗi: vẫn phát loginRequired kèm mã, không hẹn tiếp', async () => {
+    const { store, fail } = faultyStore();
+    const h = createHarness({ store });
+    h.server.reply(h.server.license(k1), errorReply(401, 'SESSION_REVOKED'));
+    expect(await h.client.gate()).toMatchObject({ type: 'open', offline: false });
+    await h.client.startHeartbeat();
+
+    fail.delete = true;
+    await h.clock.advance(300_000);
+    expect(h.server.requests.at(-1)?.path).toBe('/license/heartbeat');
+    expect(h.states.at(-1)).toEqual({ type: 'loginRequired', code: 'SESSION_REVOKED' });
+    expect(h.clock.pending()).toEqual([]);
+  });
+
+  it('gate() nhận 401 mà xóa store lỗi: phát loginRequired rồi ném lỗi store', async () => {
+    const { store, fail } = faultyStore();
+    const h = createHarness({ store });
+    h.server.reply(errorReply(401, 'DEVICE_REVOKED'));
+    fail.delete = true;
+    await expect(h.client.gate()).rejects.toThrow('ENOSPC');
+    expect(h.states).toEqual([{ type: 'loginRequired', code: 'DEVICE_REVOKED' }]);
+  });
+
+  it('getAccount nhận 401 mà xóa store lỗi: vẫn phát loginRequired kèm mã', async () => {
+    const { store, fail } = faultyStore();
+    const h = createHarness({ store });
+    h.server.reply(errorReply(401, 'PASSWORD_RESET'));
+    fail.delete = true;
+    await expect(h.client.getAccount()).rejects.toThrow('ENOSPC');
+    expect(h.states).toEqual([{ type: 'loginRequired', code: 'PASSWORD_RESET' }]);
+  });
+
+  it('logout() mà xóa store lỗi: vẫn phát loginRequired và gửi POST /auth/logout, rồi ném lỗi', async () => {
+    const { store, fail } = faultyStore();
+    const h = createHarness({ store });
+    h.server.reply({ kind: 'http', status: 204 });
+    fail.delete = true;
+    await expect(h.client.logout()).rejects.toThrow('ENOSPC');
+    expect(h.states).toEqual([{ type: 'loginRequired', code: null }]);
+    expect(h.server.requests.map((r) => [r.method, r.path])).toEqual([['POST', '/auth/logout']]);
+  });
+
+  it('gate() lỗi store khi đang mở có heartbeat: phát noConnection NETWORK, tắt heartbeat, ném lỗi', async () => {
+    const { store, fail } = faultyStore();
+    const h = createHarness({ store });
+    h.server.reply(h.server.license(k1));
+    expect(await h.client.gate()).toMatchObject({ type: 'open', offline: false });
+    await h.client.startHeartbeat();
+    expect(h.clock.pending()).toEqual([{ delay: 300_000, remaining: 300_000 }]);
+
+    fail.get = true;
+    await expect(h.client.gate()).rejects.toThrow('EACCES');
+    expect(h.states.at(-1)).toEqual({ type: 'noConnection', reason: 'NETWORK' });
+    expect(h.clock.pending()).toEqual([]);
+    expect(h.server.requests).toHaveLength(1);
+  });
+});
+
+describe('gate() bị thay thế (lần mới hơn bắt đầu khi lần trước đang bay)', () => {
+  it('lần cũ trả kết quả của lần mới nhất, kể cả trước lần phát đầu tiên; chỉ phát một lần', async () => {
+    const h = createHarness({ initial: loggedInStore() });
+    const releases: (() => void)[] = [];
+    const held =
+      (reply: ReturnType<typeof h.server.license>) =>
+      async (request: Parameters<typeof reply>[0]): Promise<Reply> => {
+        await new Promise<void>((resolve) => releases.push(resolve));
+        return reply(request);
+      };
+    h.server.reply(
+      held(h.server.license(k1)),
+      held(h.server.license(k1, { status: 'LOCKED', reason: 'Nợ phí' })),
+    );
+    const first = h.client.gate();
+    await flush();
+    const second = h.client.gate();
+    await flush();
+    expect(h.server.requests).toHaveLength(2);
+
+    let firstResult: unknown = null;
+    void first.then((state) => {
+      firstResult = state;
+    });
+    releases[0]?.();
+    await flush();
+    // Lần đầu đã bị thay thế: chưa trả `loginRequired` khởi tạo, chờ kết quả của lần mới nhất.
+    expect(firstResult).toBeNull();
+    expect(h.states).toEqual([]);
+
+    releases[1]?.();
+    const locked = { type: 'locked', status: 'LOCKED', reason: 'Nợ phí' };
+    expect(await second).toEqual(locked);
+    expect(await first).toEqual(locked);
+    expect(h.states).toEqual([locked]);
   });
 });

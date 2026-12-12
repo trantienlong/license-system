@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { LicenseClientError } from '../src/errors.ts';
-import { MemoryStore } from '../src/store.ts';
+import { MemoryStore, type SecureStore } from '../src/store.ts';
 import { flipChar, iso, signPayload, tamperLicense } from './support/envelope-factory.ts';
+import { flush } from './support/fake-clock.ts';
 import { errorReply } from './support/fake-server.ts';
 import {
   APP_SALT,
@@ -329,5 +330,40 @@ describe('login: lỗi (TCCN 2)', () => {
     h.server.reply(errorReply(400, 'VALIDATION_ERROR', { fields }));
     const error = await loginError(h.client.login('a', ''));
     expect(error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, details: { fields } });
+  });
+});
+
+describe('login bị thay thế giữa chừng', () => {
+  it('logout() trong lúc login đang lưu: login không báo thành công, store rỗng, chỉ phát loginRequired', async () => {
+    const inner = new MemoryStore();
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store: SecureStore = {
+      get: (key) => inner.get(key),
+      set: async (key, value) => {
+        await hold;
+        await inner.set(key, value);
+      },
+      delete: (key) => inner.delete(key),
+    };
+    const h = createHarness({ store });
+    h.server.reply(h.server.login(k1));
+    const login = h.client.login('khach01', 'MatKhau#1');
+    await flush();
+    const logout = h.client.logout();
+    release();
+
+    const result = await login;
+    await logout;
+    expect(result.state.type).toBe('loginRequired');
+    expect(result.mustChangePassword).toBe(false);
+    expect(h.states).toEqual([{ type: 'loginRequired', code: null }]);
+    expect(await storeState(h.store)).toEqual({
+      sessionToken: null,
+      envelope: null,
+      lastServerTime: null,
+    });
   });
 });

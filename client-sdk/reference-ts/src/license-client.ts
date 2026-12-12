@@ -129,8 +129,11 @@ const defaultTimers: Timers = {
  * Client tham chiếu của giao thức license (architecture 8.3). Một instance là "một lần chạy" của
  * app: mốc đồng hồ đơn điệu chỉ giữ trong bộ nhớ instance.
  *
- * Mọi lần đánh giá (gate, heartbeat, thử lại, login, logout) phát đúng một trạng thái qua
- * `onStateChange`, kể cả khi trùng trạng thái trước. Store chỉ giữ ba khóa `STORE_KEY`.
+ * Mỗi lần đánh giá còn hiện hành (gate, heartbeat, thử lại, login, logout) phát đúng một trạng
+ * thái qua `onStateChange`, kể cả khi trùng trạng thái trước. Lần bị thay thế giữa chừng (một lần
+ * đánh giá mới hơn đã bắt đầu, hoặc phiên đã đổi) không ghi store và không phát: `gate()` khi đó
+ * trả kết quả của lần mới nhất, hoặc trạng thái đã phát gần nhất. `onStateChange` là nguồn sự thật.
+ * Store chỉ giữ ba khóa `STORE_KEY`.
  */
 export class LicenseClient {
   readonly #apiUrl: string;
@@ -158,6 +161,8 @@ export class LicenseClient {
   #timerEpoch = 0;
   /** Số thứ tự của lần đánh giá check / heartbeat mới nhất: kết quả của lần cũ hơn bị bỏ. */
   #evaluationSeq = 0;
+  /** Lần đánh giá mới nhất: lần cũ hơn bị thay thế trả kết quả của nó. */
+  #latest: { seq: number; result: Promise<LicenseState> } | null = null;
   #heartbeatOn = false;
   #timer: { handle: unknown } | null = null;
   #storeQueue: Promise<unknown> = Promise.resolve();
@@ -191,7 +196,8 @@ export class LicenseClient {
    * `POST /auth/login` (architecture 7.2, 7.3). Thành công: xác minh envelope (chữ ký, `nonce` vừa
    * gửi, dấu vân tay, `status` của check), lưu token, envelope, `lastServerTime`, đặt mốc đồng hồ,
    * phát `mustChangePassword` nếu cờ bật, không thì trạng thái theo envelope. Thất bại: ném
-   * `LicenseClientError`, không ghi gì vào store.
+   * `LicenseClientError`, không ghi gì vào store. Bị thay thế giữa chừng (đăng xuất, đăng nhập
+   * khác) thì không lưu, không phát, trả trạng thái đã phát gần nhất.
    */
   async login(username: string, password: string): Promise<LoginResult> {
     const fingerprint = await this.#fingerprint();
@@ -242,21 +248,23 @@ export class LicenseClient {
       payload,
       body.sessionToken,
     );
+    if (!committed || generation !== this.#generation) {
+      return { state: this.#current, mustChangePassword: false };
+    }
     const state = this.#route(payload, false, null);
     const mustChangePassword = body.mustChangePassword;
-    if (committed && generation === this.#generation) {
-      this.#emit(mustChangePassword ? { type: 'mustChangePassword' } : state);
-    }
+    this.#emit(mustChangePassword ? { type: 'mustChangePassword' } : state);
     return { state, mustChangePassword };
   }
 
   /**
    * License gate (architecture 8.3 `licenseGate()`): `POST /license/check`. Hủy hẹn giờ đang chờ
-   * trước khi gọi; phát và trả trạng thái.
+   * trước khi gọi; phát và trả trạng thái. Lỗi store hay nguồn ID máy: phát `noConnection NETWORK`
+   * rồi ném lỗi.
    */
   async gate(): Promise<LicenseState> {
     this.#cancelTimer();
-    return this.#evaluate(CHECK_PATH);
+    return this.#run(CHECK_PATH);
   }
 
   /**
@@ -322,15 +330,15 @@ export class LicenseClient {
    */
   async logout(): Promise<void> {
     const token = await this.#store.get(STORE_KEY.SESSION_TOKEN);
-    await this.#clearLocal();
-    this.#emit({ type: 'loginRequired', code: null });
-    if (token === null) {
-      return;
-    }
     try {
-      await this.#send('POST', '/auth/logout', { token });
-    } catch {
-      // Bỏ qua: phiên phía server sẽ bị đá ở lần đăng nhập sau hoặc do Admin.
+      await this.#clearLocal();
+    } finally {
+      // Xóa store lỗi vẫn phát `loginRequired` và báo server, rồi mới ném lỗi xóa.
+      this.#emit({ type: 'loginRequired', code: null });
+      if (token !== null) {
+        // Bỏ qua lỗi: phiên phía server sẽ bị đá ở lần đăng nhập sau hoặc do Admin.
+        await this.#send('POST', '/auth/logout', { token }).catch(() => undefined);
+      }
     }
   }
 
@@ -346,17 +354,17 @@ export class LicenseClient {
    * - `200` xác minh được → lưu envelope, `lastServerTime = max`, đặt mốc, `route(p)`;
    * - còn lại (200 không xác minh được, `400`, `404`, `3xx`, `403` khác, body hỏng) →
    *   `noConnection INVALID_RESPONSE`, không offline, không ghi store.
-   * Kết quả bị bỏ (không ghi store, không phát, không hẹn; trả trạng thái hiện hành) khi phiên đã
-   * bị xóa (logout, 401, đăng nhập mới giữa chừng) hoặc một lần đánh giá khác đã bắt đầu sau nó
-   * (ví dụ `gate()` trong lúc heartbeat đang bay).
+   * Kết quả bị bỏ (không ghi store, không phát, không hẹn; trả `null`) khi phiên đã bị xóa
+   * (logout, 401, đăng nhập mới giữa chừng) hoặc một lần đánh giá khác đã bắt đầu sau nó (ví dụ
+   * `gate()` trong lúc heartbeat đang bay). Chỉ gọi qua `#run`.
    */
-  async #evaluate(path: string, seq = this.#nextEvaluation()): Promise<LicenseState> {
+  async #evaluate(path: string, seq: number): Promise<LicenseState | null> {
     const generation = this.#generation;
     const epoch = this.#timerEpoch;
     const isCurrent = () => generation === this.#generation && seq === this.#evaluationSeq;
     const token = await this.#store.get(STORE_KEY.SESSION_TOKEN);
     if (!isCurrent()) {
-      return this.#current;
+      return null;
     }
     if (token === null) {
       return this.#finish(isCurrent, epoch, { type: 'loginRequired', code: null });
@@ -366,17 +374,23 @@ export class LicenseClient {
     const nonce = randomNonce(this.#randomBytes);
     const outcome = await this.#send('POST', path, { token, body: { nonce } });
     if (!isCurrent()) {
-      return this.#current;
+      return null;
     }
 
     if (outcome.kind === 'network' || outcome.status === 429 || isServerError(outcome.status)) {
       return this.#finish(isCurrent, epoch, await this.#offlineState(fingerprint));
     }
     if (outcome.status === 401) {
-      const code = apiErrorOf(outcome.body)?.code ?? null;
-      await this.#clearLocal();
-      const state: LicenseState = { type: 'loginRequired', code };
-      this.#emit(state);
+      const state: LicenseState = {
+        type: 'loginRequired',
+        code: apiErrorOf(outcome.body)?.code ?? null,
+      };
+      try {
+        await this.#clearLocal();
+      } finally {
+        // Xóa store lỗi vẫn phát `loginRequired` (không để app mở), rồi mới ném lỗi xóa.
+        this.#emit(state);
+      }
       return state;
     }
     if (outcome.status === 403 && apiErrorOf(outcome.body)?.code === 'MUST_CHANGE_PASSWORD') {
@@ -392,7 +406,7 @@ export class LicenseClient {
       });
       if (payload !== null && isEnvelopeShape(envelope)) {
         if (!(await this.#commit(isCurrent, envelope, payload))) {
-          return this.#current;
+          return null;
         }
         return this.#finish(isCurrent, epoch, this.#route(payload, false, null));
       }
@@ -400,10 +414,36 @@ export class LicenseClient {
     return this.#finish(isCurrent, epoch, { type: 'noConnection', reason: 'INVALID_RESPONSE' });
   }
 
-  /** Cấp số thứ tự cho một lần đánh giá mới (mọi lần cũ hơn đang bay trở thành lỗi thời). */
-  #nextEvaluation(): number {
+  /**
+   * Chạy một lần đánh giá mới (`gate()`, heartbeat, thử lại offline); mọi lần cũ hơn đang bay trở
+   * thành lỗi thời. Lần bị thay thế trả kết quả của lần mới nhất (không có lần mới hơn, ví dụ phiên
+   * vừa bị xóa: trạng thái đã phát gần nhất). Lỗi store hay nguồn ID máy mà chưa bị thay thế thì
+   * phát `noConnection NETWORK` (tắt heartbeat, không hẹn tiếp: không để app mở mãi) rồi ném lại.
+   */
+  #run(path: string): Promise<LicenseState> {
+    const generation = this.#generation;
+    const epoch = this.#timerEpoch;
     this.#evaluationSeq += 1;
-    return this.#evaluationSeq;
+    const seq = this.#evaluationSeq;
+    const isCurrent = () => generation === this.#generation && seq === this.#evaluationSeq;
+    const result = this.#evaluate(path, seq).then(
+      (state) => state ?? this.#superseded(seq),
+      (error: unknown) => {
+        this.#finish(isCurrent, epoch, { type: 'noConnection', reason: 'NETWORK' });
+        throw error;
+      },
+    );
+    this.#latest = { seq, result };
+    return result;
+  }
+
+  /** Kết quả cho lần đánh giá `seq` đã bị thay thế. */
+  #superseded(seq: number): LicenseState | Promise<LicenseState> {
+    const latest = this.#latest;
+    if (latest !== null && latest.seq > seq) {
+      return latest.result.catch(() => this.#current);
+    }
+    return this.#current;
   }
 
   /**
@@ -521,10 +561,10 @@ export class LicenseClient {
     });
   }
 
-  /** Phát trạng thái và hẹn giờ theo kết quả, trừ khi kết quả không còn hiện hành (khi đó trả trạng thái hiện hành). */
-  #finish(isCurrent: () => boolean, epoch: number, state: LicenseState): LicenseState {
+  /** Phát trạng thái và hẹn giờ theo kết quả, trừ khi kết quả không còn hiện hành (khi đó trả `null`). */
+  #finish(isCurrent: () => boolean, epoch: number, state: LicenseState): LicenseState | null {
     if (!isCurrent()) {
-      return this.#current;
+      return null;
     }
     this.#emit(state);
     if (epoch === this.#timerEpoch) {
@@ -567,15 +607,8 @@ export class LicenseClient {
         return;
       }
       this.#timer = null;
-      const generation = this.#generation;
-      const epoch = this.#timerEpoch;
-      const seq = this.#nextEvaluation();
-      const isCurrent = () => generation === this.#generation && seq === this.#evaluationSeq;
-      this.#evaluate(kind === 'heartbeat' ? HEARTBEAT_PATH : CHECK_PATH, seq).catch(() => {
-        // Lỗi store hay nguồn ID máy trong lần chạy nền: không được để app mở mãi (fail-open), nên
-        // phát `noConnection NETWORK` (tắt heartbeat, không hẹn tiếp) trừ khi đã bị thay thế.
-        this.#finish(isCurrent, epoch, { type: 'noConnection', reason: 'NETWORK' });
-      });
+      // Lỗi đã được phát thành `noConnection NETWORK` trong `#run`; không ai chờ lần chạy nền.
+      this.#run(kind === 'heartbeat' ? HEARTBEAT_PATH : CHECK_PATH).catch(() => undefined);
     }, delayMs);
     this.#timer = timer;
   }
@@ -712,8 +745,12 @@ export class LicenseClient {
       return outcome.body;
     }
     if (status === 401 && generation === this.#generation) {
-      await this.#clearLocal();
-      this.#emit({ type: 'loginRequired', code: apiErrorOf(outcome.body)?.code ?? null });
+      try {
+        await this.#clearLocal();
+      } finally {
+        // Xóa store lỗi vẫn phát `loginRequired`, rồi mới ném lỗi xóa.
+        this.#emit({ type: 'loginRequired', code: apiErrorOf(outcome.body)?.code ?? null });
+      }
     }
     throw this.#httpError(status, outcome.body);
   }
