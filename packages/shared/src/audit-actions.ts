@@ -102,6 +102,7 @@ export const AuditAction = {
    * được tính doanh số, tỉ lệ hoa hồng (FR-106).
    */
   ORDER_VOID: 'ORDER_VOID',
+  /**
    * Admin thêm phiên bản app (Story 3.4). Các hành động `APP_VERSION_*` có `entityType`
    * `AppVersion`; `after` của tạo và `before` của xóa là phiên bản như API trả về (`releasedAt` ISO).
    * Chọn bản mới nhất / tối thiểu ghi `SETTINGS_UPDATE` với `entityId` `app`.
