@@ -60,9 +60,12 @@ title = "Thùng rác, bảo mật & triển khai"
 description = "Thùng rác, gia cố bảo mật, Docker production, sao lưu, nghiệm thu (Story 7.5 nghiệm thu màn hình phần mềm sau Epic 4)."
 covers = ["R7"]
 after = [
-  { epic = 5, needs = "toàn bộ endpoint thông báo để rà soát bảo mật và nghiệm thu" },
-  { epic = 6, needs = "toàn bộ endpoint thống kê và xuất Excel để rà soát bảo mật và nghiệm thu" },
-  { epic = 4, needs = "client tham chiếu (Story 4.1) cho Story 7.4; màn hình phần mềm (Story 4.2–4.6) cho Story 7.5" },
+  { epic = 1, needs = "xóa mềm nhân viên (Story 1.10) cho Story 7.1; toàn bộ endpoint auth, cấu hình, nhật ký, nhân viên để rà soát bảo mật (Story 7.2)" },
+  { epic = 2, needs = "xóa mềm khách, gói, mã giảm giá, includeDeleted, ảnh biên lai (Story 2.2, 2.3, 2.5, 2.6, 2.9) cho Story 7.1; toàn bộ endpoint khách, đơn, gói, mã giảm giá cho Story 7.2" },
+  { epic = 3, needs = "phiên, thiết bị, ClientSessionGuard, xóa mềm thông báo app (Story 3.2, 3.3, 3.5) cho Story 7.1; toàn bộ Client API cho Story 7.2; cli generate-keys (Story 3.1) cho Story 7.3" },
+  { epic = 5, needs = "quan hệ Notification.customer (Story 5.2) cho Story 7.1; toàn bộ endpoint thông báo và WebSocket để rà soát bảo mật và nghiệm thu" },
+  { epic = 6, needs = "ExportService (Story 6.1) cho Story 7.1; toàn bộ endpoint thống kê và xuất Excel để rà soát bảo mật và nghiệm thu" },
+  { epic = 4, needs = "client tham chiếu (Story 4.1) cho Story 7.4 và bước trên VPS của Story 7.3; màn hình phần mềm (Story 4.2–4.6) cho Story 7.5" },
 ]
 
 [[epic]]

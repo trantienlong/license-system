@@ -1,0 +1,69 @@
+# Epic 7 (epics.md › Epic 7): 5 story lấy nguyên tên, ranh giới và TCCN. id = số story trong epics.md (ref 7.2 = Story 7.2).
+# Thứ tự bảng = thứ tự build: 7.1 → 7.2 → 7.3 → 7.4 → 7.5 (xem Decision 2026-12-10 ở Notes của epic).
+# 7.3 và 7.5 là hitl (cần người): build không người giám sát bỏ qua hai ticket này; 7.4 không chờ 7.3.
+# Không đặt plan_checkpoint / done_checkpoint (người dùng yêu cầu build không người giám sát).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Thùng rác"
+description = "Admin và nhân viên mở trang Thùng rác thấy bản ghi đã xóa mềm theo loại (nhân viên chỉ thấy khách của mình), khôi phục nguyên trạng, và Admin xóa vĩnh viễn (khách xóa kèm đơn, thiết bị, phiên, sự kiện đăng nhập, sử dụng; nhật ký giữ lại). Danh sách nhận format=xlsx bằng ExportService của Story 6.1; Story 7.2 đưa các route thùng rác vào kiểm thử bảo mật."
+verify = "E2E: nhân viên B gọi GET /trash?type=customer không thấy khách của A, khôi phục khách của A nhận 404; khôi phục khách giữ hạn và thiết bị, token phiên cũ gọi check nhận 401 SESSION_REVOKED; username đã bị khách khác dùng thì 409 USERNAME_TAKEN; ADMIN xóa vĩnh viễn khách có đơn thì đơn, thiết bị, phiên, LoginEvent, UsageDaily mất trong một transaction còn AuditLog giữ nguyên; STAFF gọi DELETE nhận 403. Vitest: STAFF chỉ thấy danh sách khách, không có nút Xóa vĩnh viễn."
+covers = ["R1"]
+after = ["1.10", "2.2", "2.3", "2.5", "2.6", "2.9", "3.2", "3.3", "3.5", "5.2", "6.1"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 1, 2, 3.12, 5", "architecture — docs/planning/architecture.md mục 5, 6.3, 7, 7.1 (Thùng rác), 7.4, 8.5", "prd — docs/planning/PRD.md mục 3, 5.13 (FR-120), 5.14 (FR-125, FR-126)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Gia cố bảo mật"
+description = "Mọi endpoint của API (Epic 1–6 và các route thùng rác của Story 7.1) được rà soát và có test bảo mật tự động: ma trận phạm vi phủ mọi route, đầu vào sai không gây 500, SQL injection, upload sai loại, refresh token tái sử dụng, log không chứa bí mật, rate limit và khóa đăng nhập theo IP client sau Caddy thật; NFR-11 (đồng thời) được rà lại; ba việc bảo mật còn treo của Epic 1 được xử lý. Story tạo docker/Caddyfile (proxy, CSP, header) mà Story 7.3 dùng lại cho production."
+verify = "Test liệt kê route báo 0 route thiếu dòng ma trận; bộ test bảo mật xanh; pnpm audit --audit-level high sạch hoặc mỗi lỗ hổng còn lại có lý do trong Dev Notes; qua Caddy chạy trong Docker, client thứ nhất bị khóa đăng nhập còn client thứ hai (IP khác) đăng nhập được và X-Forwarded-For giả không né được khóa; trang admin qua Caddy có Content-Security-Policy."
+covers = ["R2"]
+after = [1, "epic-platform-admin-users", "epic-customers-orders-activation", "epic-license-api", "epic-web-notifications", "epic-stats-reports"]
+hitl = false
+risk = "high"
+references = ["design — docs/planning/ux-design.md mục 3.12 (Cấu hình › SMTP)", "architecture — docs/planning/architecture.md mục 1, 7, 7.1, 7.2, 8.5, 11, 12, 13", "prd — docs/planning/PRD.md mục 3, 5.1 (FR-04, FR-05), 5.7 (FR-76), 5.15 (FR-133), 6 (NFR-01, NFR-09, NFR-11)", "deferred — _bmad-output/initiative-license-system/deferred-work.md (mục 2, 4)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Đóng gói và triển khai production"
+description = "Dockerfile, docker-compose.yml, container sao lưu và docs/VAN-HANH.md cho phép chạy toàn hệ thống trên VPS với HTTPS, api tự migrate khi khởi động và /api/health kiểm tra DB; Caddyfile lấy từ Story 7.2. Một người làm bước trên VPS thật (domain, DNS, HTTPS Let's Encrypt, khôi phục thử, đo tải) vì cần VPS và domain chưa chốt (PRD mục 8 câu 4)."
+verify = "Máy dev: docker compose build và up với domain localhost, migrate tự chạy, /api/health báo DB và trả 503 khi DB tắt, chạy tay backup ra file dump và file nén uploads, giữ đúng 14 bản, script khôi phục đưa DB và uploads mới về đúng dữ liệu. Trên VPS (người làm): docker compose up -d với domain thật, HTTPS hợp lệ, đăng nhập web admin và client tham chiếu qua HTTPS, đo p95 check / heartbeat dưới 300 ms mà không có 429."
+covers = ["R3"]
+after = [2, "3.1", "4.1"]
+hitl = true
+risk = "high"
+references = ["architecture — docs/planning/architecture.md mục 1, 3, 8.2, 11, 12", "prd — docs/planning/PRD.md mục 6 (NFR-01, NFR-02, NFR-03, NFR-09, NFR-10), 8 (câu 4)"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Kiểm thử tổng và nghiệm thu"
+description = "Kịch bản e2e toàn trình (tạo nhân viên → khách chờ thanh toán → QR → xác nhận → client tham chiếu đăng nhập, qua gate → khóa → chặn ở heartbeat → mở khóa → hết hạn giả lập → EXPIRED → gia hạn → dùng lại) chạy xanh với API thật và client tham chiếu của Story 4.1. Bảng truy vết PRD mục 7 trong docs/NGHIEM-THU.md có test hoặc bước nghiệm thu cho mọi mục trừ phần màn hình phần mềm (Story 7.5 ghi tiếp), dẫn lại test của Story 7.1 (D9) và 7.2 (các dòng B) thay vì viết lại, và không còn lỗi mức nghiêm trọng mở."
+verify = "Lệnh e2e của kịch bản xanh với TZ=UTC; docs/NGHIEM-THU.md có mọi mục của PRD mục 7, mỗi mục trỏ tới test có thật (file và tên test) hoặc bước thủ công kèm kết quả, phần phía phần mềm của A1, A2, A3, D4–D7 ghi chuyển Story 7.5; không có bug P0 / P1 mở."
+covers = ["R4"]
+after = [1, 2, "4.1"]
+hitl = false
+risk = "medium"
+references = ["prd — docs/planning/PRD.md mục 4, 7", "architecture — docs/planning/architecture.md mục 6.1, 6.4, 7.2, 8.1, 8.3, 13, 14", "brief — docs/planning/product-brief.md mục 6"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Nghiệm thu màn hình phần mềm"
+description = "Một người chạy lại kịch bản của Story 7.4 trên app \"AI Video Factory\" thật qua đủ màn hình UX mục 4, nghiệm thu A1, A2, A3, D4–D7, thử offline và chỉnh giờ trên máy thật, rồi ghi kết quả vào docs/NGHIEM-THU.md. Cần người vì chạy app desktop thật trên macOS, tắt mạng và chỉnh giờ hệ thống không tự động được."
+verify = "docs/NGHIEM-THU.md có kết quả (ngày, phiên bản app, phiên bản macOS, người làm, đạt / không đạt) cho từng bước kịch bản trên app thật, cho A1, A2, A3, D4, D5, D6, D7 và cho thử offline, chỉnh giờ; mỗi bước không đạt có bug ticket."
+covers = ["R5"]
+after = [4, "4.2", "4.3", "4.4", "4.5", "4.6"]
+hitl = true
+risk = "medium"
+references = ["design — docs/planning/ux-design.md mục 4", "architecture — docs/planning/architecture.md mục 8.3, 8.4, 8.5, 13", "prd — docs/planning/PRD.md mục 5.7, 5.8, 7"]
+refine = true
