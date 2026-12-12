@@ -1,13 +1,18 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   AuditAction,
   AuditEntityType,
   CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
   CUSTOMER_ORDER_REQUIRED_MESSAGE,
   CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
+  CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE,
   CustomerStatus,
   CustomerStatusFilter,
   DISCOUNT_REJECT_REASON_LABELS,
   ERROR_MESSAGES,
+  ORDER_PAYMENT_REQUIRED_MESSAGE,
   ORDER_PLAN_UNAVAILABLE_MESSAGE,
   type AuditLogItem,
   type CustomerCreateResult,
@@ -21,6 +26,7 @@ import request from 'supertest';
 import { verifyPassword } from '../src/common/auth/password';
 import { endOfVnDay } from '../src/common/time/vnTime';
 import { DiscountType, DurationUnit } from '../src/generated/prisma/client';
+import { SETTING_DEFAULTS } from '../src/modules/settings/defaults';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp } from './support/create-test-app';
 import { FakeClock } from './support/fake-clock';
@@ -33,6 +39,7 @@ import {
 import { type ScopeActors, type ScopeClient, createScopeActors } from './support/scope-actors';
 
 const CUSTOMERS_URL = '/api/admin/customers';
+const LICENSE_SETTINGS_URL = '/api/admin/settings/license';
 const CUSTOMER_AUDIT_URL = `/api/admin/audit-logs?entityType=${AuditEntityType.CUSTOMER}&pageSize=100`;
 /** Đồng hồ đứng yên: 15/12/2026 12:00 giờ VN. `warnDays` mặc định 2: sắp hết hạn tới hết 17/12. */
 const NOW = new Date('2026-12-15T05:00:00.000Z');
@@ -60,6 +67,22 @@ function body(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Ảnh PNG giả (đúng magic bytes) dài `size` byte. */
+function png(size = 64): Buffer {
+  const data = Buffer.alloc(size, 3);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(data);
+  return data;
+}
+
+/** Mọi file dưới `dir`, đường dẫn tương đối, đã sắp xếp. */
+async function listFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+    .sort();
+}
+
 function apiError(code: keyof typeof ERROR_MESSAGES, details: object = {}) {
   return { error: { code, message: ERROR_MESSAGES[code], details } };
 }
@@ -75,8 +98,13 @@ describe('/api/admin/customers (e2e)', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
   let actors: ScopeActors;
+  let uploadDir: string;
+  const originalUploadDir = process.env.UPLOAD_DIR;
 
   beforeAll(async () => {
+    uploadDir = await mkdtemp(join(tmpdir(), 'license-customers-e2e-'));
+    // ENV đọc process.env khi app được dựng, nên phải đặt trước createTestApp.
+    process.env.UPLOAD_DIR = uploadDir;
     app = await createTestApp({ clock });
     prisma = app.get(PrismaService);
     actors = await createScopeActors(app);
@@ -84,6 +112,12 @@ describe('/api/admin/customers (e2e)', () => {
 
   afterAll(async () => {
     await app.close();
+    await rm(uploadDir, { recursive: true, force: true });
+    if (originalUploadDir === undefined) {
+      delete process.env.UPLOAD_DIR;
+    } else {
+      process.env.UPLOAD_DIR = originalUploadDir;
+    }
   });
 
   const asAdmin = (): ScopeClient => actors.asAdmin();
@@ -210,19 +244,15 @@ describe('/api/admin/customers (e2e)', () => {
       expect(await customerCount()).toBe(before + 1);
     });
 
-    it('creates without activation and rejects ACTIVATE_NOW, TRIAL and order terms without PENDING', async () => {
+    it('creates without activation and rejects TRIAL, order terms or payment without their activation', async () => {
       const plan = await createPlan(prisma);
       const created = await asA().post(CUSTOMERS_URL).send(body()).expect(201);
       expect(created.body).not.toHaveProperty('order');
       const before = await customerCount();
       const auditBefore = await prisma.auditLog.count();
+      const payment = { amountReceived: 100_000, paymentMethod: 'CASH' };
 
       const cases: [Record<string, unknown>, string, string][] = [
-        [
-          { activation: 'ACTIVATE_NOW', order: { planId: plan.id } },
-          'activation',
-          CUSTOMER_ACTIVATION_UNSUPPORTED_MESSAGE,
-        ],
         [
           { activation: 'TRIAL', order: { planId: plan.id } },
           'activation',
@@ -235,6 +265,27 @@ describe('/api/admin/customers (e2e)', () => {
           { activation: 'PENDING', order: { durationValue: 15, durationUnit: 'DAY' } },
           'order.listPrice',
           'Nhập giá.',
+        ],
+        // "Body tạo khách sai" (Story 2.9): ACTIVATE_NOW thiếu order / payment, payment với PENDING.
+        [{ activation: 'ACTIVATE_NOW', payment }, 'order', CUSTOMER_ORDER_REQUIRED_MESSAGE],
+        [
+          { activation: 'ACTIVATE_NOW', order: { planId: plan.id } },
+          'payment',
+          ORDER_PAYMENT_REQUIRED_MESSAGE,
+        ],
+        [
+          { activation: 'PENDING', order: { planId: plan.id }, payment },
+          'payment',
+          CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE,
+        ],
+        [
+          {
+            activation: 'ACTIVATE_NOW',
+            order: { planId: plan.id },
+            payment: { ...payment, paymentMethod: 'CARD' },
+          },
+          'payment.paymentMethod',
+          'Chọn phương thức: chuyển khoản hoặc tiền mặt.',
         ],
       ];
       for (const [extra, field, message] of cases) {
@@ -370,6 +421,15 @@ describe('/api/admin/customers (e2e)', () => {
         createdAt: expect.any(String) as string,
         cancelledById: null,
         cancelledAt: null,
+        amountReceived: null,
+        paymentMethod: null,
+        paidAt: null,
+        receiptNo: null,
+        prevExpiresAt: null,
+        newExpiresAt: null,
+        confirmedById: null,
+        creditedToId: null,
+        commissionRate: null,
       });
       expect(created.order).toMatchObject(
         (({ listPrice, discountAmount, amountDue }: OrderQuoteResult) => ({
@@ -469,6 +529,268 @@ describe('/api/admin/customers (e2e)', () => {
         .send(body({ username, activation: 'PENDING', order: { planId: plan.id } }))
         .expect(201);
       expect(ok.body).toMatchObject({ username, order: { status: 'PENDING', amountDue: 500_000 } });
+    });
+  });
+
+  describe('POST /customers with activation ACTIVATE_NOW (Story 2.9 TCCN 5)', () => {
+    const PAYMENT = { amountReceived: 450_000, paymentMethod: 'BANK_TRANSFER' };
+
+    beforeEach(async () => {
+      await prisma.notification.deleteMany();
+      await prisma.order.deleteMany();
+      await prisma.discountCode.deleteMany();
+      await prisma.setting.deleteMany();
+      await prisma.counter.deleteMany();
+      await rm(join(uploadDir, 'receipts'), { recursive: true, force: true });
+    });
+
+    /** Gói 1 tháng 500.000 ₫, 3 máy, đang bán. */
+    const monthPlan = () =>
+      createPlan(prisma, {
+        name: 'Gói 1 tháng',
+        durationValue: 1,
+        durationUnit: DurationUnit.MONTH,
+        price: 500_000,
+        maxDevices: 3,
+      });
+
+    async function requireReceipt(): Promise<void> {
+      await asAdmin()
+        .put(LICENSE_SETTINGS_URL)
+        .send({ ...SETTING_DEFAULTS.license, requireReceiptImage: true })
+        .expect(200);
+    }
+
+    function counts() {
+      return Promise.all([
+        customerCount(),
+        prisma.order.count(),
+        prisma.auditLog.count(),
+        prisma.counter.count(),
+        listFiles(uploadDir),
+      ]);
+    }
+
+    it('creates an activated customer with a completed NEW order from a JSON body', async () => {
+      const plan = await monthPlan();
+      await createDiscountCode(prisma, { code: 'GIAM50', type: DiscountType.FIXED, value: 50_000 });
+      await prisma.auditLog.deleteMany();
+
+      const res = await asA()
+        .post(CUSTOMERS_URL)
+        .send(
+          body({
+            fullName: 'Khách kích hoạt ngay',
+            maxDevices: 1,
+            activation: 'ACTIVATE_NOW',
+            order: { planId: plan.id, discountCode: 'giam50' },
+            payment: PAYMENT,
+          }),
+        );
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: 201,
+        body: expect.anything(),
+      });
+      const created = res.body as CustomerCreateResult;
+      // Hôm nay 15/12/2026 (giờ VN) + 1 tháng = 15/01/2027 23:59:59 giờ VN.
+      expect(created).toMatchObject({
+        fullName: 'Khách kích hoạt ngay',
+        status: CustomerStatus.ACTIVE,
+        expiresAt: '2027-01-15T16:59:59.000Z',
+        daysLeft: 31,
+        isTrial: false,
+        plan: { id: plan.id, name: 'Gói 1 tháng' },
+        maxDevices: 3,
+      });
+      expect(created.order).toMatchObject({
+        customerId: created.id,
+        type: 'NEW',
+        status: 'COMPLETED',
+        amountDue: 450_000,
+        amountReceived: 450_000,
+        paymentMethod: 'BANK_TRANSFER',
+        paidAt: NOW.toISOString(),
+        receiptNo: 'PT-202612-0001',
+        prevExpiresAt: null,
+        newExpiresAt: '2027-01-15T16:59:59.000Z',
+        confirmedById: actors.staffA.id,
+        creditedToId: actors.staffA.id,
+        commissionRate: 0,
+      });
+      expect(await prisma.customer.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({
+        expiresAt: new Date('2027-01-15T16:59:59.000Z'),
+        firstActivatedAt: NOW,
+        currentPlanId: plan.id,
+        isTrial: false,
+        maxDevices: 3,
+      });
+      expect((await prisma.discountCode.findFirstOrThrow()).usedCount).toBe(1);
+      const logs = await prisma.auditLog.findMany({ orderBy: { id: 'asc' } });
+      expect(logs.map((log) => [log.action, log.customerId])).toEqual([
+        [AuditAction.CUSTOMER_CREATE, created.id],
+        [AuditAction.ORDER_CREATE, created.id],
+        [AuditAction.ORDER_CONFIRM, created.id],
+      ]);
+      // Nhân viên xác nhận: Admin được báo.
+      expect(
+        await prisma.notification.count({
+          where: { recipientId: actors.admin.id, orderId: created.order!.id },
+        }),
+      ).toBe(1);
+    });
+
+    it('takes a multipart body with nested fields and a receipt image', async () => {
+      const plan = await monthPlan();
+      await requireReceipt();
+      const image = png(2048);
+
+      const res = await asA()
+        .post(CUSTOMERS_URL)
+        .field('fullName', 'Khách multipart')
+        .field('username', 'khach.multipart')
+        .field('password', 'Mat-khau-1')
+        .field('maxDevices', '2')
+        .field('activation', 'ACTIVATE_NOW')
+        .field('order[planId]', plan.id)
+        .field('payment[amountReceived]', '500000')
+        .field('payment[paymentMethod]', 'CASH')
+        .field('payment[paidAt]', '2026-12-15T01:00:00.000Z')
+        .attach('receiptImage', image, { filename: 'bien-lai.png', contentType: 'image/png' });
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: 201,
+        body: expect.anything(),
+      });
+      const created = res.body as CustomerCreateResult;
+      expect(created).toMatchObject({
+        username: 'khach.multipart',
+        maxDevices: 3,
+        status: CustomerStatus.ACTIVE,
+      });
+      expect(created.order).toMatchObject({
+        status: 'COMPLETED',
+        amountReceived: 500_000,
+        paymentMethod: 'CASH',
+        paidAt: '2026-12-15T01:00:00.000Z',
+      });
+      const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.order!.id } });
+      expect(stored.receiptImageKey).toMatch(/^receipts\/[0-9a-f-]{36}\.png$/);
+      expect(await listFiles(uploadDir)).toEqual([stored.receiptImageKey]);
+    });
+
+    it('creates no customer, order, audit or file when the confirmation fails, and frees the username', async () => {
+      const plan = await monthPlan();
+      await requireReceipt();
+      const before = await counts();
+      const username = 'khach.loi.xac.nhan';
+
+      const missing = await asA()
+        .post(CUSTOMERS_URL)
+        .send(
+          body({
+            username,
+            activation: 'ACTIVATE_NOW',
+            order: { planId: plan.id },
+            payment: PAYMENT,
+          }),
+        );
+      expect({ status: missing.status, body: missing.body as unknown }).toEqual({
+        status: 422,
+        body: apiError('RECEIPT_REQUIRED'),
+      });
+
+      // Ảnh hợp lệ nhưng ngày nhận sau hôm nay: ảnh đã ghi bị xóa.
+      const future = await asA()
+        .post(CUSTOMERS_URL)
+        .field('fullName', 'Khách lỗi')
+        .field('username', username)
+        .field('password', 'Mat-khau-1')
+        .field('activation', 'ACTIVATE_NOW')
+        .field('order[planId]', plan.id)
+        .field('payment[amountReceived]', '500000')
+        .field('payment[paymentMethod]', 'CASH')
+        .field('payment[paidAt]', '2026-12-15T17:00:00.000Z')
+        .attach('receiptImage', png(), { filename: 'a.png', contentType: 'image/png' });
+      expect({ status: future.status, body: future.body as unknown }).toEqual({
+        status: 400,
+        body: apiError('VALIDATION_ERROR', {
+          fields: [{ field: 'payment.paidAt', message: 'Ngày nhận không được sau hôm nay.' }],
+        }),
+      });
+
+      expect(await counts()).toEqual(before);
+
+      const ok = await asA()
+        .post(CUSTOMERS_URL)
+        .field('fullName', 'Khách lỗi')
+        .field('username', username)
+        .field('password', 'Mat-khau-1')
+        .field('activation', 'ACTIVATE_NOW')
+        .field('order[planId]', plan.id)
+        .field('payment[amountReceived]', '500000')
+        .field('payment[paymentMethod]', 'CASH')
+        .attach('receiptImage', png(), { filename: 'a.png', contentType: 'image/png' });
+      expect({ status: ok.status, body: ok.body as unknown }).toEqual({
+        status: 201,
+        body: expect.objectContaining({
+          username,
+          order: expect.objectContaining({ status: 'COMPLETED' }),
+        }),
+      });
+    });
+
+    it.each([
+      ['without activation', {}],
+      ['with PENDING', { activation: 'PENDING' }],
+    ])('answers 400 on receiptImage for a file %s, creating nothing', async (_name, extra) => {
+      const plan = await monthPlan();
+      const before = await counts();
+      let req = asA()
+        .post(CUSTOMERS_URL)
+        .field('fullName', 'Khách có ảnh')
+        .field('username', 'khach.co.anh')
+        .field('password', 'Mat-khau-1');
+      for (const [key, value] of Object.entries(extra)) {
+        req = req.field(key, value);
+      }
+      if ('activation' in extra) {
+        req = req.field('order[planId]', plan.id);
+      }
+      const res = await req.attach('receiptImage', png(), {
+        filename: 'a.png',
+        contentType: 'image/png',
+      });
+
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: 400,
+        body: apiError('VALIDATION_ERROR', {
+          fields: [{ field: 'receiptImage', message: 'Chỉ gửi ảnh biên lai khi xác nhận đã thu.' }],
+        }),
+      });
+      expect(await counts()).toEqual(before);
+    });
+
+    it('answers 413 for a receipt image over 5 MB, creating nothing', async () => {
+      const plan = await monthPlan();
+      const before = await counts();
+      const res = await asA()
+        .post(CUSTOMERS_URL)
+        .field('fullName', 'Khách ảnh lớn')
+        .field('username', 'khach.anh.lon')
+        .field('password', 'Mat-khau-1')
+        .field('activation', 'ACTIVATE_NOW')
+        .field('order[planId]', plan.id)
+        .field('payment[amountReceived]', '500000')
+        .field('payment[paymentMethod]', 'CASH')
+        .attach('receiptImage', png(5 * 1024 * 1024 + 1), {
+          filename: 'a.png',
+          contentType: 'image/png',
+        });
+
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: 413,
+        body: apiError('PAYLOAD_TOO_LARGE'),
+      });
+      expect(await counts()).toEqual(before);
     });
   });
 

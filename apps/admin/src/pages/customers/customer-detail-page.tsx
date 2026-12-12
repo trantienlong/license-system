@@ -25,6 +25,7 @@ import { formatVnDate } from '../../utils/vn-time';
 import { CustomerActions } from './customer-actions';
 import { CustomerAuditTab } from './customer-audit-tab';
 import { CustomerEditDrawer } from './customer-edit-drawer';
+import { RENEW_TITLE, RenewModal } from './renew-modal';
 
 const { Title, Text } = Typography;
 
@@ -111,6 +112,7 @@ function CustomerView({ customer }: CustomerViewProps) {
   const warnDays = useWarnDays();
   const [tab, setTab] = useState<string>(INFO_TAB);
   const [editOpen, setEditOpen] = useState(false);
+  const [renewOpen, setRenewOpen] = useState(false);
 
   const tabs: TabsProps['items'] = [
     {
@@ -156,7 +158,12 @@ function CustomerView({ customer }: CustomerViewProps) {
           </Space>
           <Text>{expiryText(customer)}</Text>
         </Flex>
-        <CustomerActions customer={customer} placement="header" />
+        <Space wrap>
+          <Button type="primary" onClick={() => setRenewOpen(true)}>
+            {RENEW_TITLE}
+          </Button>
+          <CustomerActions customer={customer} placement="header" />
+        </Space>
       </Flex>
       {customer.status === CustomerStatus.LOCKED && (
         <Alert
@@ -168,14 +175,15 @@ function CustomerView({ customer }: CustomerViewProps) {
       )}
       <Tabs activeKey={tab} onChange={setTab} items={tabs} />
       <CustomerEditDrawer open={editOpen} customer={customer} onClose={() => setEditOpen(false)} />
+      <RenewModal customer={customer} open={renewOpen} onClose={() => setRenewOpen(false)} />
     </>
   );
 }
 
 /**
  * Trang Chi tiết khách `/customers/:id` (UX 3.5, FR-24 đến FR-27). Khách ngoài phạm vi, đã xóa hoặc
- * không tồn tại: API trả 404, trang báo không tìm thấy. Nút [Gia hạn] ở đầu trang do Story 2.9
- * thêm vào cạnh `CustomerActions`.
+ * không tồn tại: API trả 404, trang báo không tìm thấy. Nút [Gia hạn] ở đầu trang (Story 2.9) mở
+ * RenewModal, cạnh `CustomerActions`.
  */
 export function CustomerDetailPage() {
   const { id = '' } = useParams();

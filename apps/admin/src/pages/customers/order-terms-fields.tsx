@@ -11,10 +11,11 @@ import {
   formatVnd,
   orderQuoteSchema,
   orderTermsSchema,
+  type OrderQuoteResult,
   type OrderTermsInput,
 } from '@license-system/shared';
 import { Form, Input, InputNumber, Select, Space, Spin, Switch, Typography } from 'antd';
-import { useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { useOrderQuote } from '../../api/orders';
 import { usePlans } from '../../api/plans';
 import { apiErrorCode, apiErrorMessage } from '../../utils/api-error';
@@ -51,6 +52,11 @@ function normalizeCode(value: unknown): string | null {
 export interface OrderTermsFieldsProps {
   /** Khách có sẵn (RenewModal, Story 2.9): báo giá cộng từ hạn hiện tại. Không có: khách mới. */
   customerId?: string;
+  /**
+   * Báo giá hiện tại mỗi khi đổi (Story 2.9: điền sẵn số tiền thực nhận, tóm tắt); đang tải, lỗi
+   * hoặc điều khoản chưa đủ thì `undefined`.
+   */
+  onQuoteChange?: (quote: OrderQuoteResult | undefined) => void;
 }
 
 /**
@@ -59,7 +65,7 @@ export interface OrderTermsFieldsProps {
  * `POST /orders/quote`. Các ô nằm dưới `order`; ô của nhánh không hiện có `preserve={false}` nên
  * giá trị gửi đi chỉ có trường của nhánh đang chọn. Mã giảm giá áp vào báo giá khi rời ô hoặc Enter.
  */
-export function OrderTermsFields({ customerId }: OrderTermsFieldsProps) {
+export function OrderTermsFields({ customerId, onQuoteChange }: OrderTermsFieldsProps) {
   const form = Form.useFormInstance();
   const order = Form.useWatch<OrderTermsInput | undefined>(['order'], form);
   const plans = usePlans();
@@ -74,6 +80,14 @@ export function OrderTermsFields({ customerId }: OrderTermsFieldsProps) {
     ...(customerId !== undefined && { customerId }),
   });
   const quote = useOrderQuote(parsed.success ? parsed.data : null);
+  const current = parsed.success && !quote.isError && !quote.isFetching ? quote.data : undefined;
+  // Nơi gọi thường truyền hàm mới mỗi lần render: effect chỉ chạy khi báo giá đổi.
+  const notifyQuote = useEffectEvent((value: OrderQuoteResult | undefined) => {
+    onQuoteChange?.(value);
+  });
+  useEffect(() => {
+    notifyQuote(current);
+  }, [current]);
 
   const applyCode = () => {
     const code = normalizeCode(form.getFieldValue(FIELD.discountCode));

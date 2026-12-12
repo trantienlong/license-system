@@ -58,3 +58,10 @@ export const OrderStatus = {
   VOIDED: 'VOIDED',
 } as const;
 export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
+
+/**
+ * Phương thức nhận tiền khi xác nhận đã thu (FR-44, Story 2.9): chuyển khoản hoặc tiền mặt. Cùng
+ * dạng enum Prisma `PaymentMethod` nên gán qua lại được. Nhãn tiếng Việt ở `PAYMENT_METHOD_LABELS`.
+ */
+export const PaymentMethod = { BANK_TRANSFER: 'BANK_TRANSFER', CASH: 'CASH' } as const;
+export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];

@@ -159,6 +159,15 @@ const PENDING_ORDER: OrderItem = {
   createdAt: '2026-12-15T03:00:00.000Z',
   cancelledById: null,
   cancelledAt: null,
+  amountReceived: null,
+  paymentMethod: null,
+  paidAt: null,
+  receiptNo: null,
+  prevExpiresAt: null,
+  newExpiresAt: null,
+  confirmedById: null,
+  creditedToId: null,
+  commissionRate: null,
 };
 const PAYMENT_INFO: OrderPaymentInfo = {
   orderId: PENDING_ORDER.id,
@@ -337,6 +346,17 @@ function fillRequired(username = 'khach.nam') {
   type('Họ tên', 'Khách Năm');
   type('Username', username);
   type('Mật khẩu', 'Mat-khau-1');
+}
+
+const RECEIPT_PNG = new File([PNG_BYTES], 'bien-lai.png', { type: 'image/png' });
+
+/** Chọn ảnh biên lai trong Drawer ("Kích hoạt ngay"). */
+function chooseReceipt(file: File) {
+  const input = drawer().querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) {
+    throw new Error('Không thấy ô chọn ảnh biên lai');
+  }
+  fireEvent.change(input, { target: { files: [file] } });
 }
 
 /** Gõ mã giảm giá rồi rời ô (mã áp vào báo giá khi rời ô). */
@@ -757,6 +777,98 @@ describe('CustomersPage', () => {
     const sent = body(callsOf(api, 'post', '/customers')[0]!);
     expect(sent).toMatchObject({ activation: 'PENDING' });
     expect(sent.order).toEqual({ durationValue: 15, durationUnit: 'DAY', listPrice: 120_000 });
+  });
+
+  it('activates now: prefills the amount with the total, sends multipart with the receipt image, then opens the new customer (TCCN 5)', async () => {
+    const created: CustomerListItem & { order: OrderItem } = {
+      ...BA,
+      fullName: 'Khách Năm',
+      username: 'khach.nam',
+      status: 'ACTIVE',
+      expiresAt: QUOTE.newExpiresAt,
+      daysLeft: 31,
+      order: { ...PENDING_ORDER, status: 'COMPLETED', amountReceived: 100_000 },
+    };
+    const api = await renderLoaded(
+      customersApi({
+        'post /customers': () => ({ status: 201, data: created }),
+        [`get /customers/${BA.id}`]: () => ({ status: 200, data: detailOf(created) }),
+      }),
+    );
+
+    await openDrawer();
+    fillRequired();
+    fireEvent.click(within(drawer()).getByRole('radio', { name: 'Kích hoạt ngay' }));
+    await choose('Gói', planLabel(PLAN));
+    expect(await within(drawer()).findByText('Phải trả: 100.000 ₫')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(drawer()).getByLabelText<HTMLInputElement>('Số tiền thực nhận').value).toBe(
+        '100000',
+      ),
+    );
+    chooseReceipt(RECEIPT_PNG);
+    expect(await within(drawer()).findByText('bien-lai.png')).toBeInTheDocument();
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    const sent = callsOf(api, 'post', '/customers')[0]!.data as FormData;
+    expect(sent).toBeInstanceOf(FormData);
+    const fields = Object.fromEntries(
+      [...sent.entries()].filter(([key]) => key !== 'payment[paidAt]' && key !== 'receiptImage'),
+    );
+    expect(fields).toEqual({
+      fullName: 'Khách Năm',
+      username: 'khach.nam',
+      password: 'Mat-khau-1',
+      activation: 'ACTIVATE_NOW',
+      'order[planId]': PLAN.id,
+      'payment[amountReceived]': '100000',
+      'payment[paymentMethod]': 'BANK_TRANSFER',
+    });
+    expect(sent.get('payment[paidAt]')).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect((sent.get('receiptImage') as File).name).toBe('bien-lai.png');
+
+    expect(await screen.findByRole('heading', { name: 'Khách Năm' })).toBeInTheDocument();
+    expect(callsOf(api, 'get', PAYMENT_INFO_URL)).toHaveLength(0);
+    expect(screen.queryByText('Mã QR thanh toán')).not.toBeInTheDocument();
+  });
+
+  it('keeps the drawer open with RECEIPT_REQUIRED under Ảnh biên lai', async () => {
+    const api = await renderLoaded(
+      customersApi({ 'post /customers': () => apiError(422, ErrorCode.RECEIPT_REQUIRED) }),
+    );
+
+    await openDrawer();
+    fillRequired();
+    fireEvent.click(within(drawer()).getByRole('radio', { name: 'Kích hoạt ngay' }));
+    await choose('Gói', planLabel(PLAN));
+    await waitFor(() =>
+      expect(within(drawer()).getByLabelText<HTMLInputElement>('Số tiền thực nhận').value).toBe(
+        '100000',
+      ),
+    );
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    const item = within(drawer()).getByText('Ảnh biên lai').closest<HTMLElement>('.ant-form-item')!;
+    expect(await within(item).findByText(ERROR_MESSAGES.RECEIPT_REQUIRED)).toBeInTheDocument();
+    expect(drawerOpen()).toBe(true);
+  });
+
+  it('sends Chờ thanh toán as JSON without payment fields', async () => {
+    const api = await renderLoaded();
+
+    await openDrawer();
+    fillRequired();
+    expect(within(drawer()).queryByLabelText('Số tiền thực nhận')).not.toBeInTheDocument();
+    await choose('Gói', planLabel(PLAN));
+    submitDrawer();
+
+    await waitFor(() => expect(callsOf(api, 'post', '/customers')).toHaveLength(1));
+    const sent = body(callsOf(api, 'post', '/customers')[0]!);
+    expect(sent).toMatchObject({ activation: 'PENDING', order: { planId: PLAN.id } });
+    expect(sent).not.toHaveProperty('payment');
+    expect(sent).not.toHaveProperty('receiptImage');
   });
 
   it('generates a 12-character password and copies it', async () => {

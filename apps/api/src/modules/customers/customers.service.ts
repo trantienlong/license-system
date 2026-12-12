@@ -20,7 +20,9 @@ import {
   type CustomerTempPassword,
   type CustomerUpdate,
   ErrorCode,
+  type OrderItem,
   type Paginated,
+  RECEIPT_IMAGE_UNEXPECTED_MESSAGE,
 } from '@license-system/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { generateTempPassword, hashPassword } from '../../common/auth/password';
@@ -32,7 +34,9 @@ import { parseUuid } from '../../common/validation/uuid';
 import { type Prisma, SessionEndReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import type { MemoryFile } from '../files/uploaded-file';
 import { OrdersService } from '../orders/orders.service';
+import { ReceiptImageService } from '../orders/receipt-image.service';
 import { SettingsService } from '../settings/settings.service';
 import { customerStatus, customerStatusWhere } from './customer-status';
 
@@ -281,6 +285,7 @@ export class CustomersService {
     private readonly settings: SettingsService,
     private readonly auditLogs: AuditLogsService,
     private readonly orders: OrdersService,
+    private readonly receipts: ReceiptImageService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -328,10 +333,23 @@ export class CustomersService {
    * transaction lỗi là chấp nhận được). Username trùng khách chưa xóa thì 409 `USERNAME_TAKEN`.
    * `activation: PENDING` (Story 2.7): tạo thêm đơn chờ thanh toán qua
    * `OrdersService.createForCustomer` trong cùng transaction (khách chưa từng kích hoạt nên đơn
-   * `NEW`) và trả đơn trong `order`; lỗi phần đơn (gói ngừng bán, mã giảm giá không dùng được)
-   * rollback cả khách. Không có `activation` thì không có khóa `order`.
+   * `NEW`) và trả đơn trong `order`. `activation: ACTIVATE_NOW` (Story 2.9): tạo đơn rồi xác nhận
+   * đã thu ngay (`OrdersService.confirmInTx`, ảnh biên lai `file` ghi trước transaction) và trả khách
+   * đã kích hoạt cùng đơn đã hoàn tất. Lỗi phần đơn hoặc phần xác nhận rollback cả khách (và xóa
+   * ảnh). Ảnh biên lai chỉ nhận với `ACTIVATE_NOW` (400 ở `receiptImage`, trước khi chạm DB). Không
+   * có `activation` thì không có khóa `order`.
    */
-  async create(input: CustomerCreate, user: AdminMe): Promise<CustomerCreateResult> {
+  async create(
+    input: CustomerCreate,
+    user: AdminMe,
+    file?: MemoryFile,
+  ): Promise<CustomerCreateResult> {
+    const activateNow = input.activation === CustomerActivation.ACTIVATE_NOW;
+    if (file && !activateNow) {
+      throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, {
+        fields: [{ field: 'receiptImage', message: RECEIPT_IMAGE_UNEXPECTED_MESSAGE }],
+      });
+    }
     // Username duy nhất trên toàn bộ khách chưa xóa (không theo phạm vi); chỉ trả 409, không lộ khách.
     const taken = await this.prisma.customer.findFirst({
       where: { username: input.username, deletedAt: null },
@@ -346,63 +364,86 @@ export class CustomersService {
       this.settings.get('license'),
     ]);
     const isAdmin = user.role === AdminRole.ADMIN;
+    const select = {
+      ...(isAdmin ? ADMIN_ROW_SELECT : ROW_SELECT),
+      note: true,
+      currentPlanId: true,
+    };
     try {
-      const { row, order } = await this.prisma.$transaction(async (tx) => {
-        const [next] = await tx.$queryRaw<
-          { n: bigint }[]
-        >`SELECT nextval('customer_code_seq') AS n`;
-        const created = await tx.customer.create({
-          data: {
-            code: customerCode(next!.n),
-            username: input.username,
-            passwordHash,
-            fullName: input.fullName,
-            phone: input.phone,
-            email: input.email,
-            note: input.note,
-            maxDevices: input.maxDevices ?? license.defaultMaxDevices,
-            createdById: user.id,
-            ownerId: user.id,
-          },
-          select: { ...(isAdmin ? ADMIN_ROW_SELECT : ROW_SELECT), note: true, currentPlanId: true },
-        });
-        await this.audit.log(
-          {
-            action: AuditAction.CUSTOMER_CREATE,
-            entityType: AuditEntityType.CUSTOMER,
-            entityId: created.id,
-            customerId: created.id,
-            after: {
-              id: created.id,
-              code: created.code,
-              username: created.username,
-              fullName: created.fullName,
-              phone: created.phone,
-              email: created.email,
-              note: created.note,
-              maxDevices: created.maxDevices,
-              expiresAt: created.expiresAt,
-              isTrial: created.isTrial,
-              currentPlanId: created.currentPlanId,
+      // Ảnh biên lai (chỉ "Kích hoạt ngay") ghi trước transaction, bị xóa khi transaction lỗi.
+      const { row, order } = await this.receipts.run(activateNow ? file : undefined, (receiptKey) =>
+        this.prisma.$transaction(async (tx) => {
+          const [next] = await tx.$queryRaw<
+            { n: bigint }[]
+          >`SELECT nextval('customer_code_seq') AS n`;
+          const created = await tx.customer.create({
+            data: {
+              code: customerCode(next!.n),
+              username: input.username,
+              passwordHash,
+              fullName: input.fullName,
+              phone: input.phone,
+              email: input.email,
+              note: input.note,
+              maxDevices: input.maxDevices ?? license.defaultMaxDevices,
               createdById: user.id,
               ownerId: user.id,
-              createdAt: created.createdAt,
             },
-          },
-          tx,
-        );
-        const pendingOrder =
-          input.activation === CustomerActivation.PENDING && input.order !== undefined
-            ? await this.orders.createForCustomer(
-                tx,
-                { id: created.id, firstActivatedAt: null },
-                input.order,
-                user,
-                'order.',
-              )
-            : undefined;
-        return { row: created, order: pendingOrder };
-      });
+            select,
+          });
+          await this.audit.log(
+            {
+              action: AuditAction.CUSTOMER_CREATE,
+              entityType: AuditEntityType.CUSTOMER,
+              entityId: created.id,
+              customerId: created.id,
+              after: {
+                id: created.id,
+                code: created.code,
+                username: created.username,
+                fullName: created.fullName,
+                phone: created.phone,
+                email: created.email,
+                note: created.note,
+                maxDevices: created.maxDevices,
+                expiresAt: created.expiresAt,
+                isTrial: created.isTrial,
+                currentPlanId: created.currentPlanId,
+                createdById: user.id,
+                ownerId: user.id,
+                createdAt: created.createdAt,
+              },
+            },
+            tx,
+          );
+          if (input.order === undefined || input.activation === undefined) {
+            return { row: created, order: undefined as OrderItem | undefined };
+          }
+          const pending = await this.orders.createForCustomer(
+            tx,
+            { id: created.id, firstActivatedAt: null },
+            input.order,
+            user,
+            'order.',
+          );
+          if (!activateNow || input.payment === undefined) {
+            return { row: created, order: pending };
+          }
+          const completed = await this.orders.confirmInTx(tx, pending.id, {
+            payment: input.payment,
+            receiptKey,
+            requireReceipt: license.requireReceiptImage,
+            user,
+            fieldPrefix: 'payment.',
+          });
+          // Đọc lại khách trong transaction: hạn, gói, số máy đã đổi khi xác nhận.
+          const activated = await tx.customer.findFirstOrThrow({
+            where: this.scope.customerWhere(user, { id: created.id }),
+            select,
+          });
+          return { row: activated, order: completed };
+        }),
+      );
       const item = toItem(row, this.clock.now(), license.warnDays);
       return order === undefined ? item : { ...item, order };
     } catch (err) {

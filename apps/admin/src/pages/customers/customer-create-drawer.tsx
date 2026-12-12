@@ -6,15 +6,22 @@ import {
   PLAN_MAX_DEVICES_MAX,
   customerCreateSchema,
   type CustomerCreateInput,
+  type OrderQuoteResult,
 } from '@license-system/shared';
 import { App, Button, Divider, Drawer, Form, Input, InputNumber, Radio, Space } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useCreateCustomer } from '../../api/customers';
+import { useCreateCustomer, type CreateCustomerVariables } from '../../api/customers';
+import { PaymentFields } from '../../components/payment-fields';
 import { QrModal } from '../../components/qr-modal';
 import { apiErrorCode, apiErrorMessage, apiFieldErrors } from '../../utils/api-error';
 import { discountErrorMessage } from '../../utils/discount-error';
 import { generatePassword } from '../../utils/generate-password';
+import {
+  applyPaymentError,
+  paymentFromForm,
+  type PaymentFormValues,
+} from '../../utils/payment-form';
 import { zodRule } from '../../utils/zod-rule';
 import { OrderTermsFields } from './order-terms-fields';
 
@@ -30,13 +37,19 @@ const MAX_DEVICES_HELP = 'Để trống để dùng số máy mặc định tron
 const COPY_FAILED_MESSAGE = 'Không sao chép được. Chọn mật khẩu rồi sao chép thủ công.';
 
 /**
- * Chế độ kích hoạt của phần 2 (FR-21, UX 3.4): Story 2.7 chỉ có "Chờ thanh toán"; "Kích hoạt ngay"
- * (Story 2.9) và "Dùng thử" (Story 2.10) thêm vào đây.
+ * Chế độ kích hoạt của phần 2 (FR-21, UX 3.4): "Chờ thanh toán" (Story 2.7), "Kích hoạt ngay"
+ * (Story 2.9); "Dùng thử" (Story 2.10) thêm vào đây.
  */
-const ACTIVATION_OPTIONS = [{ value: CustomerActivation.PENDING, label: 'Chờ thanh toán' }];
+const ACTIVATION_OPTIONS = [
+  { value: CustomerActivation.PENDING, label: 'Chờ thanh toán' },
+  { value: CustomerActivation.ACTIVATE_NOW, label: 'Kích hoạt ngay' },
+];
 
-/** Giá trị của form: như body tạo khách (ô trống của antd là `undefined` hoặc `null`). */
-type CustomerFormValues = CustomerCreateInput;
+/**
+ * Giá trị của form: như body tạo khách (ô trống của antd là `undefined` hoặc `null`), riêng các ô
+ * "đã thu" (ngày nhận `Dayjs`, ảnh biên lai) đọc qua `paymentFromForm`.
+ */
+type CustomerFormValues = Omit<CustomerCreateInput, 'payment'> & PaymentFormValues;
 
 /**
  * Ô Mật khẩu kèm nút sinh ngẫu nhiên và sao chép. Nằm trong Drawer (`destroyOnHidden`) nên đóng
@@ -90,11 +103,13 @@ export interface CustomerCreateDrawerProps {
 }
 
 /**
- * Drawer Tạo khách (UX 3.4): phần 1 Thông tin, phần 2 Kích hoạt ("Chờ thanh toán": gói hoặc tự nhập
- * thời hạn, mã giảm giá, dòng tổng theo báo giá). Kiểm tra từng ô bằng schema dùng chung với API;
- * luôn gửi `activation` + `order`, API tạo khách và đơn chờ trong một transaction. Tạo xong: có đơn
- * chờ (`created.order`, "Chờ thanh toán") thì đóng Drawer, mở Modal QR của đơn và ở lại trang đang
- * mở (UX 3.4 bước 3); không có đơn thì về trang chi tiết của khách mới.
+ * Drawer Tạo khách (UX 3.4): phần 1 Thông tin, phần 2 Kích hoạt ("Chờ thanh toán" / "Kích hoạt
+ * ngay": gói hoặc tự nhập thời hạn, mã giảm giá, dòng tổng theo báo giá; "Kích hoạt ngay" thêm các ô
+ * đã thu, số tiền điền sẵn bằng số phải trả). Kiểm tra từng ô bằng schema dùng chung với API; luôn
+ * gửi `activation` + `order` ("Kích hoạt ngay" thêm `payment`, gửi multipart kèm ảnh biên lai), API
+ * tạo khách, đơn (và xác nhận) trong một transaction. Tạo xong: có đơn chờ ("Chờ thanh toán") thì
+ * đóng Drawer, mở Modal QR của đơn và ở lại trang đang mở (UX 3.4 bước 3); đơn đã thu hoặc không có
+ * đơn thì về trang chi tiết của khách mới.
  */
 export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProps) {
   const [form] = Form.useForm<CustomerFormValues>();
@@ -103,6 +118,10 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
   const navigate = useNavigate();
   /** Đơn chờ vừa tạo đang hiện Modal QR; null khi Modal đóng. */
   const [qrOrderId, setQrOrderId] = useState<string | null>(null);
+  const [quote, setQuote] = useState<OrderQuoteResult | undefined>();
+  const activation = Form.useWatch('activation', form);
+  // Chặn lần gửi thứ hai khi lần đầu chưa xong (bấm đúp).
+  const sending = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -121,6 +140,10 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
       form.setFields([{ name: ['order', 'discountCode'], errors: [discountErrorMessage(err)] }]);
       return;
     }
+    // Thiếu / quá cỡ ảnh biên lai, mã hết lượt lúc xác nhận: lỗi dưới ô, Drawer còn mở.
+    if (code !== ErrorCode.VALIDATION_ERROR && applyPaymentError(form, err, '')) {
+      return;
+    }
     const fields = apiFieldErrors(err);
     form.setFields(
       fields.map(({ field, message: error }) => ({
@@ -132,7 +155,20 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
   };
 
   const submit = (values: CustomerFormValues) => {
-    create.mutate(values, {
+    if (sending.current) {
+      return;
+    }
+    sending.current = true;
+    // `receiptImage` (danh sách file của Upload) bị `customerCreateSchema` bỏ khi gửi.
+    let variables: CreateCustomerVariables = { input: { ...values, payment: undefined } };
+    if (values.activation === CustomerActivation.ACTIVATE_NOW) {
+      const { payment, receiptImage } = paymentFromForm(values);
+      variables = { input: { ...values, payment }, receiptImage };
+    }
+    create.mutate(variables, {
+      onSettled: () => {
+        sending.current = false;
+      },
       onSuccess: (created) => {
         void message.success(CREATED_MESSAGE);
         onClose();
@@ -205,7 +241,10 @@ export function CustomerCreateDrawer({ open, onClose }: CustomerCreateDrawerProp
           >
             <Radio.Group optionType="button" options={ACTIVATION_OPTIONS} />
           </Form.Item>
-          <OrderTermsFields />
+          <OrderTermsFields onQuoteChange={setQuote} />
+          {activation === CustomerActivation.ACTIVATE_NOW && (
+            <PaymentFields defaultAmount={quote?.amountDue} />
+          )}
         </Form>
       </Drawer>
       <QrModal orderId={qrOrderId} onClose={() => setQrOrderId(null)} />

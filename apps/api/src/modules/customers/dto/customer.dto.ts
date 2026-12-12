@@ -7,6 +7,7 @@ import {
 } from '@license-system/shared';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { multipartBody } from '../../../common/validation/multipart';
 
 export {
   customerAuditQuerySchema,
@@ -16,8 +17,18 @@ export {
   customerUpdateSchema,
 };
 
-/** Body của `POST /customers`. */
-export class CustomerCreateDto extends createZodDto(customerCreateSchema) {}
+/**
+ * Body của `POST /customers`: JSON, hoặc multipart khi "Kích hoạt ngay" kèm ảnh biên lai (object
+ * lồng dạng `order[planId]`, `payment[amountReceived]`; số nguyên gửi dạng chuỗi).
+ */
+export class CustomerCreateDto extends createZodDto(
+  multipartBody(customerCreateSchema, [
+    'maxDevices',
+    'order.durationValue',
+    'order.listPrice',
+    'payment.amountReceived',
+  ]),
+) {}
 
 /** Query của `GET /customers`. */
 export class CustomerListQueryDto extends createZodDto(customerListQuerySchema) {}

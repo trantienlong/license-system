@@ -1,4 +1,5 @@
 import {
+  CustomerActivation,
   customerAuditQuerySchema,
   customerCreateSchema,
   customerListQuerySchema,
@@ -17,6 +18,7 @@ import {
   type Paginated,
 } from '@license-system/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toFormData } from './form-data';
 import { http } from './http';
 
 const CUSTOMERS_KEY = 'customers';
@@ -34,15 +36,27 @@ export async function fetchCustomers(query: CustomerListQueryInput): Promise<Cus
 
 /**
  * `POST /customers`: tạo khách chưa kích hoạt; `activation: PENDING` kèm `order` thì tạo cùng đơn
- * chờ thanh toán và trả đơn trong `order`. Body đi qua `customerCreateSchema` (trim, username chữ
- * thường, `''` thành null, mã giảm giá chữ hoa).
+ * chờ thanh toán, `ACTIVATE_NOW` kèm `order` + `payment` (Story 2.9) thì tạo, xác nhận đã thu và
+ * kích hoạt luôn; đơn trả trong `order`. Body đi qua `customerCreateSchema` (trim, username chữ
+ * thường, `''` thành null, mã giảm giá chữ hoa). `ACTIVATE_NOW` gửi multipart (ảnh biên lai ở
+ * `receiptImage`), còn lại JSON.
  */
-export async function createCustomer(input: CustomerCreateInput): Promise<CustomerCreateResult> {
+export async function createCustomer(
+  input: CustomerCreateInput,
+  receiptImage?: File,
+): Promise<CustomerCreateResult> {
+  const body = customerCreateSchema.parse(input);
   const { data } = await http.post<CustomerCreateResult>(
     '/customers',
-    customerCreateSchema.parse(input),
+    body.activation === CustomerActivation.ACTIVATE_NOW ? toFormData(body, receiptImage) : body,
   );
   return data;
+}
+
+export interface CreateCustomerVariables {
+  input: CustomerCreateInput;
+  /** Ảnh biên lai, chỉ gửi khi "Kích hoạt ngay". */
+  receiptImage?: File;
 }
 
 /** `GET /customers/:id`: chi tiết một khách trong phạm vi (ngoài phạm vi hoặc đã xóa: 404). */
@@ -116,7 +130,8 @@ export function useCustomers(query: CustomerListQueryInput) {
 export function useCreateCustomer() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: createCustomer,
+    mutationFn: ({ input, receiptImage }: CreateCustomerVariables) =>
+      createCustomer(input, receiptImage),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [CUSTOMERS_KEY] }),
   });
 }

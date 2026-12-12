@@ -209,13 +209,13 @@ export class SettingsService {
   }
 
   /**
-   * Đổi logo công ty: kiểm tra magic bytes (PNG / JPEG), lưu file mới với tên UUID, ghi `logoKey`.
-   * Ghi DB lỗi thì xóa file vừa lưu rồi ném tiếp. Sau khi commit mới xóa logo cũ; xóa lỗi chỉ ghi
-   * log, vì cấu hình đã đổi xong.
+   * Đổi logo công ty: kiểm tra magic bytes (chỉ PNG / JPEG; WebP bị từ chối), lưu file mới với tên
+   * UUID, ghi `logoKey`. Ghi DB lỗi thì xóa file vừa lưu rồi ném tiếp. Sau khi commit mới xóa logo
+   * cũ; xóa lỗi chỉ ghi log, vì cấu hình đã đổi xong.
    */
   async setCompanyLogo(data: Buffer, actorId: string): Promise<CompanySettings> {
     const type = detectImageType(data);
-    if (!type) {
+    if (!isLogoContentType(type)) {
       throw validationError('file', LOGO_TYPE_MESSAGE);
     }
     const key = `${LOGO_KEY_PREFIX}${randomUUID()}.${LOGO_EXTENSIONS[type]}`;
@@ -302,6 +302,11 @@ export class SettingsService {
       return { before, after };
     });
   }
+}
+
+/** Logo chỉ nhận PNG, JPEG (`detectImageType` còn nhận WebP cho ảnh biên lai). */
+function isLogoContentType(type: string | null): type is LogoContentType {
+  return type !== null && Object.hasOwn(LOGO_EXTENSIONS, type);
 }
 
 /** Loại ảnh theo đuôi khóa logo (`.png`, `.jpg`); đuôi khác trả undefined. */

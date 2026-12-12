@@ -307,6 +307,15 @@ describe('/api/admin/orders (e2e)', () => {
         createdAt: expect.any(String) as string,
         cancelledById: null,
         cancelledAt: null,
+        amountReceived: null,
+        paymentMethod: null,
+        paidAt: null,
+        receiptNo: null,
+        prevExpiresAt: null,
+        newExpiresAt: null,
+        confirmedById: null,
+        creditedToId: null,
+        commissionRate: null,
       });
       expect(second).toMatchObject({
         customerId: k2.id,

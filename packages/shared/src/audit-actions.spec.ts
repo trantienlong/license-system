@@ -96,6 +96,13 @@ describe('AuditAction', () => {
   });
 });
 
+describe('AuditAction of Story 2.9', () => {
+  it('has the order confirmation', () => {
+    expect(AuditAction.ORDER_CONFIRM).toBe('ORDER_CONFIRM');
+    expect(AUDIT_ACTION_LABELS.ORDER_CONFIRM).toBe('Xác nhận đã thu');
+  });
+});
+
 describe('AUDIT_ACTION_LABELS', () => {
   it('has a non-empty label for every action and nothing else', () => {
     expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());

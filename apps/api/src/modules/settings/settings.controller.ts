@@ -31,6 +31,7 @@ import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import { AppException } from '../../common/errors/app.exception';
+import type { MemoryFile } from '../files/uploaded-file';
 import {
   BankSettingsDto,
   CompanySettingsDto,
@@ -40,12 +41,6 @@ import {
 } from './dto/settings.dto';
 import { SettingsService } from './settings.service';
 import { SmtpMailService } from './smtp-mail.service';
-
-/** Phần của file multer (bộ nhớ) mà route logo dùng. Khai báo tại chỗ, không cần `@types/multer`. */
-interface UploadedLogoFile {
-  buffer: Buffer;
-  size: number;
-}
 
 /**
  * Cấu hình hệ thống (`/api/admin/settings`, ADMIN; riêng `GET public` cho mọi người đã đăng nhập).
@@ -84,7 +79,7 @@ export class SettingsController {
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: LOGO_MAX_BYTES, files: 1 } }))
   uploadCompanyLogo(
-    @UploadedFile() file: UploadedLogoFile | undefined,
+    @UploadedFile() file: MemoryFile | undefined,
     @CurrentUser() me: AdminMe,
   ): Promise<CompanySettings> {
     if (!file) {

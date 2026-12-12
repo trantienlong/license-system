@@ -26,4 +26,6 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   DISCOUNT_INVALID: 'Mã giảm giá không dùng được.',
   ORDER_NOT_PENDING: 'Đơn không còn ở trạng thái chờ thanh toán.',
   BANK_NOT_CONFIGURED: 'Chưa cấu hình tài khoản ngân hàng nhận tiền.',
+  RECEIPT_REQUIRED: 'Cần đính kèm ảnh biên lai.',
+  DISCOUNT_EXHAUSTED: 'Mã giảm giá đã hết lượt.',
 });

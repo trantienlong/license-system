@@ -6,23 +6,43 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
   Res,
   StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   type AdminMe,
+  type OrderConfirmPreview,
   type OrderItem,
   type OrderPaymentInfo,
   type OrderQuoteResult,
+  RECEIPT_IMAGE_MAX_BYTES,
 } from '@license-system/shared';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
-import { OrderCreateDto, OrderQuoteDto } from './dto/order.dto';
+import type { MemoryFile } from '../files/uploaded-file';
+import {
+  OrderConfirmDto,
+  OrderCreateDto,
+  OrderCreateQueryDto,
+  OrderQuoteDto,
+} from './dto/order.dto';
 import { OrderPaymentService } from './order-payment.service';
 import { OrdersService } from './orders.service';
+
+/**
+ * Ảnh biên lai (multipart, field file `receiptImage`, bộ nhớ): tối đa `RECEIPT_IMAGE_MAX_BYTES`
+ * (lớn hơn thì 413), một file. Request JSON đi qua interceptor mà không đổi gì.
+ */
+const ReceiptImageInterceptor = FileInterceptor('receiptImage', {
+  limits: { fileSize: RECEIPT_IMAGE_MAX_BYTES, files: 1 },
+});
 
 /**
  * Đơn hàng (`/api/admin/orders`, architecture 7.1): ADMIN và STAFF, dữ liệu theo phạm vi
@@ -44,10 +64,50 @@ export class OrdersController {
     return this.orders.quote(body, me);
   }
 
-  /** Tạo đơn chờ thanh toán cho khách có sẵn, có mã chuyển khoản duy nhất. */
+  /**
+   * Tạo đơn chờ thanh toán cho khách có sẵn, có mã chuyển khoản duy nhất. `?confirm=true` (Gia hạn
+   * nhanh): tạo và xác nhận đã thu trong một transaction, body có `payment`, ảnh biên lai tùy chọn
+   * (multipart `receiptImage`); trả đơn đã hoàn tất.
+   */
   @Post()
-  create(@Body() body: OrderCreateDto, @CurrentUser() me: AdminMe): Promise<OrderItem> {
-    return this.orders.create(body, me);
+  @UseInterceptors(ReceiptImageInterceptor)
+  create(
+    @Body() body: OrderCreateDto,
+    @Query() query: OrderCreateQueryDto,
+    @UploadedFile() file: MemoryFile | undefined,
+    @CurrentUser() me: AdminMe,
+  ): Promise<OrderItem> {
+    return this.orders.create(body, me, { confirm: query.confirm, receiptImage: file });
+  }
+
+  /**
+   * Tóm tắt của đơn chờ cho hộp xác nhận đã thu (hạn trước → sau nếu xác nhận ngay). Chỉ đọc. Đơn
+   * không còn chờ: 409 `ORDER_NOT_PENDING`.
+   */
+  @Get(':id/confirm-preview')
+  confirmPreview(
+    @Param('id') id: string,
+    @CurrentUser() me: AdminMe,
+  ): Promise<OrderConfirmPreview> {
+    return this.orders.confirmPreview(id, me);
+  }
+
+  /**
+   * Xác nhận đã thu (JSON hoặc multipart: `amountReceived`, `paidAt?`, `paymentMethod`, ảnh
+   * `receiptImage?`): đơn hoàn tất, khách được kích hoạt / gia hạn. Đơn không còn chờ: 409
+   * `ORDER_NOT_PENDING`; thiếu ảnh khi Cấu hình bắt buộc: 422 `RECEIPT_REQUIRED`; mã giảm giá hết
+   * lượt: 422 `DISCOUNT_EXHAUSTED`.
+   */
+  @Post(':id/confirm')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(ReceiptImageInterceptor)
+  confirm(
+    @Param('id') id: string,
+    @Body() body: OrderConfirmDto,
+    @UploadedFile() file: MemoryFile | undefined,
+    @CurrentUser() me: AdminMe,
+  ): Promise<OrderItem> {
+    return this.orders.confirm(id, body, file, me);
   }
 
   /**

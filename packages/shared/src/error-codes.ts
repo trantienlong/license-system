@@ -35,6 +35,10 @@ export const ErrorCode = {
   ORDER_NOT_PENDING: 'ORDER_NOT_PENDING',
   // VietQR (Story 2.8): chưa lưu ngân hàng nhận tiền (BIN, số tài khoản) nên không sinh được QR (409).
   BANK_NOT_CONFIGURED: 'BANK_NOT_CONFIGURED',
+  // Xác nhận đã thu (Story 2.9, 422): thiếu ảnh biên lai khi Cấu hình bắt buộc
+  // (`license.requireReceiptImage`), mã giảm giá của đơn đã hết lượt lúc xác nhận.
+  RECEIPT_REQUIRED: 'RECEIPT_REQUIRED',
+  DISCOUNT_EXHAUSTED: 'DISCOUNT_EXHAUSTED',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

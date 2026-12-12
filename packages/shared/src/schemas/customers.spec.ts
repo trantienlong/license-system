@@ -4,10 +4,12 @@ import {
   CUSTOMER_LOCK_REASON_MAX_LENGTH,
   CUSTOMER_ORDER_REQUIRED_MESSAGE,
   CUSTOMER_ORDER_UNEXPECTED_MESSAGE,
+  CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE,
   CUSTOMER_SORTS,
   CustomerActivation,
   CustomerStatus,
   CustomerStatusFilter,
+  ORDER_PAYMENT_REQUIRED_MESSAGE,
   PLAN_MAX_DEVICES_MESSAGE,
   customerAuditQuerySchema,
   customerCreateSchema,
@@ -25,6 +27,7 @@ const CREATE = {
 };
 
 const UUID = '6f1c0000-0000-4000-8000-00000000000a';
+const PAYMENT = { amountReceived: 450_000, paymentMethod: 'BANK_TRANSFER' } as const;
 
 function messages(result: { error?: { issues: { message: string }[] } }): string[] {
   return (result.error?.issues ?? []).map((issue) => issue.message);
@@ -148,7 +151,7 @@ describe('customerCreateSchema', () => {
     }
   });
 
-  it('accepts PENDING with order terms and rejects the activations of stories 2.9, 2.10', () => {
+  it('accepts PENDING with order terms and ACTIVATE_NOW with order and payment, rejects the rest', () => {
     expect(
       customerCreateSchema.parse({
         ...CREATE,
@@ -159,8 +162,20 @@ describe('customerCreateSchema', () => {
       activation: CustomerActivation.PENDING,
       order: { planId: UUID, discountCode: 'GIAM50' },
     });
-    expect(CustomerActivation).toEqual({ PENDING: 'PENDING' });
-    for (const activation of ['ACTIVATE_NOW', 'TRIAL', null, '']) {
+    expect(
+      customerCreateSchema.parse({
+        ...CREATE,
+        activation: 'ACTIVATE_NOW',
+        order: { planId: UUID },
+        payment: { ...PAYMENT, paidAt: '2027-01-08T05:00:00.000Z' },
+      }),
+    ).toMatchObject({
+      activation: CustomerActivation.ACTIVATE_NOW,
+      order: { planId: UUID },
+      payment: { ...PAYMENT, paidAt: '2027-01-08T05:00:00.000Z' },
+    });
+    expect(CustomerActivation).toEqual({ PENDING: 'PENDING', ACTIVATE_NOW: 'ACTIVATE_NOW' });
+    for (const activation of ['TRIAL', null, '']) {
       const result = customerCreateSchema.safeParse({
         ...CREATE,
         activation,
@@ -172,16 +187,54 @@ describe('customerCreateSchema', () => {
     expect(customerCreateSchema.safeParse({ ...CREATE, activation: undefined }).success).toBe(true);
   });
 
-  it('asks for order terms with PENDING and refuses them without it, on order', () => {
+  it('asks for order terms with PENDING or ACTIVATE_NOW and refuses them without, on order', () => {
     let result = customerCreateSchema.safeParse({ ...CREATE, activation: 'PENDING' });
     expect(fields(result)).toEqual(['order']);
     expect(messages(result)).toEqual([CUSTOMER_ORDER_REQUIRED_MESSAGE]);
     expect(CUSTOMER_ORDER_REQUIRED_MESSAGE).toBe('Chọn gói hoặc tự nhập thời hạn.');
 
+    result = customerCreateSchema.safeParse({
+      ...CREATE,
+      activation: 'ACTIVATE_NOW',
+      payment: PAYMENT,
+    });
+    expect(fields(result)).toEqual(['order']);
+    expect(messages(result)).toEqual([CUSTOMER_ORDER_REQUIRED_MESSAGE]);
+
     result = customerCreateSchema.safeParse({ ...CREATE, order: { planId: UUID } });
     expect(fields(result)).toEqual(['order']);
     expect(messages(result)).toEqual([CUSTOMER_ORDER_UNEXPECTED_MESSAGE]);
-    expect(CUSTOMER_ORDER_UNEXPECTED_MESSAGE).toBe('Chỉ gửi đơn khi chọn Chờ thanh toán.');
+    expect(CUSTOMER_ORDER_UNEXPECTED_MESSAGE).toBe(
+      'Chỉ gửi đơn khi chọn Chờ thanh toán hoặc Kích hoạt ngay.',
+    );
+  });
+
+  it('asks for the payment with ACTIVATE_NOW only, on payment', () => {
+    let result = customerCreateSchema.safeParse({
+      ...CREATE,
+      activation: 'ACTIVATE_NOW',
+      order: { planId: UUID },
+    });
+    expect(fields(result)).toEqual(['payment']);
+    expect(messages(result)).toEqual([ORDER_PAYMENT_REQUIRED_MESSAGE]);
+    expect(ORDER_PAYMENT_REQUIRED_MESSAGE).toBe('Nhập thông tin đã thu.');
+
+    for (const extra of [{ activation: 'PENDING', order: { planId: UUID } }, {}]) {
+      result = customerCreateSchema.safeParse({ ...CREATE, ...extra, payment: PAYMENT });
+      expect(fields(result)).toEqual(['payment']);
+      expect(messages(result)).toEqual([CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE]);
+    }
+    expect(CUSTOMER_PAYMENT_UNEXPECTED_MESSAGE).toBe(
+      'Chỉ gửi thông tin đã thu khi chọn Kích hoạt ngay.',
+    );
+
+    result = customerCreateSchema.safeParse({
+      ...CREATE,
+      activation: 'ACTIVATE_NOW',
+      order: { planId: UUID },
+      payment: { paymentMethod: 'CARD' },
+    });
+    expect(fields(result)).toEqual(['payment.amountReceived', 'payment.paymentMethod']);
   });
 
   it('checks the order terms under order.*', () => {
@@ -205,6 +258,7 @@ describe('customerCreateSchema', () => {
   it('keeps .shape for the form fields', () => {
     expect(customerCreateSchema.shape.order).toBeDefined();
     expect(customerCreateSchema.shape.activation).toBeDefined();
+    expect(customerCreateSchema.shape.payment).toBeDefined();
   });
 
   it('exports the username and password rules for reuse (Story 3.6)', () => {

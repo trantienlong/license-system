@@ -90,3 +90,4 @@ Admin đặt hạn tùy chỉnh theo ngày kèm lý do, hủy (void) đơn hoàn
 - Kiểm tra thêm (risk high): chạy void song song với xác nhận một đơn khác của cùng khách nhiều vòng; kết quả cuối luôn khớp một thứ tự tuần tự (không mất lần gia hạn, không khôi phục sai). Ghi kết quả vào Dev Notes.
 - Story 2.1: endOfVnDay (apps/api/src/common/time/vnTime.ts) chỉ nhận đúng YYYY-MM-DD và ném RangeError với chuỗi khác; validate expiryDate bằng Zod dạng ngày trước khi gọi. Hằng zone xuất tên VN_ZONE (architecture 6.1 còn ghi VN).
 - Từ Story 2.5: `apps/admin/src/pages/customers/customer-actions.tsx` (`CustomerActions`, dùng chung cho đầu trang chi tiết và menu ⋯ của dòng danh sách) là chỗ thêm "Đặt hạn tùy chỉnh", "Chuyển người phụ trách" (chỉ ADMIN).
+- Từ Story 2.9: `Order.prevState` = `{ expiresAt, isTrial, currentPlanId, maxDevices, firstActivatedAt }` (ISO hoặc null) chụp lúc xác nhận; `DiscountCode.usedCount` đã +1 lúc xác nhận (void cần trả lại); `receiptNo` giữ nguyên khi void.
