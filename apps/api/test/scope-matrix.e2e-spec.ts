@@ -698,6 +698,15 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+  // Theo tài khoản (Story 6.7): mọi người đã đăng nhập; STAFF chỉ nhận dòng của khách mình phụ trách
+  // (`CustomerScopeService.customerScopeSql`, `staffId` bị bỏ qua; đúng dòng theo vai trò ở
+  // stats-accounts.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/accounts', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/stats/accounts?format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

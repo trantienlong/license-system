@@ -1,4 +1,5 @@
 import {
+  accountStatsQuerySchema,
   customerLoginsQuerySchema,
   customerUsageQuerySchema,
   loginStatsQuerySchema,
@@ -8,6 +9,7 @@ import {
 import { createZodDto } from 'nestjs-zod';
 
 export {
+  accountStatsQuerySchema,
   customerLoginsQuerySchema,
   customerUsageQuerySchema,
   loginStatsQuerySchema,
@@ -39,3 +41,9 @@ export class LoginStatsQueryDto extends createZodDto(loginStatsQuerySchema) {}
 
 /** Query của `GET /customers/:id/logins` (Story 6.6): `result`, `page`, `pageSize`, `format=xlsx`. */
 export class CustomerLoginsQueryDto extends createZodDto(customerLoginsQuerySchema) {}
+
+/**
+ * Query của `GET /stats/accounts` (Story 6.7): `staffId` (người phụ trách, bỏ qua với STAFF), `sort`
+ * (`ACCOUNT_SORTS`, mặc định `code:asc`), `page`, `pageSize`, `format=xlsx`.
+ */
+export class AccountStatsQueryDto extends createZodDto(accountStatsQuerySchema) {}

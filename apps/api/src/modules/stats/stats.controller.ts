@@ -1,10 +1,23 @@
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
-import type { AdminMe, LoginStats, RevenueStats, UsageStats } from '@license-system/shared';
+import type {
+  AccountStatsItem,
+  AdminMe,
+  LoginStats,
+  Paginated,
+  RevenueStats,
+  UsageStats,
+} from '@license-system/shared';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
-import { LoginStatsQueryDto, RevenueQueryDto, UsageQueryDto } from './dto/stats.dto';
+import { AccountsService } from './accounts.service';
+import {
+  AccountStatsQueryDto,
+  LoginStatsQueryDto,
+  RevenueQueryDto,
+  UsageQueryDto,
+} from './dto/stats.dto';
 import { LoginsService } from './logins.service';
 import { RevenueService } from './revenue.service';
 import { UsageService } from './usage.service';
@@ -21,6 +34,7 @@ export class StatsController {
     private readonly revenueService: RevenueService,
     private readonly usageService: UsageService,
     private readonly loginsService: LoginsService,
+    private readonly accountsService: AccountsService,
   ) {}
 
   /**
@@ -73,5 +87,23 @@ export class StatsController {
     return query.format === 'xlsx'
       ? this.loginsService.exportStats(query, me, res)
       : this.loginsService.stats(query, me);
+  }
+
+  /**
+   * Theo tài khoản (Story 6.7, FR-103): mỗi khách trong phạm vi một dòng (tổng đã trả, số lần gia
+   * hạn, kích hoạt đầu, hết hạn, tổng giờ dùng, số lần đăng nhập, lần cuối online), cộng dồn từ trước
+   * tới nay, sắp theo `sort`, phân trang `{ items, total, page, pageSize }`. `staffId` là người phụ
+   * trách, chỉ ADMIN (STAFF luôn là khách của chính mình). `format=xlsx`: file `tai-khoan` cùng phạm
+   * vi và `sort`, không phân trang.
+   */
+  @Get('accounts')
+  accounts(
+    @Query() query: AccountStatsQueryDto,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Paginated<AccountStatsItem> | void> {
+    return query.format === 'xlsx'
+      ? this.accountsService.exportAccounts(query, me, res)
+      : this.accountsService.accounts(query, me);
   }
 }

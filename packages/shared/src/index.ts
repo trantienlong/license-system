@@ -7,6 +7,7 @@ export * from './expiry-vectors';
 export * from './license-status';
 export * from './messages.vi';
 export * from './money';
+export * from './schemas/account-stats';
 export * from './schemas/admin-auth';
 export * from './schemas/announcements';
 export * from './schemas/app-versions';
