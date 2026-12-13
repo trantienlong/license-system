@@ -4,7 +4,7 @@ import { CUSTOMER_STATUS_LABELS, CustomerStatus } from '@license-system/shared';
 export type CustomerColor = 'red' | 'orange' | 'gold' | 'green' | 'blue' | 'default';
 
 /** Còn từ chừng này ngày trở xuống thì tô vàng (UX mục 1, nguyên tắc 2). */
-const SOON_DAYS = 7;
+export const SOON_DAYS = 7;
 
 /**
  * Màu của khách theo trạng thái và số ngày còn lại (cả hai do server trả). `StatusTag` và

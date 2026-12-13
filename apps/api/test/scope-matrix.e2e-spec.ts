@@ -669,6 +669,24 @@ const ROWS: ScopeRow[] = [
     staffB: 200,
     admin: 200,
   }),
+  // Lịch hết hạn (Story 6.4): mọi người đã đăng nhập; STAFF chỉ thấy khách mình phụ trách (`staffId`
+  // bị bỏ qua), ADMIN mọi khách hoặc khách của `staffId` (đúng số, đúng dòng theo vai trò ở
+  // stats-expiry-calendar, stats-expiring, stats-expiring-export.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/expiry-calendar?month=2026-12', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/expiring?range=30d', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/expiring?range=30d&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

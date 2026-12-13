@@ -86,6 +86,28 @@ describe('CustomerScopeService.customerWhere', () => {
   });
 });
 
+describe('CustomerScopeService.customerOwnerId', () => {
+  const { scope } = setup();
+
+  it('lets ADMIN pick an owner, or every customer without one', () => {
+    expect(scope.customerOwnerId(ADMIN, STAFF_B.id)).toBe(STAFF_B.id);
+    expect(scope.customerOwnerId(ADMIN)).toBeNull();
+    expect(scope.customerOwnerId(ADMIN, undefined)).toBeNull();
+  });
+
+  it('always gives STAFF their own customers, ignoring staffId', () => {
+    expect(scope.customerOwnerId(STAFF_A)).toBe(STAFF_A.id);
+    expect(scope.customerOwnerId(STAFF_B, STAFF_A.id)).toBe(STAFF_B.id);
+    expect(scope.customerOwnerId(STAFF_A, ADMIN.id)).toBe(STAFF_A.id);
+  });
+
+  it('fails closed: any role other than ADMIN only sees its own customers', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.customerOwnerId(unknownRole)).toBe(STAFF_A.id);
+    expect(scope.customerOwnerId(unknownRole, STAFF_B.id)).toBe(STAFF_A.id);
+  });
+});
+
 describe('CustomerScopeService.announcementWhere', () => {
   const { scope } = setup();
   const ID = '9c4f0000-0000-4000-8000-000000000001';

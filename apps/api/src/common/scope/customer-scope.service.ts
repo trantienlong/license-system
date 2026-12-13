@@ -47,6 +47,17 @@ export class CustomerScopeService {
   }
 
   /**
+   * Người phụ trách (`Customer.ownerId`) mà thống kê theo khách được lọc theo (lịch hết hạn, danh sách
+   * sắp / đã hết hạn; Story 6.4, architecture 6.3, mục 10). ADMIN: `staffId` tùy chọn, không có thì
+   * `null` (mọi khách). Vai trò khác luôn là chính mình, `staffId` bị bỏ qua (fail closed như
+   * `customerWhere`). Dùng kèm `customerWhere` (hoặc `deletedAt IS NULL` ở SQL thô): giá trị này chỉ
+   * thu hẹp, không thay phạm vi.
+   */
+  customerOwnerId(user: ScopeUser, staffId?: string): string | null {
+    return user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+  }
+
+  /**
    * Điều kiện thông báo app trong phạm vi (Story 3.5): chưa xóa mềm; vai trò khác ADMIN chỉ thông
    * báo do chính mình tạo (`createdById = user.id`, fail closed như `customerWhere`). Ghép với
    * `extra` bằng `AND`: `extra` chỉ thu hẹp, không đè được `createdById` hay `deletedAt`.

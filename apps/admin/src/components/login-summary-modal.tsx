@@ -1,4 +1,4 @@
-import { CustomerStatusFilter, type NotificationLoginSummary } from '@license-system/shared';
+import type { ExpiryRange, NotificationLoginSummary } from '@license-system/shared';
 import { Button, Modal, Typography } from 'antd';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
@@ -23,13 +23,12 @@ function summaryText(summary: NotificationLoginSummary, warnDays: number): strin
 }
 
 /**
- * Đích của [Xem danh sách]: Danh sách khách lọc "Sắp hết hạn" khi có khách sắp hết hạn, ngược lại
- * "Hết hạn" (Story 5.3, phương án a; Story 6.4 đổi sang Lịch hết hạn).
+ * Đích của [Xem danh sách] (Story 5.3; Story 6.4 đổi sang trang Lịch hết hạn): tab "Trong `warnDays`
+ * ngày" khi có khách sắp hết hạn, ngược lại tab "Đã hết hạn chưa gia hạn".
  */
 function listPath(summary: NotificationLoginSummary): string {
-  const status =
-    summary.expiringSoon > 0 ? CustomerStatusFilter.EXPIRING_SOON : CustomerStatusFilter.EXPIRED;
-  return `/customers?status=${status}`;
+  const range: ExpiryRange = summary.expiringSoon > 0 ? 'warn' : 'expired';
+  return `/expiry?tab=${range}`;
 }
 
 interface LoginSummaryDialogProps {
@@ -95,7 +94,7 @@ function LoginSummaryLoader() {
  * Hộp thoại tóm tắt khi đăng nhập (Story 5.3, FR-93; UX 3.1), đặt trong khung web admin (không chạy
  * ở `/change-password`). Chỉ khi cờ chờ của `auth-store` bật (đăng nhập thành công ở `/login`) mới
  * gọi `GET /notifications/login-summary`: tải lại trang, mở tab mới không hiện và không gọi API.
- * [Để sau], nút X, Esc đóng; [Xem danh sách] đóng rồi mở Danh sách khách đã lọc.
+ * [Để sau], nút X, Esc đóng; [Xem danh sách] đóng rồi mở tab tương ứng của trang Lịch hết hạn.
  */
 export function LoginSummaryModal() {
   const pending = useAuthStore((state) => state.loginSummaryPending);
