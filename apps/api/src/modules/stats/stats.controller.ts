@@ -1,12 +1,13 @@
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
-import type { AdminMe, CommissionStats, RevenueStats } from '@license-system/shared';
+import type { AdminMe, CommissionStats, RevenueStats, UsageStats } from '@license-system/shared';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import { CommissionService } from './commission.service';
-import { CommissionQueryDto, RevenueQueryDto } from './dto/stats.dto';
+import { CommissionQueryDto, RevenueQueryDto, UsageQueryDto } from './dto/stats.dto';
 import { RevenueService } from './revenue.service';
+import { UsageService } from './usage.service';
 
 /**
  * Thống kê (`/api/admin/stats`, architecture 7.1): ADMIN và STAFF. Class không có `@Roles`: mọi người
@@ -19,6 +20,7 @@ export class StatsController {
   constructor(
     private readonly revenueService: RevenueService,
     private readonly commissionService: CommissionService,
+    private readonly usageService: UsageService,
   ) {}
 
   /**
@@ -53,5 +55,22 @@ export class StatsController {
     return query.format === 'xlsx'
       ? this.commissionService.exportCommission(query, me, res)
       : this.commissionService.commission(query, me);
+  }
+
+  /**
+   * Sử dụng phần mềm (Story 6.5, FR-101): `UsageDaily` trong `from`–`to` (ngày VN, tính cả hai đầu)
+   * và các phiên bắt đầu trong khoảng, của khách trong phạm vi. Lọc `planId` (gói hiện tại của
+   * khách); `staffId` là người phụ trách, chỉ ADMIN (STAFF luôn là khách của chính mình, `staffId`
+   * bị bỏ qua). `format=xlsx`: file `su-dung` cùng tham số, mỗi ngày một dòng.
+   */
+  @Get('usage')
+  usage(
+    @Query() query: UsageQueryDto,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<UsageStats | void> {
+    return query.format === 'xlsx'
+      ? this.usageService.exportUsage(query, me, res)
+      : this.usageService.usage(query, me);
   }
 }

@@ -687,6 +687,24 @@ const ROWS: ScopeRow[] = [
     staffB: 200,
     admin: 200,
   }),
+  // Sử dụng (Story 6.5): mọi người đã đăng nhập; STAFF chỉ nhận số của khách mình phụ trách
+  // (`CustomerScopeService.customerScopeSql`; đúng số theo vai trò ở stats-usage.e2e-spec.ts). Tab
+  // Sử dụng của một khách: ngoài phạm vi 404 như id không tồn tại.
+  ...rows('GET', '/api/admin/stats/usage?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/usage?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/usage?days=30', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

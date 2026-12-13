@@ -6,8 +6,9 @@ import { EXPORT_FORMATS } from './paging';
 /**
  * Thống kê (Epic 6, architecture 7.1). Story 6.3: query và phản hồi của `GET /stats/revenue`, cùng
  * các hàm về kỳ thống kê (ngày / tháng / năm theo giờ VN) mà API và web admin dùng chung. Story 6.8:
- * query, phản hồi và nhãn của `GET /stats/commission`. Chỉ import `zod`, `../percent`,
- * `./audit-logs`, `./paging`.
+ * query, phản hồi và nhãn của `GET /stats/commission`. Story 6.5: query và phản hồi của
+ * `GET /stats/usage`, `GET /customers/:id/usage`, cách đổi phút sang giờ. Chỉ import `zod`,
+ * `../percent`, `./audit-logs`, `./paging`.
  */
 
 /** Cách nhóm kỳ của thống kê theo thời gian. */
@@ -37,8 +38,8 @@ export const STATS_RANGE_TOO_LONG_MESSAGE = `Khoảng thời gian quá dài (t�
 
 const MS_PER_DAY = 86_400_000;
 
-/** Nhóm nghìn bằng dấu chấm (`5000` → `5.000`), không dùng `Intl`. */
-function groupThousands(n: number): string {
+/** Nhóm nghìn bằng dấu chấm (`5000` → `5.000`, `'-1234'` → `-1.234`), không dùng `Intl`. */
+function groupThousands(n: number | string): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
@@ -288,4 +289,149 @@ export function commissionStaffLabel(row: Pick<CommissionRow, 'fullName' | 'dele
     return row.fullName;
   }
   return row.fullName === '' ? '(đã xóa)' : `${row.fullName} (đã xóa)`;
+}
+
+/** Số khách tối đa của bảng "Top khách dùng nhiều nhất" (Story 6.5, FR-101). */
+export const USAGE_TOP_LIMIT = 20;
+
+/** Nhãn của phiên không có phiên bản app hoặc hệ điều hành (giá trị `null`) trên biểu đồ. */
+export const USAGE_UNKNOWN_LABEL = 'Không rõ';
+
+/**
+ * Query của `GET /stats/usage` (Story 6.5, FR-101), dùng chung cho bộ lọc trang Sử dụng. `from`,
+ * `to` là ngày theo giờ VN, bắt buộc, tính cả hai đầu; số ngày tối đa `STATS_MAX_PERIODS`. `planId`
+ * lọc theo gói hiện tại của khách; `staffId` (người phụ trách) chỉ có tác dụng với ADMIN: STAFF luôn
+ * chỉ thấy khách của chính mình. `format=xlsx` tải file Excel cùng bộ lọc (Story 6.1). Khóa lạ bị
+ * bỏ. Lỗi khoảng ngày gắn vào `to`.
+ */
+export const usageQuerySchema = z
+  .object({
+    from: calendarDate,
+    to: calendarDate,
+    planId: z.uuid().toLowerCase().optional(),
+    staffId: z.uuid().toLowerCase().optional(),
+    format: z.enum(EXPORT_FORMATS).optional(),
+  })
+  .refine((query) => query.from <= query.to, {
+    path: ['to'],
+    error: STATS_RANGE_ORDER_MESSAGE,
+  })
+  .refine(
+    (query) =>
+      !isCalendarDate(query.from) ||
+      !isCalendarDate(query.to) ||
+      statsPeriodCount(query.from, query.to, 'day') <= STATS_MAX_PERIODS,
+    { path: ['to'], error: STATS_RANGE_TOO_LONG_MESSAGE },
+  );
+export type UsageQueryInput = z.input<typeof usageQuerySchema>;
+export type UsageQuery = z.output<typeof usageQuerySchema>;
+
+/** Số ngày của tab Sử dụng trong chi tiết khách (Story 6.5, FR-24, UX 3.5). */
+export const CUSTOMER_USAGE_DAYS = [30, 90] as const;
+export type CustomerUsageDays = (typeof CUSTOMER_USAGE_DAYS)[number];
+
+/**
+ * Query của `GET /customers/:id/usage` (Story 6.5): `days` là chuỗi `'30'` hoặc `'90'` (mặc định
+ * `'30'`), đổi sang số. Khóa lạ bị bỏ.
+ */
+export const customerUsageQuerySchema = z.object({
+  days: z
+    .enum(['30', '90'])
+    .default('30')
+    .transform((days): CustomerUsageDays => (days === '90' ? 90 : 30)),
+});
+export type CustomerUsageQueryInput = z.input<typeof customerUsageQuerySchema>;
+export type CustomerUsageQuery = z.output<typeof customerUsageQuerySchema>;
+
+/**
+ * Số có một chữ số thập phân theo kiểu Việt Nam: nhóm nghìn bằng dấu chấm, dấu phẩy thập phân, bỏ
+ * `,0` (`3.5` → `3,5`, `10` → `10`, `20576.1` → `20.576,1`). Không dùng `Intl`.
+ */
+export function formatOneDecimal(value: number): string {
+  const [whole = '0', fraction = '0'] = value.toFixed(1).split('.');
+  const grouped = groupThousands(whole);
+  return fraction === '0' ? grouped : `${grouped},${fraction}`;
+}
+
+/** Phút sang giờ, làm tròn một chữ số thập phân (`210` → `3.5`, `45` → `0.8`). */
+export function minutesToHours(minutes: number): number {
+  return Math.round(minutes / 6) / 10;
+}
+
+/** Giờ của `minutes` phút để hiển thị (`600` → `10`, `210` → `3,5`), dùng chung cho API và web. */
+export function formatHours(minutes: number): string {
+  return formatOneDecimal(minutesToHours(minutes));
+}
+
+/** Phút và số phiên của cả khoảng. `avgSessionMinutes` = Σ phút / Σ phiên, 1 chữ số; null khi 0 phiên. */
+export interface UsageTotals {
+  minutes: number;
+  sessions: number;
+  avgSessionMinutes: number | null;
+}
+
+/** Một ngày (`YYYY-MM-DD`, giờ VN): số khách hoạt động (DAU), phút, số phiên. */
+export interface UsageDayRow {
+  period: string;
+  activeCustomers: number;
+  minutes: number;
+  sessions: number;
+}
+
+/** Một tháng (`YYYY-MM`): phút, số phiên. Không có DAU (không cộng dồn được qua các ngày). */
+export interface UsageMonthRow {
+  period: string;
+  minutes: number;
+  sessions: number;
+}
+
+/** Một khách trong top dùng nhiều nhất: tổng phút trong khoảng. */
+export interface UsageTopCustomer {
+  customerId: string;
+  code: string;
+  fullName: string;
+  minutes: number;
+}
+
+/** Một mục của phân bố phiên bản app / hệ điều hành; `value` null là "Không rõ". */
+export interface UsageShare {
+  value: string | null;
+  sessions: number;
+}
+
+/**
+ * Phản hồi của `GET /stats/usage`. `days` có đúng một dòng cho mỗi ngày trong `[from, to]`, `months`
+ * một dòng cho mỗi tháng chạm khoảng, tăng dần (không có dữ liệu thì mọi số bằng 0). `topCustomers`
+ * tối đa `USAGE_TOP_LIMIT` khách, nhiều phút trước. Phân bố đếm số phiên bắt đầu trong khoảng, nhiều
+ * phiên trước, mục `null` cuối.
+ */
+export interface UsageStats {
+  from: string;
+  to: string;
+  total: UsageTotals;
+  days: UsageDayRow[];
+  months: UsageMonthRow[];
+  topCustomers: UsageTopCustomer[];
+  appVersions: UsageShare[];
+  osList: UsageShare[];
+}
+
+/** Một ngày (`YYYY-MM-DD`, giờ VN) của tab Sử dụng. */
+export interface CustomerUsagePoint {
+  date: string;
+  minutes: number;
+  sessions: number;
+}
+
+/**
+ * Phản hồi của `GET /customers/:id/usage`: `days` điểm, mỗi ngày của `[from, to]` một điểm (ngày
+ * không dùng là 0), `to` là hôm nay giờ VN; `minutes`, `sessions` là tổng của các điểm.
+ */
+export interface CustomerUsage {
+  days: CustomerUsageDays;
+  from: string;
+  to: string;
+  points: CustomerUsagePoint[];
+  minutes: number;
+  sessions: number;
 }

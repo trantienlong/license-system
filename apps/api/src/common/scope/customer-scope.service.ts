@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { type AdminMe, AdminRole, ErrorCode } from '@license-system/shared';
-import type { Customer, Order, Prisma } from '../../generated/prisma/client';
+import { type Customer, type Order, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppException } from '../errors/app.exception';
 import { parseUuid } from '../validation/uuid';
@@ -81,6 +81,17 @@ export class CustomerScopeService {
    */
   creditedStaffId(user: ScopeUser, staffId?: string): string | null {
     return user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+  }
+
+  /**
+   * Điều kiện phạm vi khách cho SQL thô của thống kê (Story 6.5; 6.6, 6.7 dùng lại), trên bảng
+   * `"Customer"` đặt alias cố định `c`: chưa xóa mềm; ADMIN lọc người phụ trách theo `staffId` nếu có
+   * (không có thì mọi khách), vai trò khác luôn chỉ khách của chính mình, `staffId` bị bỏ qua (fail
+   * closed như `customerWhere`). Giá trị đi bằng tham số, không nối chuỗi.
+   */
+  customerScopeSql(user: ScopeUser, staffId?: string): Prisma.Sql {
+    const ownerId = user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+    return Prisma.sql`c."deletedAt" IS NULL AND (${ownerId}::uuid IS NULL OR c."ownerId" = ${ownerId}::uuid)`;
   }
 
   /** Điều kiện đơn trong phạm vi: khách của đơn trong phạm vi (chưa xóa mềm). */

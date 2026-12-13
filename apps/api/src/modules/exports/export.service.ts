@@ -20,10 +20,10 @@ export const EXCEL_CELL_MAX_LENGTH = 32_767;
 export const EXPORT_BATCH_SIZE = 1000;
 
 /**
- * Kiểu ô: chữ (`@`), số nguyên (`0`), tiền VND số nguyên (`#,##0`), ngày (`dd/mm/yyyy`), ngày giờ
- * (`dd/mm/yyyy hh:mm`). Ngày giờ ghi theo giờ VN.
+ * Kiểu ô: chữ (`@`), số nguyên (`0`), số một chữ số thập phân (`0.0`, ví dụ tổng giờ), tiền VND số
+ * nguyên (`#,##0`), ngày (`dd/mm/yyyy`), ngày giờ (`dd/mm/yyyy hh:mm`). Ngày giờ ghi theo giờ VN.
  */
-export type ExportCellType = 'text' | 'int' | 'money' | 'date' | 'datetime';
+export type ExportCellType = 'text' | 'int' | 'decimal' | 'money' | 'date' | 'datetime';
 
 export type ExportCellValue = string | number | Date | null;
 
@@ -51,6 +51,7 @@ export interface ExportOptions<T> {
 const NUM_FMT: Readonly<Record<ExportCellType, string>> = {
   text: '@',
   int: '0',
+  decimal: '0.0',
   money: '#,##0',
   date: 'dd/mm/yyyy',
   datetime: 'dd/mm/yyyy hh:mm',

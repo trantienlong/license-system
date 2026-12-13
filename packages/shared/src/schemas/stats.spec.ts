@@ -1,32 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CUSTOMER_USAGE_DAYS,
   REVENUE_NO_PLAN_LABEL,
   STATS_GROUP_BY,
   STATS_GROUP_BY_LABELS,
   STATS_MAX_PERIODS,
   STATS_RANGE_ORDER_MESSAGE,
   STATS_RANGE_TOO_LONG_MESSAGE,
+  USAGE_TOP_LIMIT,
+  USAGE_UNKNOWN_LABEL,
   commissionQuerySchema,
   commissionStaffLabel,
+  customerUsageQuerySchema,
   formatCommissionRates,
+  formatHours,
+  formatOneDecimal,
   formatStatsPeriod,
+  minutesToHours,
   revenueQuerySchema,
   statsPeriodCount,
   statsPeriods,
+  usageQuerySchema,
 } from '../index';
 
 const PLAN_ID = '6f1c0000-0000-4000-8000-00000000000a';
 const STAFF_ID = '7a2d0000-0000-4000-8000-000000000001';
 
+type QuerySchema =
+  typeof revenueQuerySchema | typeof usageQuerySchema | typeof customerUsageQuerySchema;
+
 /** `[trường, thông điệp]` của từng lỗi; parse phải lỗi. */
-function issues(input: unknown): [string, string][] {
-  const result = revenueQuerySchema.safeParse(input);
+function issues(input: unknown, schema: QuerySchema = revenueQuerySchema): [string, string][] {
+  const result = schema.safeParse(input);
   expect(result.success).toBe(false);
   return (result.error?.issues ?? []).map((issue) => [issue.path.join('.'), issue.message]);
 }
 
-function fields(input: unknown): string[] {
-  return issues(input).map(([field]) => field);
+function fields(input: unknown, schema: QuerySchema = revenueQuerySchema): string[] {
+  return issues(input, schema).map(([field]) => field);
 }
 
 describe('statsPeriods', () => {
@@ -246,5 +257,104 @@ describe('commission labels', () => {
       'Nhân viên C (đã xóa)',
     );
     expect(commissionStaffLabel({ fullName: '', deleted: true })).toBe('(đã xóa)');
+  });
+});
+
+describe('usageQuerySchema', () => {
+  it('lower-cases ids and drops unknown keys, groupBy included', () => {
+    expect(
+      usageQuerySchema.parse({
+        from: '2026-12-08',
+        to: '2026-12-09',
+        planId: PLAN_ID.toUpperCase(),
+        staffId: STAFF_ID.toUpperCase(),
+        groupBy: 'month',
+        page: '2',
+      }),
+    ).toEqual({ from: '2026-12-08', to: '2026-12-09', planId: PLAN_ID, staffId: STAFF_ID });
+  });
+
+  it('accepts a single day and xlsx', () => {
+    expect(
+      usageQuerySchema.parse({ from: '2026-12-09', to: '2026-12-09', format: 'xlsx' }),
+    ).toEqual({ from: '2026-12-09', to: '2026-12-09', format: 'xlsx' });
+  });
+
+  it('puts from after to on to', () => {
+    expect(issues({ from: '2026-12-10', to: '2026-12-09' }, usageQuerySchema)).toEqual([
+      ['to', STATS_RANGE_ORDER_MESSAGE],
+    ]);
+  });
+
+  it('rejects a missing or invalid date, a bad id and a bad format', () => {
+    expect(fields({ to: '2026-12-31' }, usageQuerySchema)).toEqual(['from']);
+    expect(fields({ from: '2026-12-01' }, usageQuerySchema)).toEqual(['to']);
+    expect(fields({ from: '2026-02-30', to: '2026-12-31' }, usageQuerySchema)).toEqual(['from']);
+    expect(
+      fields({ from: '2026-12-01', to: '2026-12-31', staffId: 'abc' }, usageQuerySchema),
+    ).toEqual(['staffId']);
+    expect(
+      fields({ from: '2026-12-01', to: '2026-12-31', planId: 'abc' }, usageQuerySchema),
+    ).toEqual(['planId']);
+    expect(
+      fields({ from: '2026-12-01', to: '2026-12-31', format: 'csv' }, usageQuerySchema),
+    ).toEqual(['format']);
+  });
+
+  it('allows STATS_MAX_PERIODS days and puts one more on to', () => {
+    // 2026-01-01 + 4999 ngày = 2039-09-09.
+    expect(usageQuerySchema.safeParse({ from: '2026-01-01', to: '2039-09-09' }).success).toBe(true);
+    expect(issues({ from: '2026-01-01', to: '2039-09-10' }, usageQuerySchema)).toEqual([
+      ['to', STATS_RANGE_TOO_LONG_MESSAGE],
+    ]);
+  });
+});
+
+describe('customerUsageQuerySchema', () => {
+  it('turns 30 and 90 into numbers, 30 by default', () => {
+    expect(CUSTOMER_USAGE_DAYS).toEqual([30, 90]);
+    expect(customerUsageQuerySchema.parse({})).toEqual({ days: 30 });
+    expect(customerUsageQuerySchema.parse({ days: '30' })).toEqual({ days: 30 });
+    expect(customerUsageQuerySchema.parse({ days: '90', page: '2' })).toEqual({ days: 90 });
+  });
+
+  it('rejects any other number of days', () => {
+    for (const days of ['7', 'abc', '', '30.0', '090']) {
+      expect(fields({ days }, customerUsageQuerySchema)).toEqual(['days']);
+    }
+  });
+});
+
+describe('usage numbers', () => {
+  it('turns minutes into hours with one decimal', () => {
+    expect(minutesToHours(600)).toBe(10);
+    expect(minutesToHours(210)).toBe(3.5);
+    expect(minutesToHours(90)).toBe(1.5);
+    expect(minutesToHours(45)).toBe(0.8);
+    // 3 phút = 0,05 giờ làm tròn lên 0,1; 2 phút = 0,033 giờ làm tròn xuống 0.
+    expect(minutesToHours(3)).toBe(0.1);
+    expect(minutesToHours(2)).toBe(0);
+    expect(minutesToHours(0)).toBe(0);
+  });
+
+  it('formats hours with a decimal comma and thousands dots', () => {
+    expect(formatHours(600)).toBe('10');
+    expect(formatHours(210)).toBe('3,5');
+    expect(formatHours(45)).toBe('0,8');
+    expect(formatHours(0)).toBe('0');
+    expect(formatHours(1_234_567)).toBe('20.576,1');
+    expect(formatHours(60_000)).toBe('1.000');
+  });
+
+  it('formats one decimal the Vietnamese way', () => {
+    expect(formatOneDecimal(52.5)).toBe('52,5');
+    expect(formatOneDecimal(42.9)).toBe('42,9');
+    expect(formatOneDecimal(60)).toBe('60');
+    expect(formatOneDecimal(1234.5)).toBe('1.234,5');
+  });
+
+  it('names the top limit and the unknown value', () => {
+    expect(USAGE_TOP_LIMIT).toBe(20);
+    expect(USAGE_UNKNOWN_LABEL).toBe('Không rõ');
   });
 });

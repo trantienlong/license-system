@@ -26,6 +26,7 @@ import { SettingsPage } from './pages/settings/settings-page';
 import { StaffPage } from './pages/staff/staff-page';
 import { CommissionPage } from './pages/stats/commission-page';
 import { RevenuePage } from './pages/stats/revenue-page';
+import { UsagePage } from './pages/stats/usage-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
@@ -43,6 +44,7 @@ const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/staff': StaffPage,
   '/stats/commission': CommissionPage,
   '/stats/revenue': RevenuePage,
+  '/stats/usage': UsagePage,
 };
 
 function pageRoute(page: AppPage) {
