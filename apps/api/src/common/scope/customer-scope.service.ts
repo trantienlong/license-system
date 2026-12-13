@@ -83,6 +83,16 @@ export class CustomerScopeService {
     return Prisma.sql`c."deletedAt" IS NULL AND (${ownerId}::uuid IS NULL OR c."ownerId" = ${ownerId}::uuid)`;
   }
 
+  /**
+   * Người gọi có thấy dữ liệu không gắn được với khách nào không (Story 6.6: lượt đăng nhập sai
+   * username, `LoginEvent.customerId` null). Chỉ ADMIN không lọc theo nhân viên (`staffId` không có):
+   * lọc theo người phụ trách thì dòng không có khách không thuộc ai. Vai trò khác luôn false, kể cả
+   * khi gửi `staffId` (fail closed như `customerScopeSql`).
+   */
+  seesUnknownCustomer(user: ScopeUser, staffId?: string): boolean {
+    return user.role === AdminRole.ADMIN && staffId === undefined;
+  }
+
   /** Điều kiện đơn trong phạm vi: khách của đơn trong phạm vi (chưa xóa mềm). */
   orderWhere(user: ScopeUser, extra: Prisma.OrderWhereInput = {}): Prisma.OrderWhereInput {
     return { AND: [{ customer: this.customerWhere(user) }, extra] };

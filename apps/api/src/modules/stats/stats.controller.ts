@@ -1,10 +1,11 @@
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
-import type { AdminMe, RevenueStats, UsageStats } from '@license-system/shared';
+import type { AdminMe, LoginStats, RevenueStats, UsageStats } from '@license-system/shared';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
-import { RevenueQueryDto, UsageQueryDto } from './dto/stats.dto';
+import { LoginStatsQueryDto, RevenueQueryDto, UsageQueryDto } from './dto/stats.dto';
+import { LoginsService } from './logins.service';
 import { RevenueService } from './revenue.service';
 import { UsageService } from './usage.service';
 
@@ -19,6 +20,7 @@ export class StatsController {
   constructor(
     private readonly revenueService: RevenueService,
     private readonly usageService: UsageService,
+    private readonly loginsService: LoginsService,
   ) {}
 
   /**
@@ -53,5 +55,23 @@ export class StatsController {
     return query.format === 'xlsx'
       ? this.usageService.exportUsage(query, me, res)
       : this.usageService.usage(query, me);
+  }
+
+  /**
+   * Đăng nhập phần mềm (Story 6.6, FR-102): chuỗi thành công / thất bại theo ngày VN của `from`–`to`
+   * (tính cả hai đầu) và một trang lượt (mới nhất trước) của khách trong phạm vi. Lọc `customerId`
+   * (ngoài phạm vi: rỗng), `result`, `reason`; `staffId` là người phụ trách, chỉ ADMIN (STAFF luôn
+   * là khách của chính mình). Lượt sai username (không có khách) chỉ ADMIN không lọc nhân viên thấy.
+   * `format=xlsx`: file `dang-nhap` cùng bộ lọc, không phân trang.
+   */
+  @Get('logins')
+  logins(
+    @Query() query: LoginStatsQueryDto,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<LoginStats | void> {
+    return query.format === 'xlsx'
+      ? this.loginsService.exportStats(query, me, res)
+      : this.loginsService.stats(query, me);
   }
 }

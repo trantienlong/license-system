@@ -69,6 +69,7 @@ const DETAIL_URL = `/customers/${MOT.id}`;
 const AUDIT_URL = `${DETAIL_URL}/audit`;
 const ORDERS_URL = `${DETAIL_URL}/orders`;
 const USAGE_URL = `${DETAIL_URL}/usage`;
+const LOGINS_URL = `${DETAIL_URL}/logins`;
 /** Tab Sử dụng (Story 6.5): 600 phút, 12 phiên trong 30 ngày. */
 const USAGE: CustomerUsage = {
   days: 30,
@@ -79,7 +80,6 @@ const USAGE: CustomerUsage = {
   sessions: 12,
 };
 const TEMP_PASSWORD = 'Ab3dEf7hJk9m';
-const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 
 const AUDIT_ITEMS: AuditLogItem[] = [
   {
@@ -161,6 +161,8 @@ function detailApi(overrides: Overrides = {}): FakeApi {
         };
       case `get ${USAGE_URL}`:
         return { status: 200, data: USAGE };
+      case `get ${LOGINS_URL}`:
+        return { status: 200, data: { items: [], total: 0, page: 1, pageSize: 20 } };
       case 'get /customers':
         return {
           status: 200,
@@ -804,11 +806,13 @@ describe('CustomerDetailPage', () => {
   it('loads the audit tab only when opened, with Vietnamese action labels and a before / after table', async () => {
     const api = await renderLoaded();
 
-    // Tab khung còn lại (Lịch sử đăng nhập) không gọi API (bỏ qua request của chuông thông báo
-    // trên header). Thiết bị, Phiên đăng nhập (Story 3.7): customer-devices-tab.test.tsx; Sử dụng
-    // (Story 6.5): customer-usage-tab.test.tsx.
-    const pageCalls = () => api.calls.filter((call) => !isNotificationRequest(call)).length;
-    const before = pageCalls();
+    // Mỗi tab chỉ gọi API của mình khi được chọn (bỏ qua request của chuông thông báo trên
+    // header). Lịch sử đăng nhập (Story 6.6): customer-logins-tab.test.tsx; Thiết bị, Phiên đăng
+    // nhập (Story 3.7): customer-devices-tab.test.tsx; Sử dụng (Story 6.5):
+    // customer-usage-tab.test.tsx.
+    const pageCalls = () => api.calls.filter((call) => !isNotificationRequest(call));
+    const before = pageCalls().length;
+    expect(callsOf(api, 'get', LOGINS_URL)).toHaveLength(0);
     fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử đăng nhập' }));
     await waitFor(() =>
       expect(screen.getByRole('tab', { name: 'Lịch sử đăng nhập' })).toHaveAttribute(
@@ -816,8 +820,13 @@ describe('CustomerDetailPage', () => {
         'true',
       ),
     );
-    expect(screen.getAllByText(PLACEHOLDER_TEXT).length).toBeGreaterThan(0);
-    expect(pageCalls()).toBe(before);
+    expect(await screen.findByText('Khách chưa có lượt đăng nhập nào.')).toBeInTheDocument();
+    expect(
+      pageCalls()
+        .slice(before)
+        .map((call) => call.url),
+    ).toEqual([LOGINS_URL]);
+    expect(callsOf(api, 'get', LOGINS_URL)[0]!.params).toEqual({ page: 1, pageSize: 20 });
     expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(0);
     expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(0);
     expect(callsOf(api, 'get', ORDERS_URL)).toHaveLength(0);
@@ -855,7 +864,7 @@ describe('CustomerDetailPage', () => {
     ).toEqual(['lockedReason', 'null', 'Nợ phí']);
   });
 
-  describe('tab on the URL (Story 6.5)', () => {
+  describe('tab on the URL (Story 6.5, 6.6)', () => {
     it('opens the usage tab directly from /customers/:id?tab=usage', async () => {
       const api = await renderWithLocation(`${DETAIL_URL}?tab=usage`);
 
@@ -863,6 +872,17 @@ describe('CustomerDetailPage', () => {
       await waitFor(() => expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(1));
       expect(callsOf(api, 'get', USAGE_URL)[0]!.params).toEqual({ days: 30 });
       expect(await screen.findByText('Số phiên')).toBeInTheDocument();
+    });
+
+    it('opens the login history tab directly from /customers/:id?tab=logins (Story 6.6)', async () => {
+      const api = await renderWithLocation(`${DETAIL_URL}?tab=logins`);
+
+      expect(selectedTab()).toBe('Lịch sử đăng nhập');
+      await waitFor(() => expect(callsOf(api, 'get', LOGINS_URL)).toHaveLength(1));
+      expect(callsOf(api, 'get', LOGINS_URL)[0]!.params).toEqual({ page: 1, pageSize: 20 });
+      expect(await screen.findByText('Khách chưa có lượt đăng nhập nào.')).toBeInTheDocument();
+      expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(0);
+      expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(0);
     });
 
     it('opens the info tab for an unknown or missing tab', async () => {

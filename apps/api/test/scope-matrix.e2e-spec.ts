@@ -674,6 +674,30 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+  // Đăng nhập (Story 6.6): mọi người đã đăng nhập; STAFF chỉ nhận lượt của khách mình phụ trách, lượt
+  // không có khách (sai username) chỉ ADMIN không lọc nhân viên thấy (đúng số theo vai trò ở
+  // stats-logins.e2e-spec.ts). Tab Lịch sử đăng nhập của một khách: ngoài phạm vi 404 như id không
+  // tồn tại.
+  ...rows('GET', '/api/admin/stats/logins?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/logins?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/logins', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/logins?format=xlsx', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

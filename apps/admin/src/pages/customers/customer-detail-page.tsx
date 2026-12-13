@@ -3,7 +3,6 @@ import {
   Alert,
   Button,
   Descriptions,
-  Empty,
   Flex,
   Result,
   Skeleton,
@@ -26,6 +25,7 @@ import { CustomerActions } from './customer-actions';
 import { CustomerAuditTab } from './customer-audit-tab';
 import { CustomerDevicesTab } from './customer-devices-tab';
 import { CustomerEditDrawer } from './customer-edit-drawer';
+import { CustomerLoginsTab } from './customer-logins-tab';
 import { CustomerOrdersTab } from './customer-orders-tab';
 import { CustomerSessionsTab } from './customer-sessions-tab';
 import { CustomerUsageTab } from './customer-usage-tab';
@@ -35,29 +35,26 @@ const { Title, Text } = Typography;
 
 const EMPTY = '—';
 const NOT_FOUND_TEXT = 'Không tìm thấy khách hàng.';
-const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 const INFO_TAB = 'info';
 const ORDERS_TAB = 'orders';
 const DEVICES_TAB = 'devices';
 const SESSIONS_TAB = 'sessions';
+const LOGINS_TAB = 'logins';
 const USAGE_TAB = 'usage';
 const AUDIT_TAB = 'audit';
-/** Tham số URL giữ tab đang mở (`?tab=usage`), để trang khác mở thẳng một tab (Story 6.5, 6.7). */
+/**
+ * Tham số URL giữ tab đang mở (`?tab=usage`), để trang khác mở thẳng một tab (Story 6.5, 6.6 mở
+ * `?tab=logins`, 6.7).
+ */
 const TAB_PARAM = 'tab';
 
-/**
- * Tab khung theo thứ tự UX 3.5, giữa Phiên đăng nhập và Sử dụng: Lịch sử đăng nhập (6.6) mới có
- * khung, chưa gọi API.
- */
-const PLACEHOLDER_TABS = [{ key: 'logins', label: 'Lịch sử đăng nhập' }] as const;
-
-/** Khóa của mọi tab theo thứ tự hiển thị. */
+/** Khóa của mọi tab theo thứ tự hiển thị (UX 3.5). */
 const TAB_KEYS: readonly string[] = [
   INFO_TAB,
   ORDERS_TAB,
   DEVICES_TAB,
   SESSIONS_TAB,
-  ...PLACEHOLDER_TABS.map(({ key }) => key),
+  LOGINS_TAB,
   USAGE_TAB,
   AUDIT_TAB,
 ];
@@ -176,11 +173,12 @@ function CustomerView({ customer }: CustomerViewProps) {
       // Chỉ gọi API phiên khi tab được chọn (Story 3.7).
       children: tab === SESSIONS_TAB ? <CustomerSessionsTab customerId={customer.id} /> : null,
     },
-    ...PLACEHOLDER_TABS.map(({ key, label }) => ({
-      key,
-      label,
-      children: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={PLACEHOLDER_TEXT} />,
-    })),
+    {
+      key: LOGINS_TAB,
+      label: 'Lịch sử đăng nhập',
+      // Chỉ gọi API lịch sử đăng nhập khi tab được chọn (Story 6.6).
+      children: tab === LOGINS_TAB ? <CustomerLoginsTab customerId={customer.id} /> : null,
+    },
     {
       key: USAGE_TAB,
       label: 'Sử dụng',
