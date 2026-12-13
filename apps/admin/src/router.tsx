@@ -23,6 +23,7 @@ import { PlansPage } from './pages/plans/plans-page';
 import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
 import { SettingsPage } from './pages/settings/settings-page';
 import { StaffPage } from './pages/staff/staff-page';
+import { TrashPage } from './pages/trash/trash-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
@@ -37,6 +38,7 @@ const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,
+  '/trash': TrashPage,
 };
 
 function pageRoute(page: AppPage) {

@@ -166,6 +166,21 @@ describe('ERROR_MESSAGES', () => {
     );
   });
 
+  it('has the trash purge messages of Story 7.1, saying why the record stays in the trash', () => {
+    expect(ErrorCode.STAFF_IN_USE).toBe('STAFF_IN_USE');
+    expect(ErrorCode.PLAN_HAS_ORDERS).toBe('PLAN_HAS_ORDERS');
+    expect(ErrorCode.DISCOUNT_CODE_HAS_ORDERS).toBe('DISCOUNT_CODE_HAS_ORDERS');
+    expect(ERROR_MESSAGES.STAFF_IN_USE).toBe(
+      'Không xóa vĩnh viễn được: nhân viên còn gắn với khách, đơn hoặc thông báo app. Nhân viên vẫn ở thùng rác.',
+    );
+    expect(ERROR_MESSAGES.PLAN_HAS_ORDERS).toBe(
+      'Không xóa vĩnh viễn được: gói đã có đơn hoặc khách đang dùng. Gói vẫn ở thùng rác.',
+    );
+    expect(ERROR_MESSAGES.DISCOUNT_CODE_HAS_ORDERS).toBe(
+      'Không xóa vĩnh viễn được: mã giảm giá đã được dùng trong đơn. Mã vẫn ở thùng rác.',
+    );
+  });
+
   it('keeps the generic RATE_LIMITED message and has the client login one', () => {
     expect(ERROR_MESSAGES.RATE_LIMITED).toBe('Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.');
     expect(CLIENT_LOGIN_RATE_LIMITED_MESSAGE).toBe(

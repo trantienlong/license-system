@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERROR_MESSAGES, ErrorCode } from '@license-system/shared';
+import { ERROR_MESSAGES, ErrorCode, TRASH_TYPES } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NotificationType, OrderStatus, PaymentMethod } from '../src/generated/prisma/client';
 import { FILE_STORAGE, type FileStorage } from '../src/modules/files/file-storage';
@@ -127,7 +127,32 @@ interface Fixtures {
   sessionToRevokeByA: string;
   /** Phiên đang mở trên `deviceA`, đích của đá phiên bởi admin. */
   sessionToRevokeByAdmin: string;
+  /** Khách đã xóa mềm của nhân viên A: đích của khôi phục bởi B (404, không đổi) (Story 7.1). */
+  trashCustomerA: string;
+  /** Khách đã xóa mềm của nhân viên A, đích của khôi phục bởi A. */
+  trashCustomerRestoreByA: string;
+  /** Khách đã xóa mềm của nhân viên B, đích của khôi phục bởi admin. */
+  trashCustomerRestoreByAdmin: string;
+  /** Nhân viên, gói, mã giảm giá, thông báo app đã xóa mềm: đích của khôi phục bởi admin. */
+  trashStaffRestore: string;
+  trashPlanRestore: string;
+  trashDiscountRestore: string;
+  trashAnnouncementRestore: string;
+  /** Bản ghi đã xóa mềm không bị trỏ tới, mỗi loại một: đích của xóa vĩnh viễn bởi admin. */
+  trashCustomerPurge: string;
+  trashStaffPurge: string;
+  trashPlanPurge: string;
+  trashDiscountPurge: string;
+  trashAnnouncementPurge: string;
 }
+
+/** Path của thùng rác theo loại (`:name` là fixture), Story 7.1. */
+const TRASH_FIXTURE: Record<Exclude<(typeof TRASH_TYPES)[number], 'customer'>, string> = {
+  staff: 'Staff',
+  plan: 'Plan',
+  discount: 'Discount',
+  announcement: 'Announcement',
+};
 
 /** Mã của fixture `discountCode`, dùng trong body của `validate`. */
 const DISCOUNT_CODE = 'SCOPE10';
@@ -643,6 +668,59 @@ const ROWS: ScopeRow[] = [
     status: 404,
   },
   ...rows('POST', '/api/admin/notifications/read-all', { staffA: 200, staffB: 200, admin: 200 }),
+
+  // Thùng rác (Story 7.1): STAFF chỉ `type=customer` (khách của mình; nội dung kiểm ở
+  // trash.e2e-spec.ts), loại khác 403; file Excel cùng quyền. Khôi phục khách theo phạm vi (STAFF
+  // ngoài phạm vi 404), mỗi vai trò thành công một khách đích riêng; khôi phục loại khác chỉ ADMIN
+  // (STAFF 403); xóa vĩnh viễn chỉ ADMIN (`@Roles`). Đứng sau mọi dòng gói: gói khôi phục đổi tập gói
+  // của `reorder`.
+  ...TRASH_TYPES.flatMap((type) => {
+    const expected =
+      type === 'customer'
+        ? { staffA: 200, staffB: 200, admin: 200 }
+        : { staffA: 403, staffB: 403, admin: 200 };
+    return [
+      ...rows('GET', `/api/admin/trash?type=${type}`, expected),
+      ...rows('GET', `/api/admin/trash?type=${type}&format=xlsx`, expected),
+    ];
+  }),
+  {
+    method: 'POST',
+    path: '/api/admin/trash/customer/:trashCustomerA/restore',
+    role: 'staffB',
+    status: 404,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/trash/customer/:trashCustomerRestoreByA/restore',
+    role: 'staffA',
+    status: 204,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/trash/customer/:trashCustomerRestoreByAdmin/restore',
+    role: 'admin',
+    status: 204,
+  },
+  ...Object.entries(TRASH_FIXTURE).flatMap(([type, name]) =>
+    rows('POST', `/api/admin/trash/${type}/:trash${name}Restore/restore`, {
+      staffA: 403,
+      staffB: 403,
+      admin: 204,
+    }),
+  ),
+  ...rows('DELETE', '/api/admin/trash/customer/:trashCustomerPurge', {
+    staffA: 403,
+    staffB: 403,
+    admin: 204,
+  }),
+  ...Object.entries(TRASH_FIXTURE).flatMap(([type, name]) =>
+    rows('DELETE', `/api/admin/trash/${type}/:trash${name}Purge`, {
+      staffA: 403,
+      staffB: 403,
+      admin: 204,
+    }),
+  ),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
@@ -804,7 +882,52 @@ describe('Scope matrix (e2e)', () => {
       confirmedById: actors.staffA.id,
       receiptImageKey: imageKey,
     });
+    // Thùng rác (Story 7.1): bản ghi đã xóa mềm, không bị bản ghi nào khác trỏ tới.
+    const trashedAt = new Date('2026-12-01T00:00:00.000Z');
+    const [
+      trashCustomerA,
+      trashCustomerRestoreByA,
+      trashCustomerRestoreByAdmin,
+      trashStaffRestore,
+      trashPlanRestore,
+      trashDiscountRestore,
+      trashAnnouncementRestore,
+      trashCustomerPurge,
+      trashStaffPurge,
+      trashPlanPurge,
+      trashDiscountPurge,
+      trashAnnouncementPurge,
+    ] = await Promise.all([
+      createCustomer(prisma, { ownerId: actors.staffA.id, deletedAt: trashedAt }),
+      createCustomer(prisma, { ownerId: actors.staffA.id, deletedAt: trashedAt }),
+      createCustomer(prisma, { ownerId: actors.staffB.id, deletedAt: trashedAt }),
+      createAdminUser(prisma, { username: 'scope.trash.restore', deletedAt: trashedAt }),
+      createPlan(prisma, { name: 'Gói trong thùng rác', deletedAt: trashedAt }),
+      createDiscountCode(prisma, { code: 'SCOPE-TRASH-R', deletedAt: trashedAt }),
+      createAnnouncement(prisma, { createdById: actors.admin.id, deletedAt: trashedAt }),
+      createCustomer(prisma, { ownerId: actors.staffB.id, deletedAt: trashedAt }),
+      createAdminUser(prisma, { username: 'scope.trash.purge', deletedAt: trashedAt }),
+      createPlan(prisma, { name: 'Gói xóa vĩnh viễn', deletedAt: trashedAt }),
+      createDiscountCode(prisma, { code: 'SCOPE-TRASH-P', deletedAt: trashedAt }),
+      createAnnouncement(prisma, {
+        createdById: actors.staffA.id,
+        target: 'OWNER',
+        deletedAt: trashedAt,
+      }),
+    ]);
     fx = {
+      trashCustomerA: trashCustomerA.id,
+      trashCustomerRestoreByA: trashCustomerRestoreByA.id,
+      trashCustomerRestoreByAdmin: trashCustomerRestoreByAdmin.id,
+      trashStaffRestore: trashStaffRestore.id,
+      trashPlanRestore: trashPlanRestore.id,
+      trashDiscountRestore: trashDiscountRestore.id,
+      trashAnnouncementRestore: trashAnnouncementRestore.id,
+      trashCustomerPurge: trashCustomerPurge.id,
+      trashStaffPurge: trashStaffPurge.id,
+      trashPlanPurge: trashPlanPurge.id,
+      trashDiscountPurge: trashDiscountPurge.id,
+      trashAnnouncementPurge: trashAnnouncementPurge.id,
       staff: staff.id,
       staffToDelete: staffToDelete.id,
       customerA: customerA.id,

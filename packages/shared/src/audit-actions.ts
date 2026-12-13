@@ -145,6 +145,24 @@ export const AuditAction = {
    * thúc thì không có dòng nào.
    */
   SESSION_REVOKE: 'SESSION_REVOKE',
+  /**
+   * Thùng rác (Story 7.1, FR-125, FR-126): khôi phục bản ghi đã xóa mềm (`*_RESTORE`, `before` là
+   * `{ deletedAt }` lúc xóa, `after` là `{ deletedAt: null }`) và xóa vĩnh viễn (`*_PURGE`, `before`
+   * là ảnh chụp ngắn của bản ghi: mã, tên, username và số dòng đã xóa từng bảng; `after` null). Không
+   * bao giờ ghi hash, token hay mật khẩu. `entityType` theo loại; dòng của khách có `customerId`.
+   * Khôi phục khách: `after.endedSessions` là số phiên đang mở bị kết thúc với `ACCOUNT_DELETED`.
+   * Khôi phục gói: `after` có `sortOrder` mới và `isDefaultRenewal`.
+   */
+  CUSTOMER_RESTORE: 'CUSTOMER_RESTORE',
+  CUSTOMER_PURGE: 'CUSTOMER_PURGE',
+  STAFF_RESTORE: 'STAFF_RESTORE',
+  STAFF_PURGE: 'STAFF_PURGE',
+  PLAN_RESTORE: 'PLAN_RESTORE',
+  PLAN_PURGE: 'PLAN_PURGE',
+  DISCOUNT_CODE_RESTORE: 'DISCOUNT_CODE_RESTORE',
+  DISCOUNT_CODE_PURGE: 'DISCOUNT_CODE_PURGE',
+  ANNOUNCEMENT_RESTORE: 'ANNOUNCEMENT_RESTORE',
+  ANNOUNCEMENT_PURGE: 'ANNOUNCEMENT_PURGE',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -196,6 +214,16 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = Object
   ANNOUNCEMENT_DELETE: 'Xóa thông báo app',
   DEVICE_REVOKE: 'Gỡ máy',
   SESSION_REVOKE: 'Đá phiên',
+  CUSTOMER_RESTORE: 'Khôi phục khách',
+  CUSTOMER_PURGE: 'Xóa vĩnh viễn khách',
+  STAFF_RESTORE: 'Khôi phục nhân viên',
+  STAFF_PURGE: 'Xóa vĩnh viễn nhân viên',
+  PLAN_RESTORE: 'Khôi phục gói',
+  PLAN_PURGE: 'Xóa vĩnh viễn gói',
+  DISCOUNT_CODE_RESTORE: 'Khôi phục mã giảm giá',
+  DISCOUNT_CODE_PURGE: 'Xóa vĩnh viễn mã giảm giá',
+  ANNOUNCEMENT_RESTORE: 'Khôi phục thông báo app',
+  ANNOUNCEMENT_PURGE: 'Xóa vĩnh viễn thông báo app',
 });
 
 /** Loại đối tượng của bản ghi nhật ký. Giá trị là tên model Prisma. */

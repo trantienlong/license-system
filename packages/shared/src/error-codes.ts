@@ -64,6 +64,12 @@ export const ErrorCode = {
   // Xuất Excel (Story 6.1, 413): bộ lọc khớp quá `EXPORT_MAX_ROWS` dòng, `details: { limit }`. Khác
   // `PAYLOAD_TOO_LARGE` (dữ liệu gửi lên quá lớn).
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
+  // Thùng rác (Story 7.1, 409): xóa vĩnh viễn nhân viên còn bị khách, đơn hoặc thông báo app trỏ tới
+  // (`details: StaffInUseDetails`), gói đã có đơn hoặc còn là gói hiện tại của khách, mã giảm giá đã
+  // có đơn. Bản ghi vẫn ở thùng rác.
+  STAFF_IN_USE: 'STAFF_IN_USE',
+  PLAN_HAS_ORDERS: 'PLAN_HAS_ORDERS',
+  DISCOUNT_CODE_HAS_ORDERS: 'DISCOUNT_CODE_HAS_ORDERS',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

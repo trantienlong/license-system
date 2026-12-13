@@ -112,6 +112,16 @@ describe('CustomerScopeService.announcementWhere', () => {
     });
   });
 
+  it('keeps the creator but drops the deleted filter with includeDeleted (Story 7.1)', () => {
+    const extra = { id: ID, deletedAt: { not: null } };
+    expect(scope.announcementWhere(STAFF_A, extra, { includeDeleted: true })).toEqual({
+      AND: [{ createdById: STAFF_A.id }, extra],
+    });
+    expect(scope.announcementWhere(ADMIN, extra, { includeDeleted: true })).toEqual({
+      AND: [{}, extra],
+    });
+  });
+
   it('fails closed: any role other than ADMIN is limited to its own announcements', () => {
     const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
     expect(scope.announcementWhere(unknownRole)).toEqual({
@@ -132,6 +142,15 @@ describe('CustomerScopeService.orderWhere', () => {
     });
     expect(scope.orderWhere(ADMIN)).toEqual({
       AND: [{ customer: { AND: [{ deletedAt: null }, {}] } }, {}],
+    });
+  });
+
+  it('includes orders of soft-deleted customers with includeDeleted, keeping the owner (Story 7.1)', () => {
+    expect(scope.orderWhere(STAFF_A, { planId: ORDER_ID }, { includeDeleted: true })).toEqual({
+      AND: [{ customer: { AND: [{ ownerId: STAFF_A.id }, {}] } }, { planId: ORDER_ID }],
+    });
+    expect(scope.orderWhere(ADMIN, {}, { includeDeleted: true })).toEqual({
+      AND: [{ customer: { AND: [{}, {}] } }, {}],
     });
   });
 });

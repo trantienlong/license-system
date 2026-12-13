@@ -42,6 +42,12 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   APP_VERSION_IN_USE:
     'Phiên bản đang được chọn làm bản mới nhất hoặc tối thiểu. Bỏ chọn trước khi xóa.',
   EXPORT_TOO_LARGE: 'File xuất tối đa 50.000 dòng. Thu hẹp bộ lọc rồi xuất lại.',
+  STAFF_IN_USE:
+    'Không xóa vĩnh viễn được: nhân viên còn gắn với khách, đơn hoặc thông báo app. Nhân viên vẫn ở thùng rác.',
+  PLAN_HAS_ORDERS:
+    'Không xóa vĩnh viễn được: gói đã có đơn hoặc khách đang dùng. Gói vẫn ở thùng rác.',
+  DISCOUNT_CODE_HAS_ORDERS:
+    'Không xóa vĩnh viễn được: mã giảm giá đã được dùng trong đơn. Mã vẫn ở thùng rác.',
 });
 
 /**

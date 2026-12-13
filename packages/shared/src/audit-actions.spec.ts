@@ -189,6 +189,39 @@ describe('AuditAction of Story 3.7', () => {
   });
 });
 
+describe('AuditAction of Story 7.1', () => {
+  it('has the trash restore and purge actions of every type', () => {
+    expect(AuditAction).toMatchObject({
+      CUSTOMER_RESTORE: 'CUSTOMER_RESTORE',
+      CUSTOMER_PURGE: 'CUSTOMER_PURGE',
+      STAFF_RESTORE: 'STAFF_RESTORE',
+      STAFF_PURGE: 'STAFF_PURGE',
+      PLAN_RESTORE: 'PLAN_RESTORE',
+      PLAN_PURGE: 'PLAN_PURGE',
+      DISCOUNT_CODE_RESTORE: 'DISCOUNT_CODE_RESTORE',
+      DISCOUNT_CODE_PURGE: 'DISCOUNT_CODE_PURGE',
+      ANNOUNCEMENT_RESTORE: 'ANNOUNCEMENT_RESTORE',
+      ANNOUNCEMENT_PURGE: 'ANNOUNCEMENT_PURGE',
+    });
+    expect(AUDIT_ACTION_LABELS).toMatchObject({
+      CUSTOMER_RESTORE: 'Khôi phục khách',
+      CUSTOMER_PURGE: 'Xóa vĩnh viễn khách',
+      STAFF_RESTORE: 'Khôi phục nhân viên',
+      STAFF_PURGE: 'Xóa vĩnh viễn nhân viên',
+      PLAN_RESTORE: 'Khôi phục gói',
+      PLAN_PURGE: 'Xóa vĩnh viễn gói',
+      DISCOUNT_CODE_RESTORE: 'Khôi phục mã giảm giá',
+      DISCOUNT_CODE_PURGE: 'Xóa vĩnh viễn mã giảm giá',
+      ANNOUNCEMENT_RESTORE: 'Khôi phục thông báo app',
+      ANNOUNCEMENT_PURGE: 'Xóa vĩnh viễn thông báo app',
+    });
+  });
+
+  it('pins the full set of actions', () => {
+    expect(Object.keys(AuditAction)).toHaveLength(56);
+  });
+});
+
 describe('AUDIT_ACTION_LABELS', () => {
   it('has a non-empty label for every action and nothing else', () => {
     expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual(Object.values(AuditAction).sort());

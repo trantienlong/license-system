@@ -9,7 +9,11 @@ import { parseUuid } from '../validation/uuid';
 export type ScopeUser = Pick<AdminMe, 'id' | 'role'>;
 
 export interface CustomerScopeOptions {
-  /** Gồm cả khách đã xóa mềm. Chỉ dùng cho thùng rác (Story 7.1). */
+  /**
+   * Gồm cả bản ghi đã xóa mềm (khách; thông báo app với `announcementWhere`; khách của đơn với
+   * `orderWhere`). Chỉ dùng cho thùng rác (Story 7.1). Điều kiện người phụ trách / người tạo giữ
+   * nguyên.
+   */
   includeDeleted?: boolean;
 }
 
@@ -47,24 +51,33 @@ export class CustomerScopeService {
   }
 
   /**
-   * Điều kiện thông báo app trong phạm vi (Story 3.5): chưa xóa mềm; vai trò khác ADMIN chỉ thông
-   * báo do chính mình tạo (`createdById = user.id`, fail closed như `customerWhere`). Ghép với
-   * `extra` bằng `AND`: `extra` chỉ thu hẹp, không đè được `createdById` hay `deletedAt`.
+   * Điều kiện thông báo app trong phạm vi (Story 3.5): chưa xóa mềm (trừ khi `includeDeleted`, chỉ
+   * cho thùng rác); vai trò khác ADMIN chỉ thông báo do chính mình tạo (`createdById = user.id`,
+   * fail closed như `customerWhere`). Ghép với `extra` bằng `AND`: `extra` chỉ thu hẹp, không đè
+   * được `createdById` hay `deletedAt`.
    */
   announcementWhere(
     user: ScopeUser,
     extra: Prisma.AnnouncementWhereInput = {},
+    opts: CustomerScopeOptions = {},
   ): Prisma.AnnouncementWhereInput {
     const scope: Prisma.AnnouncementWhereInput = {
-      deletedAt: null,
+      ...(opts.includeDeleted ? {} : { deletedAt: null }),
       ...(user.role === AdminRole.ADMIN ? {} : { createdById: user.id }),
     };
     return { AND: [scope, extra] };
   }
 
-  /** Điều kiện đơn trong phạm vi: khách của đơn trong phạm vi (chưa xóa mềm). */
-  orderWhere(user: ScopeUser, extra: Prisma.OrderWhereInput = {}): Prisma.OrderWhereInput {
-    return { AND: [{ customer: this.customerWhere(user) }, extra] };
+  /**
+   * Điều kiện đơn trong phạm vi: khách của đơn trong phạm vi (chưa xóa mềm, trừ khi
+   * `includeDeleted`: kể cả đơn của khách đã xóa mềm, chỉ cho thùng rác).
+   */
+  orderWhere(
+    user: ScopeUser,
+    extra: Prisma.OrderWhereInput = {},
+    opts: CustomerScopeOptions = {},
+  ): Prisma.OrderWhereInput {
+    return { AND: [{ customer: this.customerWhere(user, {}, opts) }, extra] };
   }
 
   /** Khách trong phạm vi theo id của URL. Sai dạng UUID thì 404 trước khi chạm DB. */

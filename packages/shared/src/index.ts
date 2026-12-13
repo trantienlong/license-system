@@ -23,3 +23,4 @@ export * from './schemas/paging';
 export * from './schemas/plans';
 export * from './schemas/settings';
 export * from './schemas/staff';
+export * from './schemas/trash';
