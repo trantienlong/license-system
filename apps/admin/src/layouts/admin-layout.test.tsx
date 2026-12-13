@@ -170,7 +170,8 @@ describe('AdminLayout', () => {
 
   it('puts "Đổi mật khẩu" before "Đăng xuất" in the user menu and opens /change-password', async () => {
     const api = mockApi(() => ({ status: 404, data: {} }));
-    // Bắt đầu ở một trang giữ chỗ (không gọi API) để đếm đúng request của trang Đổi mật khẩu.
+    // Mọi trang trong khung đã là trang thật (Story 7.1 thay trang giữ chỗ cuối cùng): chỉ đếm request
+    // phát sinh sau khi bấm "Đổi mật khẩu".
     renderApp('/trash', { me: STAFF_ME });
 
     fireEvent.click(screen.getByRole('button', { name: `${STAFF_ME.fullName} ▾` }));
@@ -179,6 +180,7 @@ describe('AdminLayout', () => {
       (element) => element.textContent,
     );
     expect(labels).toEqual(['Đổi mật khẩu', 'Đăng xuất']);
+    const before = api.calls.length;
     fireEvent.click(item);
 
     expect(await screen.findByRole('heading', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
@@ -186,7 +188,7 @@ describe('AdminLayout', () => {
     expect(screen.queryByRole('heading', { name: 'Thùng rác' })).not.toBeInTheDocument();
     expect(screen.queryByText('License Admin')).not.toBeInTheDocument();
     // Bỏ qua request của chuông thông báo (có ở mọi trang trong khung).
-    expect(api.calls.filter((call) => !isNotificationRequest(call))).toHaveLength(0);
+    expect(api.calls.slice(before).filter((call) => !isNotificationRequest(call))).toHaveLength(0);
   });
 
   it.each([
