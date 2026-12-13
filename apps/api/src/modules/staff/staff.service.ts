@@ -12,6 +12,7 @@ import {
   type StaffListQuery,
   type StaffTempPassword,
   type StaffUpdate,
+  formatPercent,
 } from '@license-system/shared';
 import type { Response } from 'express';
 import { AuditService } from '../../common/audit/audit.service';
@@ -90,19 +91,13 @@ const LIST_ORDER_BY: Prisma.AdminUserOrderByWithRelationInput[] = [
   { id: 'desc' },
 ];
 
-const percentFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-
 /** Cột của file `nhan-vien`: cột của bảng trang Nhân viên, trừ Thao tác. */
 const EXPORT_COLUMNS: readonly ExportColumn<StaffItem>[] = [
   { header: 'Họ tên', width: 28, value: (item) => item.fullName },
   { header: 'Tên đăng nhập', width: 20, value: (item) => item.username },
   { header: 'SĐT', width: 16, value: (item) => item.phone },
   { header: 'Kích hoạt', width: 12, value: (item) => (item.isActive ? 'Bật' : 'Tắt') },
-  {
-    header: 'Tỉ lệ HH',
-    width: 10,
-    value: (item) => `${percentFormat.format(item.commissionRate)}%`,
-  },
+  { header: 'Tỉ lệ HH', width: 10, value: (item) => formatPercent(item.commissionRate) },
   { header: 'Số khách', width: 10, type: 'int', value: (item) => item.customerCount },
   { header: 'Số đơn tháng', width: 14, type: 'int', value: (item) => item.monthOrderCount },
   { header: 'Doanh thu tháng', width: 16, type: 'money', value: (item) => item.monthRevenue },

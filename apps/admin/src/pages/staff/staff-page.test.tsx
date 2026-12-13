@@ -1,4 +1,4 @@
-import { ERROR_MESSAGES, ErrorCode, type StaffItem } from '@license-system/shared';
+import { ERROR_MESSAGES, ErrorCode, formatPercent, type StaffItem } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,6 @@ import {
   type FakeApi,
   type FakeHandler,
 } from '../../test-utils';
-import { formatPercent } from './format-percent';
 
 const AN: StaffItem = {
   id: '33333333-3333-4333-8333-333333333333',

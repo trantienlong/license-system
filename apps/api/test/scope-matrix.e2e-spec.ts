@@ -656,6 +656,19 @@ const ROWS: ScopeRow[] = [
     staffB: 200,
     admin: 200,
   }),
+  // Hoa hồng (Story 6.8): mọi người đã đăng nhập; STAFF chỉ nhận dòng của chính mình (người được tính
+  // doanh số `creditedToId`, ngoại lệ AGENTS.md quy tắc 1, chỉ số tổng hợp theo người; đúng số theo
+  // vai trò ở stats-commission.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/commission?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/commission?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

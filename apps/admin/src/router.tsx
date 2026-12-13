@@ -23,6 +23,7 @@ import { PlansPage } from './pages/plans/plans-page';
 import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
 import { SettingsPage } from './pages/settings/settings-page';
 import { StaffPage } from './pages/staff/staff-page';
+import { CommissionPage } from './pages/stats/commission-page';
 import { RevenuePage } from './pages/stats/revenue-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
@@ -38,6 +39,7 @@ const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,
+  '/stats/commission': CommissionPage,
   '/stats/revenue': RevenuePage,
 };
 

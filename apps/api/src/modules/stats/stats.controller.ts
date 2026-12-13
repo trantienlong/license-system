@@ -1,10 +1,11 @@
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
-import type { AdminMe, RevenueStats } from '@license-system/shared';
+import type { AdminMe, CommissionStats, RevenueStats } from '@license-system/shared';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { RolesGuard } from '../../common/auth/roles.guard';
-import { RevenueQueryDto } from './dto/stats.dto';
+import { CommissionService } from './commission.service';
+import { CommissionQueryDto, RevenueQueryDto } from './dto/stats.dto';
 import { RevenueService } from './revenue.service';
 
 /**
@@ -15,7 +16,10 @@ import { RevenueService } from './revenue.service';
 @Controller('admin/stats')
 @UseGuards(JwtAdminGuard, RolesGuard)
 export class StatsController {
-  constructor(private readonly revenueService: RevenueService) {}
+  constructor(
+    private readonly revenueService: RevenueService,
+    private readonly commissionService: CommissionService,
+  ) {}
 
   /**
    * Doanh thu và số lượng bán (Story 6.3, FR-104): đơn hoàn tất trong `from`–`to` (ngày VN, tính cả
@@ -32,5 +36,22 @@ export class StatsController {
     return query.format === 'xlsx'
       ? this.revenueService.exportRevenue(query, me, res)
       : this.revenueService.revenue(query, me);
+  }
+
+  /**
+   * Doanh số và hoa hồng nhân viên (Story 6.8, FR-106): đơn hoàn tất trong `from`–`to` (ngày VN, tính
+   * cả hai đầu), mỗi người được tính doanh số một dòng (số đơn, thực thu, tỉ lệ đã chốt, hoa hồng) và
+   * dòng tổng. `staffId` chỉ ADMIN (STAFF luôn là chính mình, `staffId` bị bỏ qua). `format=xlsx`:
+   * file `hoa-hong` cùng tham số, dòng "Tổng" ở cuối.
+   */
+  @Get('commission')
+  commission(
+    @Query() query: CommissionQueryDto,
+    @CurrentUser() me: AdminMe,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<CommissionStats | void> {
+    return query.format === 'xlsx'
+      ? this.commissionService.exportCommission(query, me, res)
+      : this.commissionService.commission(query, me);
   }
 }

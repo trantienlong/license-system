@@ -6,6 +6,9 @@ import {
   STATS_MAX_PERIODS,
   STATS_RANGE_ORDER_MESSAGE,
   STATS_RANGE_TOO_LONG_MESSAGE,
+  commissionQuerySchema,
+  commissionStaffLabel,
+  formatCommissionRates,
   formatStatsPeriod,
   revenueQuerySchema,
   statsPeriodCount,
@@ -169,5 +172,79 @@ describe('revenueQuerySchema', () => {
       revenueQuerySchema.safeParse({ from: '2000-01-01', to: '6999-12-31', groupBy: 'year' })
         .success,
     ).toBe(true);
+  });
+});
+
+describe('commissionQuerySchema', () => {
+  /** `[trường, thông điệp]` của từng lỗi; parse phải lỗi. */
+  function commissionIssues(input: unknown): [string, string][] {
+    const result = commissionQuerySchema.safeParse(input);
+    expect(result.success).toBe(false);
+    return (result.error?.issues ?? []).map((issue) => [issue.path.join('.'), issue.message]);
+  }
+
+  const commissionFields = (input: unknown): string[] =>
+    commissionIssues(input).map(([field]) => field);
+
+  it('keeps from, to, a lower-cased staffId and xlsx, dropping unknown keys', () => {
+    expect(
+      commissionQuerySchema.parse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        staffId: STAFF_ID.toUpperCase(),
+        format: 'xlsx',
+        groupBy: 'month',
+        planId: PLAN_ID,
+      }),
+    ).toEqual({ from: '2026-12-01', to: '2026-12-31', staffId: STAFF_ID, format: 'xlsx' });
+    expect(commissionQuerySchema.parse({ from: '2026-11-30', to: '2026-11-30' })).toEqual({
+      from: '2026-11-30',
+      to: '2026-11-30',
+    });
+  });
+
+  it('accepts a long range: one row per person, no periods', () => {
+    expect(commissionQuerySchema.safeParse({ from: '1000-01-01', to: '9999-12-31' }).success).toBe(
+      true,
+    );
+  });
+
+  it('puts from after to on to', () => {
+    expect(commissionIssues({ from: '2026-12-31', to: '2026-12-01' })).toEqual([
+      ['to', STATS_RANGE_ORDER_MESSAGE],
+    ]);
+  });
+
+  it('rejects a missing or invalid date, a bad staffId and a bad format', () => {
+    expect(commissionFields({ to: '2026-12-31' })).toEqual(['from']);
+    expect(commissionFields({ from: '2026-12-01' })).toEqual(['to']);
+    expect(commissionFields({})).toEqual(['from', 'to']);
+    expect(commissionFields({ from: '2026-13-01', to: '2026-12-31' })).toEqual(['from']);
+    expect(commissionFields({ from: '2026-12-01', to: '2026-02-30' })).toEqual(['to']);
+    expect(commissionFields({ from: '01/12/2026', to: '2026-12-31' })).toEqual(['from']);
+    expect(commissionFields({ from: '2026-12-01', to: '2026-12-31', staffId: 'abc' })).toEqual([
+      'staffId',
+    ]);
+    expect(commissionFields({ from: '2026-12-01', to: '2026-12-31', format: 'csv' })).toEqual([
+      'format',
+    ]);
+  });
+});
+
+describe('commission labels', () => {
+  it('joins the locked rates with a middle dot, in the given order', () => {
+    expect(formatCommissionRates([10, 15])).toBe('10% · 15%');
+    expect(formatCommissionRates([12.5])).toBe('12,5%');
+    expect(formatCommissionRates([0])).toBe('0%');
+    expect(formatCommissionRates([0, 7.25, 100])).toBe('0% · 7,25% · 100%');
+    expect(formatCommissionRates([])).toBe('');
+  });
+
+  it('marks a deleted staff with (đã xóa)', () => {
+    expect(commissionStaffLabel({ fullName: 'Nhân viên A', deleted: false })).toBe('Nhân viên A');
+    expect(commissionStaffLabel({ fullName: 'Nhân viên C', deleted: true })).toBe(
+      'Nhân viên C (đã xóa)',
+    );
+    expect(commissionStaffLabel({ fullName: '', deleted: true })).toBe('(đã xóa)');
   });
 });

@@ -33,6 +33,7 @@ import { StaffSelect } from '../../components/staff-select';
 import { useMe } from '../../hooks/use-me';
 import { apiErrorMessage, apiFieldErrors } from '../../utils/api-error';
 import { defaultDateRange } from '../../utils/date-range-presets';
+import { formatCount } from '../../utils/format-count';
 import { RevenueChart } from './revenue-chart';
 
 const { Title } = Typography;
@@ -41,11 +42,6 @@ const GROUP_BY_OPTIONS = STATS_GROUP_BY.map((groupBy) => ({
   value: groupBy,
   label: STATS_GROUP_BY_LABELS[groupBy],
 }));
-
-/** Số đếm nhóm nghìn bằng dấu chấm (`1234` → `1.234`), như tiền. */
-function formatCount(value: number): string {
-  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-}
 
 /** Sáu thẻ tổng theo thứ tự UX 3.10: ba số đếm rồi ba số tiền. */
 const CARDS: readonly { key: keyof RevenueTotals; title: string; money: boolean }[] = [

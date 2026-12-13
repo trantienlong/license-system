@@ -1,11 +1,13 @@
 import { z } from 'zod';
+import { formatPercent } from '../percent';
 import { isCalendarDate } from './audit-logs';
 import { EXPORT_FORMATS } from './paging';
 
 /**
  * Thống kê (Epic 6, architecture 7.1). Story 6.3: query và phản hồi của `GET /stats/revenue`, cùng
- * các hàm về kỳ thống kê (ngày / tháng / năm theo giờ VN) mà API và web admin dùng chung. Chỉ import
- * `zod`, `./audit-logs`, `./paging`.
+ * các hàm về kỳ thống kê (ngày / tháng / năm theo giờ VN) mà API và web admin dùng chung. Story 6.8:
+ * query, phản hồi và nhãn của `GET /stats/commission`. Chỉ import `zod`, `../percent`,
+ * `./audit-logs`, `./paging`.
  */
 
 /** Cách nhóm kỳ của thống kê theo thời gian. */
@@ -213,4 +215,77 @@ export interface RevenueStats {
   total: RevenueTotals;
   rows: RevenueRow[];
   plans: RevenuePlanSeries[];
+}
+
+/**
+ * Query của `GET /stats/commission` (Story 6.8, FR-106), dùng chung cho bộ lọc trang Hoa hồng.
+ * `from`, `to` là ngày theo giờ VN, bắt buộc, tính cả hai đầu (theo `paidAt`). `staffId` (người được
+ * tính doanh số) chỉ có tác dụng với ADMIN: STAFF luôn chỉ thấy dòng của chính mình. Không giới hạn
+ * độ dài khoảng (mỗi người một dòng, không có kỳ). `format=xlsx` tải file Excel cùng bộ lọc
+ * (Story 6.1). Khóa lạ bị bỏ. Lỗi khoảng ngày gắn vào `to`.
+ */
+export const commissionQuerySchema = z
+  .object({
+    from: calendarDate,
+    to: calendarDate,
+    staffId: z.uuid().toLowerCase().optional(),
+    format: z.enum(EXPORT_FORMATS).optional(),
+  })
+  // Chỉ so sánh khi cả hai là ngày có thật: ngày sai dạng chỉ báo lỗi ở chính trường đó.
+  .refine(
+    (query) => !isCalendarDate(query.from) || !isCalendarDate(query.to) || query.from <= query.to,
+    { path: ['to'], error: STATS_RANGE_ORDER_MESSAGE },
+  );
+export type CommissionQueryInput = z.input<typeof commissionQuerySchema>;
+export type CommissionQuery = z.output<typeof commissionQuerySchema>;
+
+/** Số đơn, thực thu và hoa hồng của một người hoặc của cả khoảng. Tiền là số nguyên VND. */
+export interface CommissionTotals {
+  /** Số đơn hoàn tất tính doanh số cho người đó. */
+  orders: number;
+  /** Tổng thực thu (Σ `amountReceived`). */
+  revenue: number;
+  /**
+   * Tiền hoa hồng: một dòng là `floor(Σ(amountReceived × commissionRate đã chốt) / 100)` (làm tròn
+   * xuống một lần cho cả dòng); tổng là Σ các dòng.
+   */
+  commission: number;
+}
+
+/** Một người được tính doanh số (`creditedToId`) có đơn hoàn tất trong khoảng. */
+export interface CommissionRow extends CommissionTotals {
+  staffId: string;
+  /** Họ tên, kể cả người đã xóa mềm; rỗng khi không còn bản ghi người dùng. */
+  fullName: string;
+  /** Người đã xóa mềm (hoặc không còn bản ghi): nhãn kèm "(đã xóa)". */
+  deleted: boolean;
+  /** Tỉ lệ (%) đã chốt trên đơn, không trùng, tăng dần; đơn có tỉ lệ null tính 0. */
+  rates: number[];
+}
+
+/**
+ * Phản hồi của `GET /stats/commission`: chỉ số tổng hợp theo người, không có id hay tên khách, không
+ * có id đơn. `rows` theo họ tên (tiếng Việt), cùng tên thì theo `staffId`; `total` bằng Σ `rows`.
+ */
+export interface CommissionStats {
+  from: string;
+  to: string;
+  rows: CommissionRow[];
+  total: CommissionTotals;
+}
+
+/** Nhãn cột Tỉ lệ (trang và file Hoa hồng): `12,5%`, nhiều mức thì `10% · 15%`. */
+export function formatCommissionRates(rates: readonly number[]): string {
+  return rates.map(formatPercent).join(' · ');
+}
+
+/**
+ * Nhãn cột Nhân viên (trang và file Hoa hồng): họ tên, người đã xóa thì kèm "(đã xóa)" (không còn
+ * bản ghi, tên rỗng: chỉ "(đã xóa)").
+ */
+export function commissionStaffLabel(row: Pick<CommissionRow, 'fullName' | 'deleted'>): string {
+  if (!row.deleted) {
+    return row.fullName;
+  }
+  return row.fullName === '' ? '(đã xóa)' : `${row.fullName} (đã xóa)`;
 }
