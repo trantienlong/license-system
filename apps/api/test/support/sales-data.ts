@@ -49,6 +49,8 @@ export interface CreateCustomerInput {
   currentPlanId?: string | null;
   maxDevices?: number;
   lastLoginAt?: Date | null;
+  /** Lần cuối online (heartbeat). Mặc định null (chưa từng online). */
+  lastSeenAt?: Date | null;
 }
 
 export async function createCustomer(

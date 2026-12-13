@@ -25,7 +25,9 @@ import { PlansPage } from './pages/plans/plans-page';
 import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
 import { SettingsPage } from './pages/settings/settings-page';
 import { StaffPage } from './pages/staff/staff-page';
+import { AccountsPage } from './pages/stats/accounts-page';
 import { CommissionPage } from './pages/stats/commission-page';
+import { LoginsPage } from './pages/stats/logins-page';
 import { RevenuePage } from './pages/stats/revenue-page';
 import { UsagePage } from './pages/stats/usage-page';
 
@@ -44,7 +46,9 @@ const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,
+  '/stats/accounts': AccountsPage,
   '/stats/commission': CommissionPage,
+  '/stats/logins': LoginsPage,
   '/stats/revenue': RevenuePage,
   '/stats/usage': UsagePage,
 };

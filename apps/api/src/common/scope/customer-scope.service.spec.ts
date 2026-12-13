@@ -200,6 +200,28 @@ describe('CustomerScopeService.customerScopeSql', () => {
   });
 });
 
+describe('CustomerScopeService.seesUnknownCustomer', () => {
+  const { scope } = setup();
+
+  it('lets only ADMIN without staffId see rows without a customer', () => {
+    expect(scope.seesUnknownCustomer(ADMIN)).toBe(true);
+    expect(scope.seesUnknownCustomer(ADMIN, undefined)).toBe(true);
+    expect(scope.seesUnknownCustomer(ADMIN, STAFF_A.id)).toBe(false);
+    expect(scope.seesUnknownCustomer(ADMIN, ADMIN.id)).toBe(false);
+  });
+
+  it('never lets STAFF see them, with or without staffId', () => {
+    expect(scope.seesUnknownCustomer(STAFF_A)).toBe(false);
+    expect(scope.seesUnknownCustomer(STAFF_A, STAFF_B.id)).toBe(false);
+    expect(scope.seesUnknownCustomer(STAFF_A, STAFF_A.id)).toBe(false);
+  });
+
+  it('fails closed: any role other than ADMIN never sees them', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.seesUnknownCustomer(unknownRole)).toBe(false);
+  });
+});
+
 describe('CustomerScopeService.orderWhere', () => {
   const { scope } = setup();
 
