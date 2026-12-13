@@ -142,6 +142,42 @@ describe('CustomerScopeService.creditedStaffId', () => {
   });
 });
 
+describe('CustomerScopeService.customerScopeSql', () => {
+  const { scope } = setup();
+  const SCOPE_SQL = 'c."deletedAt" IS NULL AND (?::uuid IS NULL OR c."ownerId" = ?::uuid)';
+
+  it('lets ADMIN see every live customer, or the customers of one staff', () => {
+    const all = scope.customerScopeSql(ADMIN);
+    expect(all.sql).toBe(SCOPE_SQL);
+    expect(all.values).toEqual([null, null]);
+
+    const ofA = scope.customerScopeSql(ADMIN, STAFF_A.id);
+    expect(ofA.sql).toBe(SCOPE_SQL);
+    expect(ofA.values).toEqual([STAFF_A.id, STAFF_A.id]);
+  });
+
+  it('limits STAFF to their own live customers, ignoring staffId of someone else', () => {
+    for (const staffId of [undefined, STAFF_B.id, ADMIN.id]) {
+      const own = scope.customerScopeSql(STAFF_A, staffId);
+      expect(own.sql).toBe(SCOPE_SQL);
+      expect(own.values).toEqual([STAFF_A.id, STAFF_A.id]);
+    }
+  });
+
+  it('fails closed: any role other than ADMIN is limited to its own customers', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.customerScopeSql(unknownRole, STAFF_B.id).values).toEqual([
+      STAFF_A.id,
+      STAFF_A.id,
+    ]);
+  });
+
+  it('never puts an id in the SQL text', () => {
+    const text = scope.customerScopeSql(ADMIN, STAFF_B.id).sql;
+    expect(text).not.toContain(STAFF_B.id);
+  });
+});
+
 describe('CustomerScopeService.orderWhere', () => {
   const { scope } = setup();
 

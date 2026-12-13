@@ -1,5 +1,6 @@
 import type { RevenueStats } from '@license-system/shared';
 import { describe, expect, it } from 'vitest';
+import { CHART_COLORS } from '../../utils/chart-colors';
 import { REVENUE_STACK_ID, revenueChartData, revenueChartSeries } from './revenue-chart-data';
 
 const PLAN_MONTH = '55555555-5555-4555-8555-555555555555';
@@ -48,8 +49,9 @@ describe('revenueChartSeries', () => {
       { dataKey: `plan:${PLAN_MONTH}`, name: '1 tháng', stackId: REVENUE_STACK_ID },
       { dataKey: 'plan:none', name: 'Tự nhập', stackId: REVENUE_STACK_ID },
     ]);
-    // Mỗi gói một màu.
-    expect(new Set(series.map((item) => item.fill)).size).toBe(3);
+    // Mỗi gói một màu, theo thứ tự của bảng màu dùng chung (giữ nguyên màu của Story 6.3).
+    expect(series.map((item) => item.fill)).toEqual(['#1677ff', '#52c41a', '#faad14']);
+    expect(series.map((item) => item.fill)).toEqual(CHART_COLORS.slice(0, 3));
   });
 
   it('has no series without orders', () => {

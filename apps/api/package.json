@@ -12,7 +12,7 @@
     "prisma": "prisma",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "TZ=UTC jest",
-    "test:vn-tz": "TZ=Asia/Ho_Chi_Minh jest src/common/time/vnTime.spec.ts src/modules/customers/customer-status.spec.ts src/modules/stats/revenue.service.spec.ts",
+    "test:vn-tz": "TZ=Asia/Ho_Chi_Minh jest src/common/time/vnTime.spec.ts src/modules/customers/customer-status.spec.ts src/modules/stats/revenue.service.spec.ts src/modules/stats/usage.service.spec.ts",
     "test:e2e": "TZ=UTC jest --config ./test/jest-e2e.json --runInBand",
     "test:load": "TZ=UTC jest --config ./test/jest-load.json --runInBand"
   },

@@ -3,23 +3,12 @@ import {
   formatStatsPeriod,
   type RevenueStats,
 } from '@license-system/shared';
+import { chartColor } from '../../utils/chart-colors';
 
 /**
  * Dữ liệu của biểu đồ cột chồng thực thu theo gói (Story 6.3). File riêng (không nằm trong component)
  * vì quy tắc `react-refresh`, để test được mà không cần vẽ biểu đồ trong jsdom.
  */
-
-/** Màu của các gói, xoay vòng theo thứ tự `plans`. */
-const SERIES_COLORS = [
-  '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#eb2f96',
-  '#13c2c2',
-  '#722ed1',
-  '#fa541c',
-  '#2f54eb',
-];
 
 /** Mọi gói chồng lên nhau trong cùng một cột. */
 export const REVENUE_STACK_ID = 'revenue';
@@ -48,7 +37,8 @@ export function revenueChartSeries(stats: RevenueStats): RevenueChartSeries[] {
     dataKey: seriesKey(plan.planId),
     name: plan.planName ?? REVENUE_NO_PLAN_LABEL,
     stackId: REVENUE_STACK_ID,
-    fill: SERIES_COLORS[index % SERIES_COLORS.length]!,
+    // Màu của các gói xoay vòng theo thứ tự `plans`.
+    fill: chartColor(index),
   }));
 }
 

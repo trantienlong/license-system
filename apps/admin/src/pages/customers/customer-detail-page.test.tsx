@@ -3,11 +3,16 @@ import {
   ErrorCode,
   type AuditLogItem,
   type CustomerDetail,
+  type CustomerUsage,
   type StaffItem,
 } from '@license-system/shared';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { InternalAxiosRequestConfig } from 'axios';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '../../app-providers';
+import { useAuthStore } from '../../auth/auth-store';
+import { AppRoutes } from '../../router';
 import {
   COMPLETED_ORDER,
   CUSTOMER_ORDERS,
@@ -63,6 +68,16 @@ const LOCKED: CustomerDetail = {
 const DETAIL_URL = `/customers/${MOT.id}`;
 const AUDIT_URL = `${DETAIL_URL}/audit`;
 const ORDERS_URL = `${DETAIL_URL}/orders`;
+const USAGE_URL = `${DETAIL_URL}/usage`;
+/** Tab Sử dụng (Story 6.5): 600 phút, 12 phiên trong 30 ngày. */
+const USAGE: CustomerUsage = {
+  days: 30,
+  from: '2026-11-11',
+  to: '2026-12-10',
+  points: [{ date: '2026-12-10', minutes: 600, sessions: 12 }],
+  minutes: 600,
+  sessions: 12,
+};
 const TEMP_PASSWORD = 'Ab3dEf7hJk9m';
 const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 
@@ -144,6 +159,8 @@ function detailApi(overrides: Overrides = {}): FakeApi {
           status: 200,
           data: { items: CUSTOMER_ORDERS, total: CUSTOMER_ORDERS.length, page: 1, pageSize: 20 },
         };
+      case `get ${USAGE_URL}`:
+        return { status: 200, data: USAGE };
       case 'get /customers':
         return {
           status: 200,
@@ -189,6 +206,34 @@ async function renderLoaded(api: FakeApi = detailApi(), me = ADMIN_ME): Promise<
   renderApp(DETAIL_URL, { me });
   await screen.findByRole('heading', { name: MOT.fullName });
   return api;
+}
+
+/** Đường dẫn hiện tại của router (path + query), để test đọc `?tab=`. */
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+}
+
+/** Như `renderApp`, thêm `LocationProbe` cạnh các route. */
+async function renderWithLocation(path: string, api: FakeApi = detailApi()): Promise<FakeApi> {
+  useAuthStore.getState().setSession('token-1', ADMIN_ME);
+  render(
+    <AppProviders>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+        <LocationProbe />
+      </MemoryRouter>
+    </AppProviders>,
+  );
+  await screen.findByRole('heading', { name: MOT.fullName });
+  return api;
+}
+
+function selectedTab(): string | null {
+  return (
+    screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')
+      ?.textContent ?? null
+  );
 }
 
 /** Menu gốc của sidebar (menu con, dropdown cũng có role `menu`). */
@@ -759,18 +804,21 @@ describe('CustomerDetailPage', () => {
   it('loads the audit tab only when opened, with Vietnamese action labels and a before / after table', async () => {
     const api = await renderLoaded();
 
-    // Các tab khung còn lại (Lịch sử đăng nhập, Sử dụng) không gọi API (bỏ qua request của chuông
-    // thông báo trên header). Thiết bị, Phiên đăng nhập (Story 3.7): customer-devices-tab.test.tsx.
+    // Tab khung còn lại (Lịch sử đăng nhập) không gọi API (bỏ qua request của chuông thông báo
+    // trên header). Thiết bị, Phiên đăng nhập (Story 3.7): customer-devices-tab.test.tsx; Sử dụng
+    // (Story 6.5): customer-usage-tab.test.tsx.
     const pageCalls = () => api.calls.filter((call) => !isNotificationRequest(call)).length;
     const before = pageCalls();
-    for (const label of ['Lịch sử đăng nhập', 'Sử dụng']) {
-      fireEvent.click(screen.getByRole('tab', { name: label }));
-      await waitFor(() =>
-        expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true'),
-      );
-      expect(screen.getAllByText(PLACEHOLDER_TEXT).length).toBeGreaterThan(0);
-    }
+    fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử đăng nhập' }));
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Lịch sử đăng nhập' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    );
+    expect(screen.getAllByText(PLACEHOLDER_TEXT).length).toBeGreaterThan(0);
     expect(pageCalls()).toBe(before);
+    expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(0);
     expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(0);
     expect(callsOf(api, 'get', ORDERS_URL)).toHaveLength(0);
 
@@ -806,6 +854,57 @@ describe('CustomerDetailPage', () => {
         .map((cell) => cell.textContent),
     ).toEqual(['lockedReason', 'null', 'Nợ phí']);
   });
+
+  describe('tab on the URL (Story 6.5)', () => {
+    it('opens the usage tab directly from /customers/:id?tab=usage', async () => {
+      const api = await renderWithLocation(`${DETAIL_URL}?tab=usage`);
+
+      expect(selectedTab()).toBe('Sử dụng');
+      await waitFor(() => expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(1));
+      expect(callsOf(api, 'get', USAGE_URL)[0]!.params).toEqual({ days: 30 });
+      expect(await screen.findByText('Số phiên')).toBeInTheDocument();
+    });
+
+    it('opens the info tab for an unknown or missing tab', async () => {
+      const api = await renderWithLocation(`${DETAIL_URL}?tab=khong-co`);
+
+      expect(selectedTab()).toBe('Thông tin');
+      expect(infoValue('Mã')).toBe(MOT.code);
+      expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(0);
+      expect(screen.getByTestId('location')).toHaveTextContent(`${DETAIL_URL}?tab=khong-co`);
+    });
+
+    it('writes ?tab=<key> when a tab is chosen, keeping the other parameters', async () => {
+      const api = await renderWithLocation(`${DETAIL_URL}?from=list`);
+      expect(selectedTab()).toBe('Thông tin');
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Sử dụng' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('location')).toHaveTextContent(
+          `${DETAIL_URL}?from=list&tab=usage`,
+        ),
+      );
+      expect(selectedTab()).toBe('Sử dụng');
+      await waitFor(() => expect(callsOf(api, 'get', USAGE_URL)).toHaveLength(1));
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Nhật ký' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('location')).toHaveTextContent(
+          `${DETAIL_URL}?from=list&tab=audit`,
+        ),
+      );
+      await waitFor(() => expect(callsOf(api, 'get', AUDIT_URL)).toHaveLength(1));
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Thông tin' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('location')).toHaveTextContent(
+          `${DETAIL_URL}?from=list&tab=info`,
+        ),
+      );
+      expect(selectedTab()).toBe('Thông tin');
+    });
+  });
+
   describe('Giao dịch tab (Story 2.12)', () => {
     /** Dòng của bảng Giao dịch chứa mã chuyển khoản `transferCode`. */
     function orderRow(transferCode: string): HTMLElement {
