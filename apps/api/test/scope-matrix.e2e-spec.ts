@@ -705,6 +705,15 @@ const ROWS: ScopeRow[] = [
     staffB: 404,
     admin: 200,
   }),
+  // Dashboard (Story 6.2): mọi người đã đăng nhập; STAFF chỉ nhận số của khách mình phụ trách và của
+  // đơn tính doanh số cho mình (`staffId` bị bỏ qua), cache theo người gọi (đúng số theo vai trò ở
+  // stats-dashboard, stats-dashboard-revenue, stats-dashboard-cache.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/dashboard', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/stats/dashboard?format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

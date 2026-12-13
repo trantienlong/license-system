@@ -46,7 +46,6 @@ describe('AdminLayout', () => {
     expect(screen.getByText('License Admin')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `${ADMIN_ME.fullName} ▾` })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('Trang đang được xây dựng.')).toBeInTheDocument();
   });
 
   it('shows STAFF the main group, Thùng rác and Hoa hồng but no Admin group', () => {

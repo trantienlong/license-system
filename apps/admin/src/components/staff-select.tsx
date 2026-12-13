@@ -10,6 +10,8 @@ export interface StaffSelectProps {
   me: AdminMe;
   /** Nhãn của ô (đọc màn hình) và chữ gợi ý, ví dụ "Người phụ trách", "Người tạo". */
   label: string;
+  /** Chữ gợi ý khi chưa chọn ai (ví dụ "Tất cả" của Dashboard); mặc định là `label`. */
+  placeholder?: string;
   value: string | undefined;
   onChange: (staffId: string | undefined) => void;
 }
@@ -19,7 +21,7 @@ export interface StaffSelectProps {
  * nhân viên, tìm theo tên, xóa được. Dùng cho "Người phụ trách" (danh sách khách) và "Người tạo"
  * (trang Đơn hàng). Chỉ render cho ADMIN.
  */
-export function StaffSelect({ me, label, value, onChange }: StaffSelectProps) {
+export function StaffSelect({ me, label, placeholder, value, onChange }: StaffSelectProps) {
   const staff = useStaffList({ page: 1, pageSize: STAFF_OPTIONS_PAGE_SIZE });
   const options = [
     { value: me.id, label: me.fullName },
@@ -30,7 +32,7 @@ export function StaffSelect({ me, label, value, onChange }: StaffSelectProps) {
       aria-label={label}
       allowClear
       showSearch={{ optionFilterProp: 'label' }}
-      placeholder={label}
+      placeholder={placeholder ?? label}
       options={options}
       loading={staff.isLoading}
       value={value}

@@ -25,4 +25,5 @@ export * from './schemas/plans';
 export * from './schemas/settings';
 export * from './schemas/staff';
 export * from './schemas/stats';
+export * from './schemas/stats-dashboard';
 export * from './schemas/stats-expiry';

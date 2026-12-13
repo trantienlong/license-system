@@ -2,6 +2,7 @@ import {
   ErrorCode,
   type AdminMe,
   type CustomerCounts,
+  type DashboardStats,
   type NotificationLoginSummary,
 } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -31,6 +32,31 @@ const COUNTS: CustomerCounts = {
   LOCKED: 0,
 };
 
+/** Dashboard (trang `/` sau khi đăng nhập) không có số nào. */
+const EMPTY_DASHBOARD: DashboardStats = {
+  cards: {
+    totalCustomers: 0,
+    active: 0,
+    trial: 0,
+    expiringSoon: 0,
+    expired: 0,
+    pendingPayment: 0,
+    online: 0,
+    revenueToday: 0,
+    revenueMonth: 0,
+    revenuePrevMonth: 0,
+    revenueMonthChange: null,
+    ordersMonth: 0,
+  },
+  revenueDays: [],
+  revenueMonths: [],
+  newCustomerMonths: [],
+  loginDays: [],
+  planShare: [],
+  expiringSoon: [],
+  pendingOrders: [],
+};
+
 function summaryReply(expiringSoon: number, expired: number): FakeReply {
   const data: NotificationLoginSummary = { expiringSoon, expired };
   return { status: 200, data };
@@ -44,7 +70,10 @@ interface SummaryApiOptions {
   refresh?: FakeReply;
 }
 
-/** API giả của đăng nhập, khung web admin, danh sách khách, Lịch hết hạn và `login-summary`. */
+/**
+ * API giả của đăng nhập, khung web admin, Dashboard, danh sách khách, Lịch hết hạn và
+ * `login-summary`.
+ */
 function summaryApi({
   summary = summaryReply(3, 1),
   me = STAFF_ME,
@@ -86,6 +115,8 @@ function summaryApi({
         const { page, pageSize } = config.params as { page: number; pageSize: number };
         return { status: 200, data: { items: [], total: 0, page, pageSize } };
       }
+      case '/stats/dashboard':
+        return { status: 200, data: EMPTY_DASHBOARD };
       default:
         return { status: 404, data: {} };
     }

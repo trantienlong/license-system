@@ -12,6 +12,7 @@ import { AuditPage } from './pages/audit/audit-page';
 import { ChangePasswordPage } from './pages/change-password/change-password-page';
 import { CustomerDetailPage } from './pages/customers/customer-detail-page';
 import { CustomersPage } from './pages/customers/customers-page';
+import { DashboardPage } from './pages/dashboard/dashboard-page';
 import { DiscountsPage } from './pages/discounts/discounts-page';
 import { ExpiryPage } from './pages/expiry/expiry-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
@@ -32,6 +33,7 @@ const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
 /** Trang thật theo `path` của `PAGES`. Path chưa có ở đây hiện trang giữ chỗ. */
 const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
+  '/': DashboardPage,
   '/announcements': AnnouncementsPage,
   '/app-versions': AppVersionsPage,
   '/audit': AuditPage,
