@@ -72,3 +72,5 @@ Người dùng mở trang Tài khoản (`/stats/accounts`) để xem mỗi khác
 - Sắp xếp theo mã là sắp xếp chuỗi như danh sách khách (Story 2.4, lỗi đã biết từ `KH1000000`); giữ nguyên cách đó.
 - Script sinh 50.000 khách dùng SQL `generate_series` trên DB dev (không phải `postgres-test`), chạy và xóa bằng lệnh riêng ghi trong Dev Notes.
 - Kiểm thử thủ công (người dùng làm sau, build không chờ): xem trang Tài khoản, sắp xếp vài cột, bấm một dòng mở tab Sử dụng. Ghi kết quả vào Dev Notes.
+- Story 6.4 thêm CustomerScopeService.customerOwnerId(user, staffId?) (ADMIN: staffId ?? null, vai trò khác: user.id) cho điều kiện người phụ trách của SQL thô về khách; dùng kèm deletedAt IS NULL.
+- Story 6.5: bấm dòng mở tab Sử dụng bằng navigate('/customers/<id>?tab=usage'); phạm vi SQL thô dùng CustomerScopeService.customerScopeSql(user, staffId) (alias c); giờ hiển thị bằng minutesToHours / formatHours (packages/shared/src/schemas/stats.ts).

@@ -1,4 +1,9 @@
-import { DEFAULT_PAGE_SIZE, ErrorCode, type StaffItem } from '@license-system/shared';
+import {
+  DEFAULT_PAGE_SIZE,
+  ErrorCode,
+  formatPercent,
+  type StaffItem,
+} from '@license-system/shared';
 import {
   Alert,
   App,
@@ -23,7 +28,6 @@ import {
 import { Money } from '../../components/money';
 import { TempPasswordModal } from '../../components/temp-password-modal';
 import { apiErrorCode, apiErrorDetails, apiErrorMessage } from '../../utils/api-error';
-import { formatPercent } from './format-percent';
 import { CREATE_TITLE, StaffFormDrawer } from './staff-form-drawer';
 
 const { Title } = Typography;

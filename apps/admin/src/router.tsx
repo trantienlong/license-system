@@ -12,7 +12,9 @@ import { AuditPage } from './pages/audit/audit-page';
 import { ChangePasswordPage } from './pages/change-password/change-password-page';
 import { CustomerDetailPage } from './pages/customers/customer-detail-page';
 import { CustomersPage } from './pages/customers/customers-page';
+import { DashboardPage } from './pages/dashboard/dashboard-page';
 import { DiscountsPage } from './pages/discounts/discounts-page';
+import { ExpiryPage } from './pages/expiry/expiry-page';
 import { ForgotPasswordPage } from './pages/forgot-password/forgot-password-page';
 import { LoginPage } from './pages/login/login-page';
 import { NotFoundPage } from './pages/not-found/not-found-page';
@@ -23,21 +25,33 @@ import { PlansPage } from './pages/plans/plans-page';
 import { ResetPasswordPage } from './pages/reset-password/reset-password-page';
 import { SettingsPage } from './pages/settings/settings-page';
 import { StaffPage } from './pages/staff/staff-page';
+import { AccountsPage } from './pages/stats/accounts-page';
+import { CommissionPage } from './pages/stats/commission-page';
+import { LoginsPage } from './pages/stats/logins-page';
+import { RevenuePage } from './pages/stats/revenue-page';
+import { UsagePage } from './pages/stats/usage-page';
 import { TrashPage } from './pages/trash/trash-page';
 
 const ADMIN_ONLY: readonly AdminRole[] = [AdminRole.ADMIN];
 
 /** Trang thật theo `path` của `PAGES`. Path chưa có ở đây hiện trang giữ chỗ. */
 const PAGE_COMPONENTS: Readonly<Partial<Record<string, ComponentType>>> = {
+  '/': DashboardPage,
   '/announcements': AnnouncementsPage,
   '/app-versions': AppVersionsPage,
   '/audit': AuditPage,
   '/customers': CustomersPage,
   '/discounts': DiscountsPage,
+  '/expiry': ExpiryPage,
   '/orders': OrdersPage,
   '/plans': PlansPage,
   '/settings': SettingsPage,
   '/staff': StaffPage,
+  '/stats/accounts': AccountsPage,
+  '/stats/commission': CommissionPage,
+  '/stats/logins': LoginsPage,
+  '/stats/revenue': RevenuePage,
+  '/stats/usage': UsagePage,
   '/trash': TrashPage,
 };
 

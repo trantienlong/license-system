@@ -2,6 +2,7 @@ import {
   ErrorCode,
   type AdminMe,
   type CustomerCounts,
+  type DashboardStats,
   type NotificationLoginSummary,
 } from '@license-system/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -17,6 +18,7 @@ import {
 } from '../test-utils';
 
 const SUMMARY_URL = '/notifications/login-summary';
+const EXPIRING_URL = '/stats/expiring';
 const TOKEN = 'login-token';
 const TITLE = 'Nhắc gia hạn';
 const FORCED_ME: AdminMe = { ...STAFF_ME, mustChangePassword: true };
@@ -28,6 +30,31 @@ const COUNTS: CustomerCounts = {
   EXPIRED: 2,
   PENDING_PAYMENT: 1,
   LOCKED: 0,
+};
+
+/** Dashboard (trang `/` sau khi đăng nhập) không có số nào. */
+const EMPTY_DASHBOARD: DashboardStats = {
+  cards: {
+    totalCustomers: 0,
+    active: 0,
+    trial: 0,
+    expiringSoon: 0,
+    expired: 0,
+    pendingPayment: 0,
+    online: 0,
+    revenueToday: 0,
+    revenueMonth: 0,
+    revenuePrevMonth: 0,
+    revenueMonthChange: null,
+    ordersMonth: 0,
+  },
+  revenueDays: [],
+  revenueMonths: [],
+  newCustomerMonths: [],
+  loginDays: [],
+  planShare: [],
+  expiringSoon: [],
+  pendingOrders: [],
 };
 
 function summaryReply(expiringSoon: number, expired: number): FakeReply {
@@ -43,7 +70,10 @@ interface SummaryApiOptions {
   refresh?: FakeReply;
 }
 
-/** API giả của đăng nhập, khung web admin, danh sách khách và `login-summary`. */
+/**
+ * API giả của đăng nhập, khung web admin, Dashboard, danh sách khách, Lịch hết hạn và
+ * `login-summary`.
+ */
 function summaryApi({
   summary = summaryReply(3, 1),
   me = STAFF_ME,
@@ -81,6 +111,12 @@ function summaryApi({
         const { page, pageSize } = config.params as { page: number; pageSize: number };
         return { status: 200, data: { items: [], total: 0, page, pageSize, counts: COUNTS } };
       }
+      case EXPIRING_URL: {
+        const { page, pageSize } = config.params as { page: number; pageSize: number };
+        return { status: 200, data: { items: [], total: 0, page, pageSize } };
+      }
+      case '/stats/dashboard':
+        return { status: 200, data: EMPTY_DASHBOARD };
       default:
         return { status: 404, data: {} };
     }
@@ -128,10 +164,19 @@ function footerButtons(modal: HTMLElement): string[] {
   );
 }
 
-/** Tham số của request `GET /customers` gần nhất. */
-function lastListParams(api: FakeApi): Record<string, unknown> | undefined {
-  const calls = api.callsTo('/customers');
-  return calls[calls.length - 1]?.params as Record<string, unknown> | undefined;
+/** Tham số của request `GET /stats/expiring` gần nhất, bỏ giá trị `undefined` (axios không gửi). */
+function lastExpiringParams(api: FakeApi): Record<string, unknown> | undefined {
+  const calls = api.callsTo(EXPIRING_URL);
+  const params = calls[calls.length - 1]?.params as Record<string, unknown> | undefined;
+  return params && Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+}
+
+/** Chữ của tab đang chọn trên trang Lịch hết hạn. */
+function activeTab(): string | undefined {
+  return (
+    screen.queryAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')
+      ?.textContent ?? undefined
+  );
 }
 
 /** Chờ một nhịp để request (nếu có) tới adapter. */
@@ -266,8 +311,8 @@ describe('LoginSummaryModal', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  describe('[Xem danh sách] (TCCN 4)', () => {
-    it('opens the customer list filtered on Sắp hết hạn when some expire soon', async () => {
+  describe('[Xem danh sách] (TCCN 4; Story 6.4 TCCN 5)', () => {
+    it('opens the Trong 2 ngày tab of Lịch hết hạn when some expire soon', async () => {
       const api = summaryApi();
       renderApp('/login');
       logIn();
@@ -275,17 +320,19 @@ describe('LoginSummaryModal', () => {
 
       fireEvent.click(within(modal).getByRole('button', { name: 'Xem danh sách' }));
 
-      expect(await screen.findByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Lịch hết hạn' })).toBeInTheDocument();
       await waitFor(() => expect(querySummary()).not.toBeInTheDocument());
-      await waitFor(() => expect(lastListParams(api)).toMatchObject({ status: 'EXPIRING_SOON' }));
-      expect(api.callsTo('/customers').map((call) => call.params)).toEqual([
-        { page: 1, pageSize: 20, sort: 'createdAt:desc', status: 'EXPIRING_SOON' },
-      ]);
-      expect(await screen.findByRole('radio', { name: 'Sắp hết hạn (3)' })).toBeChecked();
-      expect(screen.getByRole('radio', { name: 'Tất cả (12)' })).not.toBeChecked();
+      await waitFor(() => expect(activeTab()).toBe('Trong 2 ngày'));
+      await waitFor(() =>
+        expect(lastExpiringParams(api)).toEqual({ range: 'warn', page: 1, pageSize: 20 }),
+      );
+      expect(api.callsTo(EXPIRING_URL)).toHaveLength(1);
+      // Không còn mở Danh sách khách đã lọc.
+      expect(api.callsTo('/customers')).toHaveLength(0);
+      expect(useAuthStore.getState().loginSummaryPending).toBe(false);
     });
 
-    it('opens the customer list filtered on Hết hạn when only expired ones remain', async () => {
+    it('opens the Đã hết hạn chưa gia hạn tab when only expired ones remain', async () => {
       const api = summaryApi({ summary: summaryReply(0, 2) });
       renderApp('/login');
       logIn();
@@ -293,40 +340,37 @@ describe('LoginSummaryModal', () => {
 
       fireEvent.click(within(modal).getByRole('button', { name: 'Xem danh sách' }));
 
-      expect(await screen.findByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
-      await waitFor(() => expect(lastListParams(api)).toMatchObject({ status: 'EXPIRED' }));
-      expect(await screen.findByRole('radio', { name: 'Hết hạn (2)' })).toBeChecked();
+      expect(await screen.findByRole('heading', { name: 'Lịch hết hạn' })).toBeInTheDocument();
+      await waitFor(() => expect(activeTab()).toBe('Đã hết hạn chưa gia hạn'));
+      await waitFor(() =>
+        expect(lastExpiringParams(api)).toEqual({ range: 'expired', page: 1, pageSize: 20 }),
+      );
       expect(querySummary()).not.toBeInTheDocument();
+      expect(api.callsTo('/customers')).toHaveLength(0);
     });
 
-    it('filters the customer list that is already open after logging in from it', async () => {
+    it('switches the tab of Lịch hết hạn that is already open after logging in from it', async () => {
       const api = summaryApi();
-      renderApp('/customers');
+      renderApp('/expiry');
 
-      // Không có phiên: về /login (nhớ /customers), đăng nhập xong quay lại danh sách chưa lọc.
+      // Không có phiên: về /login (nhớ /expiry), đăng nhập xong quay lại tab Hôm nay.
       expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
       logIn();
-      expect(await screen.findByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Lịch hết hạn' })).toBeInTheDocument();
       const modal = await findSummary();
       await waitFor(() =>
-        expect(lastListParams(api)).toEqual({ page: 1, pageSize: 20, sort: 'createdAt:desc' }),
+        expect(lastExpiringParams(api)).toEqual({ range: 'today', page: 1, pageSize: 20 }),
       );
-      expect(await screen.findByRole('radio', { name: 'Tất cả (12)' })).toBeChecked();
+      expect(activeTab()).toBe('Hôm nay');
 
       fireEvent.click(within(modal).getByRole('button', { name: 'Xem danh sách' }));
 
       await waitFor(() =>
-        expect(lastListParams(api)).toEqual({
-          page: 1,
-          pageSize: 20,
-          sort: 'createdAt:desc',
-          status: 'EXPIRING_SOON',
-        }),
+        expect(lastExpiringParams(api)).toEqual({ range: 'warn', page: 1, pageSize: 20 }),
       );
-      await waitFor(() =>
-        expect(screen.getByRole('radio', { name: 'Sắp hết hạn (3)' })).toBeChecked(),
-      );
+      await waitFor(() => expect(activeTab()).toBe('Trong 2 ngày'));
       expect(querySummary()).not.toBeInTheDocument();
+      expect(api.callsTo('/customers')).toHaveLength(0);
     });
   });
 

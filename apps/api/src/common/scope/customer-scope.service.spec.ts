@@ -86,6 +86,28 @@ describe('CustomerScopeService.customerWhere', () => {
   });
 });
 
+describe('CustomerScopeService.customerOwnerId', () => {
+  const { scope } = setup();
+
+  it('lets ADMIN pick an owner, or every customer without one', () => {
+    expect(scope.customerOwnerId(ADMIN, STAFF_B.id)).toBe(STAFF_B.id);
+    expect(scope.customerOwnerId(ADMIN)).toBeNull();
+    expect(scope.customerOwnerId(ADMIN, undefined)).toBeNull();
+  });
+
+  it('always gives STAFF their own customers, ignoring staffId', () => {
+    expect(scope.customerOwnerId(STAFF_A)).toBe(STAFF_A.id);
+    expect(scope.customerOwnerId(STAFF_B, STAFF_A.id)).toBe(STAFF_B.id);
+    expect(scope.customerOwnerId(STAFF_A, ADMIN.id)).toBe(STAFF_A.id);
+  });
+
+  it('fails closed: any role other than ADMIN only sees its own customers', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.customerOwnerId(unknownRole)).toBe(STAFF_A.id);
+    expect(scope.customerOwnerId(unknownRole, STAFF_B.id)).toBe(STAFF_A.id);
+  });
+});
+
 describe('CustomerScopeService.announcementWhere', () => {
   const { scope } = setup();
   const ID = '9c4f0000-0000-4000-8000-000000000001';
@@ -127,6 +149,86 @@ describe('CustomerScopeService.announcementWhere', () => {
     expect(scope.announcementWhere(unknownRole)).toEqual({
       AND: [{ deletedAt: null, createdById: STAFF_A.id }, {}],
     });
+  });
+});
+
+describe('CustomerScopeService.creditedStaffId', () => {
+  const { scope } = setup();
+
+  it('lets ADMIN pick a credited staff, or every order without one', () => {
+    expect(scope.creditedStaffId(ADMIN, STAFF_A.id)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(ADMIN)).toBeNull();
+    expect(scope.creditedStaffId(ADMIN, undefined)).toBeNull();
+  });
+
+  it('always credits STAFF to themselves, ignoring staffId', () => {
+    expect(scope.creditedStaffId(STAFF_A)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(STAFF_A, STAFF_B.id)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(STAFF_A, ADMIN.id)).toBe(STAFF_A.id);
+  });
+
+  it('fails closed: any role other than ADMIN is credited to itself', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.creditedStaffId(unknownRole)).toBe(STAFF_A.id);
+    expect(scope.creditedStaffId(unknownRole, STAFF_B.id)).toBe(STAFF_A.id);
+  });
+});
+
+describe('CustomerScopeService.customerScopeSql', () => {
+  const { scope } = setup();
+  const SCOPE_SQL = 'c."deletedAt" IS NULL AND (?::uuid IS NULL OR c."ownerId" = ?::uuid)';
+
+  it('lets ADMIN see every live customer, or the customers of one staff', () => {
+    const all = scope.customerScopeSql(ADMIN);
+    expect(all.sql).toBe(SCOPE_SQL);
+    expect(all.values).toEqual([null, null]);
+
+    const ofA = scope.customerScopeSql(ADMIN, STAFF_A.id);
+    expect(ofA.sql).toBe(SCOPE_SQL);
+    expect(ofA.values).toEqual([STAFF_A.id, STAFF_A.id]);
+  });
+
+  it('limits STAFF to their own live customers, ignoring staffId of someone else', () => {
+    for (const staffId of [undefined, STAFF_B.id, ADMIN.id]) {
+      const own = scope.customerScopeSql(STAFF_A, staffId);
+      expect(own.sql).toBe(SCOPE_SQL);
+      expect(own.values).toEqual([STAFF_A.id, STAFF_A.id]);
+    }
+  });
+
+  it('fails closed: any role other than ADMIN is limited to its own customers', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.customerScopeSql(unknownRole, STAFF_B.id).values).toEqual([
+      STAFF_A.id,
+      STAFF_A.id,
+    ]);
+  });
+
+  it('never puts an id in the SQL text', () => {
+    const text = scope.customerScopeSql(ADMIN, STAFF_B.id).sql;
+    expect(text).not.toContain(STAFF_B.id);
+  });
+});
+
+describe('CustomerScopeService.seesUnknownCustomer', () => {
+  const { scope } = setup();
+
+  it('lets only ADMIN without staffId see rows without a customer', () => {
+    expect(scope.seesUnknownCustomer(ADMIN)).toBe(true);
+    expect(scope.seesUnknownCustomer(ADMIN, undefined)).toBe(true);
+    expect(scope.seesUnknownCustomer(ADMIN, STAFF_A.id)).toBe(false);
+    expect(scope.seesUnknownCustomer(ADMIN, ADMIN.id)).toBe(false);
+  });
+
+  it('never lets STAFF see them, with or without staffId', () => {
+    expect(scope.seesUnknownCustomer(STAFF_A)).toBe(false);
+    expect(scope.seesUnknownCustomer(STAFF_A, STAFF_B.id)).toBe(false);
+    expect(scope.seesUnknownCustomer(STAFF_A, STAFF_A.id)).toBe(false);
+  });
+
+  it('fails closed: any role other than ADMIN never sees them', () => {
+    const unknownRole = { id: STAFF_A.id, role: 'AUDITOR' } as unknown as ScopeUser;
+    expect(scope.seesUnknownCustomer(unknownRole)).toBe(false);
   });
 });
 

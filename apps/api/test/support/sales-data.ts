@@ -49,6 +49,8 @@ export interface CreateCustomerInput {
   currentPlanId?: string | null;
   maxDevices?: number;
   lastLoginAt?: Date | null;
+  /** Lần cuối online (heartbeat). Mặc định null (chưa từng online). */
+  lastSeenAt?: Date | null;
 }
 
 export async function createCustomer(
@@ -250,12 +252,14 @@ export interface CreateDeviceInput {
   customerId: string;
   /** null = máy đang dùng (mặc định). */
   revokedAt?: Date | null;
+  /** Hệ điều hành client gửi lúc đăng nhập. Mặc định null. */
+  os?: string | null;
 }
 
 /** Tạo `Device` của khách, fingerprint hex 64 ký tự khác nhau mỗi lần (unique theo khách). */
 export async function createDevice(
   prisma: PrismaService,
-  { customerId, revokedAt = null }: CreateDeviceInput,
+  { customerId, revokedAt = null, os = null }: CreateDeviceInput,
 ): Promise<Device> {
   const n = next();
   return prisma.device.create({
@@ -264,6 +268,7 @@ export async function createDevice(
       fingerprintHash: n.toString(16).padStart(64, '0'),
       name: `Máy ${n}`,
       revokedAt,
+      os,
     },
   });
 }
@@ -274,6 +279,10 @@ export interface CreateClientSessionInput {
   /** null = phiên đang mở (mặc định). */
   endedAt?: Date | null;
   endReason?: SessionEndReason | null;
+  /** Thời điểm bắt đầu phiên. Mặc định là lúc ghi (`now()` của DB). */
+  startedAt?: Date;
+  /** Phiên bản app của phiên. Mặc định null. */
+  appVersion?: string | null;
 }
 
 /**
@@ -282,7 +291,14 @@ export interface CreateClientSessionInput {
  */
 export async function createClientSession(
   prisma: PrismaService,
-  { customerId, deviceId, endedAt = null, endReason = null }: CreateClientSessionInput,
+  {
+    customerId,
+    deviceId,
+    endedAt = null,
+    endReason = null,
+    startedAt,
+    appVersion = null,
+  }: CreateClientSessionInput,
 ): Promise<ClientSession> {
   const n = next();
   return prisma.clientSession.create({
@@ -293,6 +309,8 @@ export async function createClientSession(
       tokenHash: `session-${String(n).padStart(56, '0')}`,
       endedAt,
       endReason,
+      startedAt,
+      appVersion,
     },
   });
 }

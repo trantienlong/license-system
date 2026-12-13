@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { type AdminMe, AdminRole, ErrorCode } from '@license-system/shared';
-import type { Customer, Order, Prisma } from '../../generated/prisma/client';
+import { type Customer, type Order, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppException } from '../errors/app.exception';
 import { parseUuid } from '../validation/uuid';
@@ -51,6 +51,17 @@ export class CustomerScopeService {
   }
 
   /**
+   * Người phụ trách (`Customer.ownerId`) mà thống kê theo khách được lọc theo (lịch hết hạn, danh sách
+   * sắp / đã hết hạn; Story 6.4, architecture 6.3, mục 10). ADMIN: `staffId` tùy chọn, không có thì
+   * `null` (mọi khách). Vai trò khác luôn là chính mình, `staffId` bị bỏ qua (fail closed như
+   * `customerWhere`). Dùng kèm `customerWhere` (hoặc `deletedAt IS NULL` ở SQL thô): giá trị này chỉ
+   * thu hẹp, không thay phạm vi.
+   */
+  customerOwnerId(user: ScopeUser, staffId?: string): string | null {
+    return user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+  }
+
+  /**
    * Điều kiện thông báo app trong phạm vi (Story 3.5): chưa xóa mềm (trừ khi `includeDeleted`, chỉ
    * cho thùng rác); vai trò khác ADMIN chỉ thông báo do chính mình tạo (`createdById = user.id`,
    * fail closed như `customerWhere`). Ghép với `extra` bằng `AND`: `extra` chỉ thu hẹp, không đè
@@ -66,6 +77,37 @@ export class CustomerScopeService {
       ...(user.role === AdminRole.ADMIN ? {} : { createdById: user.id }),
     };
     return { AND: [scope, extra] };
+  }
+
+  /**
+   * Người được tính doanh số (`Order.creditedToId`) mà thống kê tính từ đơn hoàn tất được lọc theo
+   * (doanh thu, số đơn, hoa hồng; architecture 6.3, mục 10; ngoại lệ AGENTS.md quy tắc 1: chỉ trả số
+   * tổng hợp). ADMIN: `staffId` tùy chọn, không có thì `null` (mọi đơn, kể cả đơn không gắn ai). Vai
+   * trò khác luôn là chính mình, `staffId` bị bỏ qua (fail closed như `customerWhere`).
+   */
+  creditedStaffId(user: ScopeUser, staffId?: string): string | null {
+    return user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+  }
+
+  /**
+   * Điều kiện phạm vi khách cho SQL thô của thống kê (Story 6.5; 6.6, 6.7 dùng lại), trên bảng
+   * `"Customer"` đặt alias cố định `c`: chưa xóa mềm; ADMIN lọc người phụ trách theo `staffId` nếu có
+   * (không có thì mọi khách), vai trò khác luôn chỉ khách của chính mình, `staffId` bị bỏ qua (fail
+   * closed như `customerWhere`). Giá trị đi bằng tham số, không nối chuỗi.
+   */
+  customerScopeSql(user: ScopeUser, staffId?: string): Prisma.Sql {
+    const ownerId = user.role === AdminRole.ADMIN ? (staffId ?? null) : user.id;
+    return Prisma.sql`c."deletedAt" IS NULL AND (${ownerId}::uuid IS NULL OR c."ownerId" = ${ownerId}::uuid)`;
+  }
+
+  /**
+   * Người gọi có thấy dữ liệu không gắn được với khách nào không (Story 6.6: lượt đăng nhập sai
+   * username, `LoginEvent.customerId` null). Chỉ ADMIN không lọc theo nhân viên (`staffId` không có):
+   * lọc theo người phụ trách thì dòng không có khách không thuộc ai. Vai trò khác luôn false, kể cả
+   * khi gửi `staffId` (fail closed như `customerScopeSql`).
+   */
+  seesUnknownCustomer(user: ScopeUser, staffId?: string): boolean {
+    return user.role === AdminRole.ADMIN && staffId === undefined;
   }
 
   /**

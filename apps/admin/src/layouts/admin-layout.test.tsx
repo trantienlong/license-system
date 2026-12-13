@@ -46,7 +46,6 @@ describe('AdminLayout', () => {
     expect(screen.getByText('License Admin')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `${ADMIN_ME.fullName} ▾` })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('Trang đang được xây dựng.')).toBeInTheDocument();
   });
 
   it('shows STAFF the main group, Thùng rác and Hoa hồng but no Admin group', () => {
@@ -172,7 +171,7 @@ describe('AdminLayout', () => {
   it('puts "Đổi mật khẩu" before "Đăng xuất" in the user menu and opens /change-password', async () => {
     const api = mockApi(() => ({ status: 404, data: {} }));
     // Bắt đầu ở một trang giữ chỗ (không gọi API) để đếm đúng request của trang Đổi mật khẩu.
-    renderApp('/expiry', { me: STAFF_ME });
+    renderApp('/trash', { me: STAFF_ME });
 
     fireEvent.click(screen.getByRole('button', { name: `${STAFF_ME.fullName} ▾` }));
     const item = await screen.findByText('Đổi mật khẩu');
@@ -184,7 +183,7 @@ describe('AdminLayout', () => {
 
     expect(await screen.findByRole('heading', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quay lại' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Lịch hết hạn' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Thùng rác' })).not.toBeInTheDocument();
     expect(screen.queryByText('License Admin')).not.toBeInTheDocument();
     // Bỏ qua request của chuông thông báo (có ở mọi trang trong khung).
     expect(api.calls.filter((call) => !isNotificationRequest(call))).toHaveLength(0);

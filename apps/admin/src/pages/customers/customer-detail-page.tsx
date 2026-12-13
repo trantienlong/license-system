@@ -3,7 +3,6 @@ import {
   Alert,
   Button,
   Descriptions,
-  Empty,
   Flex,
   Result,
   Skeleton,
@@ -14,7 +13,7 @@ import {
   type TabsProps,
 } from 'antd';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useCustomer } from '../../api/customers';
 import { DateTimeText } from '../../components/date-time-text';
 import { StatusTag } from '../../components/status-tag';
@@ -26,29 +25,44 @@ import { CustomerActions } from './customer-actions';
 import { CustomerAuditTab } from './customer-audit-tab';
 import { CustomerDevicesTab } from './customer-devices-tab';
 import { CustomerEditDrawer } from './customer-edit-drawer';
+import { CustomerLoginsTab } from './customer-logins-tab';
 import { CustomerOrdersTab } from './customer-orders-tab';
 import { CustomerSessionsTab } from './customer-sessions-tab';
+import { CustomerUsageTab } from './customer-usage-tab';
 import { RENEW_TITLE, RenewModal } from './renew-modal';
 
 const { Title, Text } = Typography;
 
 const EMPTY = '—';
 const NOT_FOUND_TEXT = 'Không tìm thấy khách hàng.';
-const PLACEHOLDER_TEXT = 'Nội dung tab này sẽ có ở bản cập nhật sau.';
 const INFO_TAB = 'info';
 const ORDERS_TAB = 'orders';
 const DEVICES_TAB = 'devices';
 const SESSIONS_TAB = 'sessions';
+const LOGINS_TAB = 'logins';
+const USAGE_TAB = 'usage';
 const AUDIT_TAB = 'audit';
-
 /**
- * Các tab khung theo thứ tự UX 3.5, giữa Phiên đăng nhập và Nhật ký: Lịch sử đăng nhập (6.6), Sử
- * dụng (6.5) mới có khung, chưa gọi API.
+ * Tham số URL giữ tab đang mở (`?tab=usage`), để trang khác mở thẳng một tab (Story 6.5, 6.6 mở
+ * `?tab=logins`, 6.7).
  */
-const PLACEHOLDER_TABS = [
-  { key: 'logins', label: 'Lịch sử đăng nhập' },
-  { key: 'usage', label: 'Sử dụng' },
-] as const;
+const TAB_PARAM = 'tab';
+
+/** Khóa của mọi tab theo thứ tự hiển thị (UX 3.5). */
+const TAB_KEYS: readonly string[] = [
+  INFO_TAB,
+  ORDERS_TAB,
+  DEVICES_TAB,
+  SESSIONS_TAB,
+  LOGINS_TAB,
+  USAGE_TAB,
+  AUDIT_TAB,
+];
+
+/** Tab của `?tab=`: khóa lạ hoặc không có thì Thông tin. */
+function tabFromParam(value: string | null): string {
+  return value !== null && TAB_KEYS.includes(value) ? value : INFO_TAB;
+}
 
 /** "Hết hạn dd/mm/yyyy · còn N ngày" (hoặc hết hạn hôm nay, quá hạn N ngày, chưa kích hoạt). */
 function expiryText(customer: Pick<CustomerDetail, 'expiresAt' | 'daysLeft'>): string {
@@ -113,7 +127,18 @@ function CustomerView({ customer }: CustomerViewProps) {
   const me = useMe();
   const isAdmin = me?.role === AdminRole.ADMIN;
   const warnDays = useWarnDays();
-  const [tab, setTab] = useState<string>(INFO_TAB);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = tabFromParam(searchParams.get(TAB_PARAM));
+  // Đổi tab ghi `?tab=<key>` (thay mục lịch sử hiện tại, không thêm mục mới), giữ các tham số khác.
+  const setTab = (key: string) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set(TAB_PARAM, key);
+        return next;
+      },
+      { replace: true },
+    );
   const [editOpen, setEditOpen] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
 
@@ -148,11 +173,18 @@ function CustomerView({ customer }: CustomerViewProps) {
       // Chỉ gọi API phiên khi tab được chọn (Story 3.7).
       children: tab === SESSIONS_TAB ? <CustomerSessionsTab customerId={customer.id} /> : null,
     },
-    ...PLACEHOLDER_TABS.map(({ key, label }) => ({
-      key,
-      label,
-      children: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={PLACEHOLDER_TEXT} />,
-    })),
+    {
+      key: LOGINS_TAB,
+      label: 'Lịch sử đăng nhập',
+      // Chỉ gọi API lịch sử đăng nhập khi tab được chọn (Story 6.6).
+      children: tab === LOGINS_TAB ? <CustomerLoginsTab customerId={customer.id} /> : null,
+    },
+    {
+      key: USAGE_TAB,
+      label: 'Sử dụng',
+      // Chỉ gọi API sử dụng khi tab được chọn (Story 6.5).
+      children: tab === USAGE_TAB ? <CustomerUsageTab customerId={customer.id} /> : null,
+    },
     {
       key: AUDIT_TAB,
       label: 'Nhật ký',
@@ -204,7 +236,8 @@ function CustomerView({ customer }: CustomerViewProps) {
 /**
  * Trang Chi tiết khách `/customers/:id` (UX 3.5, FR-24 đến FR-27). Khách ngoài phạm vi, đã xóa hoặc
  * không tồn tại: API trả 404, trang báo không tìm thấy. Nút [Gia hạn] ở đầu trang (Story 2.9) mở
- * RenewModal, cạnh `CustomerActions`.
+ * RenewModal, cạnh `CustomerActions`. Tab đang mở nằm trên URL (`?tab=usage`, Story 6.5): trang khác
+ * mở thẳng được một tab; khóa lạ hoặc không có thì mở Thông tin.
  */
 export function CustomerDetailPage() {
   const { id = '' } = useParams();

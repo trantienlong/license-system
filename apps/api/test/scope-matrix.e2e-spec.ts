@@ -721,6 +721,110 @@ const ROWS: ScopeRow[] = [
       admin: 204,
     }),
   ),
+  // Doanh thu (Story 6.3): mọi người đã đăng nhập; STAFF chỉ nhận số tổng hợp của đơn tính doanh số
+  // cho chính mình (`creditedToId`, ngoại lệ AGENTS.md quy tắc 1; đúng số theo vai trò ở
+  // stats-revenue.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/revenue?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/revenue?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  // Hoa hồng (Story 6.8): mọi người đã đăng nhập; STAFF chỉ nhận dòng của chính mình (người được tính
+  // doanh số `creditedToId`, ngoại lệ AGENTS.md quy tắc 1, chỉ số tổng hợp theo người; đúng số theo
+  // vai trò ở stats-commission.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/commission?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/commission?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  // Lịch hết hạn (Story 6.4): mọi người đã đăng nhập; STAFF chỉ thấy khách mình phụ trách (`staffId`
+  // bị bỏ qua), ADMIN mọi khách hoặc khách của `staffId` (đúng số, đúng dòng theo vai trò ở
+  // stats-expiry-calendar, stats-expiring, stats-expiring-export.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/expiry-calendar?month=2026-12', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/expiring?range=30d', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/expiring?range=30d&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  // Sử dụng (Story 6.5): mọi người đã đăng nhập; STAFF chỉ nhận số của khách mình phụ trách
+  // (`CustomerScopeService.customerScopeSql`; đúng số theo vai trò ở stats-usage.e2e-spec.ts). Tab
+  // Sử dụng của một khách: ngoài phạm vi 404 như id không tồn tại.
+  ...rows('GET', '/api/admin/stats/usage?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/usage?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/usage?days=30', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  // Dashboard (Story 6.2): mọi người đã đăng nhập; STAFF chỉ nhận số của khách mình phụ trách và của
+  // đơn tính doanh số cho mình (`staffId` bị bỏ qua), cache theo người gọi (đúng số theo vai trò ở
+  // stats-dashboard, stats-dashboard-revenue, stats-dashboard-cache.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/dashboard', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/stats/dashboard?format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  // Đăng nhập (Story 6.6): mọi người đã đăng nhập; STAFF chỉ nhận lượt của khách mình phụ trách, lượt
+  // không có khách (sai username) chỉ ADMIN không lọc nhân viên thấy (đúng số theo vai trò ở
+  // stats-logins.e2e-spec.ts). Tab Lịch sử đăng nhập của một khách: ngoài phạm vi 404 như id không
+  // tồn tại.
+  ...rows('GET', '/api/admin/stats/logins?from=2026-12-01&to=2026-12-31', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/stats/logins?from=2026-12-01&to=2026-12-31&format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/logins', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  ...rows('GET', '/api/admin/customers/:customerA/logins?format=xlsx', {
+    staffA: 200,
+    staffB: 404,
+    admin: 200,
+  }),
+  // Theo tài khoản (Story 6.7): mọi người đã đăng nhập; STAFF chỉ nhận dòng của khách mình phụ trách
+  // (`CustomerScopeService.customerScopeSql`, `staffId` bị bỏ qua; đúng dòng theo vai trò ở
+  // stats-accounts.e2e-spec.ts).
+  ...rows('GET', '/api/admin/stats/accounts', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/stats/accounts?format=xlsx', {
+    staffA: 200,
+    staffB: 200,
+    admin: 200,
+  }),
 ];
 
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */

@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_SEARCH_MAX_LENGTH,
   CustomerActivation,
   customerAuditQuerySchema,
   customerCreateSchema,
@@ -168,6 +169,23 @@ export function useCustomers(query: CustomerListQueryInput) {
   return useQuery({
     queryKey: [CUSTOMERS_KEY, 'list', query],
     queryFn: () => fetchCustomers(query),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Số khách tối đa của ô chọn khách (một trang `GET /customers`). */
+export const CUSTOMER_OPTIONS_PAGE_SIZE = 20;
+
+/**
+ * Khách cho ô chọn khách (`CustomerSelect`, Story 6.6): trang đầu của `GET /customers?q=` (theo
+ * phạm vi của người gọi), tối đa `CUSTOMER_OPTIONS_PAGE_SIZE` khách. `q` rỗng là mọi khách; dài hơn
+ * giới hạn của ô tìm kiếm thì bị cắt. Đổi từ khóa thì giữ danh sách cũ tới khi có danh sách mới.
+ */
+export function useCustomerOptions(q: string) {
+  const search = q.trim().slice(0, CUSTOMER_SEARCH_MAX_LENGTH);
+  return useQuery({
+    queryKey: [CUSTOMERS_KEY, 'options', search],
+    queryFn: () => fetchCustomers({ q: search, pageSize: CUSTOMER_OPTIONS_PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
 }

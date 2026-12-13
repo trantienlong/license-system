@@ -27,6 +27,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { PlansModule } from './modules/plans/plans.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { StaffModule } from './modules/staff/staff.module';
+import { StatsModule } from './modules/stats/stats.module';
 import { TrashModule } from './modules/trash/trash.module';
 import { VietqrModule } from './modules/vietqr/vietqr.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -63,6 +64,7 @@ import { PrismaModule } from './prisma/prisma.module';
     NotificationsModule,
     ClientAccountModule,
     TrashModule,
+    StatsModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

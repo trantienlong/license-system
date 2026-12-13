@@ -146,6 +146,28 @@ describe('ExportService', () => {
     expect(day.value).toEqual(new Date('2026-12-03T00:00:00.000Z'));
   });
 
+  it('writes decimal cells as numbers with one decimal digit (0.0)', async () => {
+    const res = new FakeResponse();
+    await makeService().stream(res as unknown as Response, {
+      fileName: 'su-dung',
+      sheetName: 'Sử dụng',
+      columns: [
+        { header: 'Ngày', value: (row: { day: string; hours: number }) => row.day },
+        { header: 'Tổng giờ', type: 'decimal', value: (row) => row.hours },
+      ],
+      rowsIterator: fromArray([
+        { day: '08/12/2026', hours: 3.5 },
+        { day: '09/12/2026', hours: 10 },
+      ]),
+    });
+    const [sheet] = await readSheets(res);
+
+    expect(sheet!.getCell('B2').value).toBe(3.5);
+    expect(sheet!.getCell('B2').numFmt).toBe('0.0');
+    expect(sheet!.getCell('B3').value).toBe(10);
+    expect(sheet!.getCell('B3').numFmt).toBe('0.0');
+  });
+
   it('leaves null values as empty cells', async () => {
     const { sheet } = await exportRows([{ ...ROW, count: null, at: null }]);
 

@@ -303,6 +303,15 @@ const ADMIN_EXPORT_COLUMNS: readonly ExportColumn<CustomerListItem>[] = [
   { header: 'Người phụ trách', width: 24, value: (item) => item.owner?.fullName ?? null },
 ];
 
+/** Dòng và cột của danh sách khách, dùng lại ở `GET /stats/expiring` (Story 6.4). */
+export {
+  ROW_SELECT as CUSTOMER_ROW_SELECT,
+  ADMIN_ROW_SELECT as CUSTOMER_ADMIN_ROW_SELECT,
+  toItem as toCustomerListItem,
+  EXPORT_COLUMNS as CUSTOMER_EXPORT_COLUMNS,
+  ADMIN_EXPORT_COLUMNS as CUSTOMER_ADMIN_EXPORT_COLUMNS,
+};
+
 /** Cột của chi tiết theo vai trò: người tạo, người phụ trách chỉ khi người gọi là ADMIN. */
 function detailSelect(user: AdminMe): typeof DETAIL_SELECT | typeof ADMIN_DETAIL_SELECT {
   return user.role === AdminRole.ADMIN ? ADMIN_DETAIL_SELECT : DETAIL_SELECT;
