@@ -5,8 +5,20 @@ import {
   type DashboardCards,
   type DashboardQueryInput,
 } from '@license-system/shared';
+import {
+  CalendarOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  DollarOutlined,
+  ExclamationCircleOutlined,
+  ExperimentOutlined,
+  FileDoneOutlined,
+  RiseOutlined,
+  TeamOutlined,
+  WifiOutlined,
+} from '@ant-design/icons';
 import { Alert, Card, Col, Flex, Row, Skeleton, Statistic, Typography, theme } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useDashboard } from '../../api/dashboard';
 import { StaffSelect } from '../../components/staff-select';
@@ -24,6 +36,22 @@ const CARD_LINKS: Readonly<Partial<Record<DashboardCardKey, string>>> = {
   expired: '/expiry?tab=expired',
 };
 
+/** Icon và màu nhấn của từng thẻ số (chỉ để trang trí, `aria-hidden`). */
+const CARD_STYLE: Readonly<
+  Record<DashboardCardKey, { icon: ReactNode; color: string; bg: string }>
+> = {
+  totalCustomers: { icon: <TeamOutlined />, color: '#4f46e5', bg: '#eef2ff' },
+  active: { icon: <CheckCircleOutlined />, color: '#16a34a', bg: '#dcfce7' },
+  trial: { icon: <ExperimentOutlined />, color: '#0891b2', bg: '#cffafe' },
+  expiringSoon: { icon: <ClockCircleOutlined />, color: '#ea580c', bg: '#ffedd5' },
+  expired: { icon: <ExclamationCircleOutlined />, color: '#dc2626', bg: '#fee2e2' },
+  pendingPayment: { icon: <CalendarOutlined />, color: '#ca8a04', bg: '#fef9c3' },
+  online: { icon: <WifiOutlined />, color: '#0d9488', bg: '#ccfbf1' },
+  revenueToday: { icon: <DollarOutlined />, color: '#7c3aed', bg: '#ede9fe' },
+  revenueMonth: { icon: <RiseOutlined />, color: '#db2777', bg: '#fce7f3' },
+  ordersMonth: { icon: <FileDoneOutlined />, color: '#2563eb', bg: '#dbeafe' },
+};
+
 /** Hàng 10 thẻ số theo thứ tự UX 3.2 (4 cột, xuống dòng). */
 function DashboardCardRow({ cards }: { cards: DashboardCards }) {
   const { token } = theme.useToken();
@@ -38,17 +66,29 @@ function DashboardCardRow({ cards }: { cards: DashboardCards }) {
       {DASHBOARD_CARDS.map((card) => {
         const link = CARD_LINKS[card.key];
         const color = colors[card.key];
+        const accent = CARD_STYLE[card.key];
         const content = (
-          <Card size="small" hoverable={link !== undefined} style={{ height: '100%' }}>
-            <Statistic
-              title={card.label}
-              value={cards[card.key]}
-              formatter={() => dashboardCardValue(card, cards)}
-              styles={color ? { content: { color } } : undefined}
-            />
-            {card.key === 'revenueMonth' && change !== null && (
-              <Text type="secondary">{change}</Text>
-            )}
+          <Card className="stat-card" hoverable={link !== undefined} style={{ height: '100%' }}>
+            <div>
+              <Statistic
+                title={card.label}
+                value={cards[card.key]}
+                formatter={() => dashboardCardValue(card, cards)}
+                styles={{
+                  content: { fontWeight: 650, ...(color ? { color } : {}) },
+                }}
+              />
+              {card.key === 'revenueMonth' && change !== null && (
+                <Text type="secondary">{change}</Text>
+              )}
+            </div>
+            <span
+              className="stat-card-icon"
+              aria-hidden="true"
+              style={{ color: accent.color, background: accent.bg }}
+            >
+              {accent.icon}
+            </span>
           </Card>
         );
         return (

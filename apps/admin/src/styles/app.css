@@ -1,0 +1,287 @@
+/* Giao diện chung của web admin (bổ sung cho theme antd ở src/theme.ts). */
+
+html,
+body {
+  background: #f4f6fb;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- Khung: sidebar, header ---------- */
+
+.app-sider {
+  box-shadow: 1px 0 0 rgba(15, 23, 42, 0.06);
+}
+
+.app-sider .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Thương hiệu đứng yên, chỉ phần menu cuộn khi dài. */
+.app-sider-menu {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+.app-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.app-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #ec4899 100%);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 17px;
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.35);
+}
+
+.app-brand-name {
+  color: #ffffff;
+  font-weight: 650;
+  font-size: 16px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+}
+
+.app-brand-sub {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.app-sider .ant-menu {
+  padding-top: 12px;
+  padding-bottom: 16px;
+}
+
+.app-sider .ant-menu-item-group-title {
+  padding-inline: 24px;
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.app-sider .ant-menu-dark .ant-menu-item-selected {
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.35);
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #edf0f5;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: saturate(180%) blur(8px);
+}
+
+.app-today {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.app-user-btn.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding-inline: 6px 12px;
+  border-radius: 999px;
+}
+
+.app-content {
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+/* ---------- Bảng, thẻ ---------- */
+
+.ant-table-wrapper .ant-table {
+  border: 1px solid #edf0f5;
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 2px 8px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Bảng nằm trong thẻ thì không cần khung riêng. */
+.ant-card .ant-table-wrapper .ant-table,
+.ant-drawer .ant-table-wrapper .ant-table,
+.ant-modal .ant-table-wrapper .ant-table {
+  border: none;
+  box-shadow: none;
+}
+
+.ant-card {
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.ant-card-bordered {
+  border-color: #edf0f5;
+}
+
+.ant-card-hoverable:hover {
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+h3.ant-typography,
+h4.ant-typography {
+  letter-spacing: -0.015em;
+}
+
+/* ---------- Dashboard: thẻ số ---------- */
+
+.stat-card .ant-card-body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stat-card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 20px;
+}
+
+/* ---------- Trang chưa đăng nhập ---------- */
+
+.auth-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh;
+  background: #ffffff;
+}
+
+.auth-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 48px;
+  overflow: hidden;
+  color: #ffffff;
+  background:
+    radial-gradient(circle at 15% 20%, rgba(236, 72, 153, 0.35), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(99, 102, 241, 0.55), transparent 50%),
+    linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #312e81 100%);
+}
+
+.auth-hero-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.auth-hero-title {
+  max-width: 440px;
+  margin: 0 0 16px;
+  font-size: 34px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.auth-hero-text {
+  max-width: 420px;
+  margin: 0;
+  color: #c7d2fe;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.auth-hero-points {
+  display: grid;
+  gap: 12px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #e0e7ff;
+}
+
+.auth-hero-points li::before {
+  content: '✓';
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+}
+
+.auth-hero-foot {
+  color: #a5b4fc;
+  font-size: 13px;
+}
+
+.auth-form-side {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+  background: #f8fafc;
+}
+
+.auth-card.ant-card {
+  width: 100%;
+  max-width: 420px;
+  border: none;
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+.auth-card .ant-card-body {
+  padding: 36px 32px;
+}
+
+@media (max-width: 900px) {
+  .auth-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auth-hero {
+    display: none;
+  }
+}

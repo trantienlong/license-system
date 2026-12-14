@@ -50,7 +50,7 @@ describe('revenueChartSeries', () => {
       { dataKey: 'plan:none', name: 'Tự nhập', stackId: REVENUE_STACK_ID },
     ]);
     // Mỗi gói một màu, theo thứ tự của bảng màu dùng chung (giữ nguyên màu của Story 6.3).
-    expect(series.map((item) => item.fill)).toEqual(['#1677ff', '#52c41a', '#faad14']);
+    expect(series.map((item) => item.fill)).toEqual(['#4f46e5', '#10b981', '#f59e0b']);
     expect(series.map((item) => item.fill)).toEqual(CHART_COLORS.slice(0, 3));
   });
 

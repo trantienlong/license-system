@@ -3,14 +3,14 @@
  * 6.5): mỗi series hoặc mỗi phần của biểu đồ tròn lấy màu theo thứ tự, xoay vòng khi nhiều hơn số màu.
  */
 export const CHART_COLORS: readonly string[] = [
-  '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#eb2f96',
-  '#13c2c2',
-  '#722ed1',
-  '#fa541c',
-  '#2f54eb',
+  '#4f46e5',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#8b5cf6',
+  '#f97316',
+  '#3b82f6',
 ];
 
 /** Màu thứ `index` của `CHART_COLORS`, xoay vòng. */
