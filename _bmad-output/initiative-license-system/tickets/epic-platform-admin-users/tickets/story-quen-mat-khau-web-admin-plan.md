@@ -212,6 +212,7 @@ deferred:
 - Test cũ phải sửa: hai test của `login-page.test.tsx` đếm mọi request ("sends nothing"). Trang giờ gọi thêm `GET /auth/forgot-password/status`, nên hai test chỉ đếm request đăng nhập. `http.test.ts` thêm 3 đường dẫn công khai mới vào ca "401 trả nguyên trạng".
 - Kiểm tra tay (risk high, bằng script e2e tạm, đã xóa): gọi `forgot-password` 45 lần cho mỗi loại username với SMTP giả. Cả ba loại đều 204 không body. Trung vị thời gian phản hồi: có email 3,16 ms, không email 1,82 ms, không tồn tại 1,89 ms. Lệch khoảng 1,3 ms do ghi token, đúng rủi ro đã chấp nhận; SMTP chạy nền nên không làm lệch thêm. DB chỉ có `tokenHash` (e2e so `JSON.stringify` các dòng với token thô).
 - Review lần 2 (2026-12-09): `reset()` nhận thêm `ip` (controller truyền `clientIp(req)`), đọc `username` trong transaction, và sau commit gọi `LoginAttemptsService.clear(username, ip)`. Người vừa bị khóa tạm vì nhập sai 5 lần đặt lại xong thì đăng nhập ngay được bằng mật khẩu mới từ cùng máy. Khóa của IP khác giữ nguyên, đúng thiết kế khóa theo cặp username + IP.
+- Review lần 4 (2026-12-12): `SmtpMailService.send()` nay kiểm tra `isConfigured()` (đọc `get('smtp')`, không giải mã) trước khi gọi `getSmtpWithPassword()`. Ghi chú ở trên về thứ tự "giải mã trước, kiểm tra sau" không còn đúng: `host` hoặc `from` rỗng luôn trả 400 `SMTP_NOT_CONFIGURED` như ma trận I/O, kể cả khi mật khẩu đã lưu không giải mã được (ví dụ sau khi đổi `SETTINGS_ENC_KEY`, Admin xóa `host` mà vẫn giữ `'••••'`). Đường quên mật khẩu không đổi hành vi vì `request()` đã kiểm tra `isConfigured()` trước khi gửi nền.
 - Kết quả: `pnpm lint`, `pnpm typecheck`, `pnpm test` xanh (shared 183 test, api 29 suite, admin 258 test). `pnpm --filter api test:e2e` xanh (21 suite, 298 test, gồm `admin-auth-password-reset` 25 test và `settings-smtp-test` 11 test). `pnpm build` xanh (cảnh báo chunk > 500 kB của admin có từ trước).
 
 ## Plan Change Log
@@ -242,6 +243,13 @@ deferred:
 - findings:
   - `[maybe-false]` `[defer]` ADMIN có email cũng nhận link đặt lại (`password-reset.service.ts` `request`, `findFirst` không lọc `role`; e2e "sends the link to an ADMIN with an email too" khóa hành vi này). Reviewer cho rằng hành vi này trái PRD FR-04 và dòng Boundaries "Admin quên mật khẩu dùng CLI (Story 1.2)". Reviewer nêu thêm: `reset()` đặt `mustChangePassword: false`, nên đi đường email thì bỏ qua được yêu cầu đổi mật khẩu sau khi Admin reset bằng CLI. — carried: cùng vị trí, cùng nhận định với dòng `[maybe-false]` `[defer]` của hai lần review trước, code vẫn như dòng đó mô tả. Ticket chưa có Decision mới trong Notes. Việc đặt `mustChangePassword: false` nằm trong mục Always của intent-contract. Mục `deferred` đã có, không ghi thêm. Vẫn cần Decision của PO/PM.
   - `[medium]` `[defer]` Một lần đăng nhập bằng mật khẩu cũ đang chạy đúng lúc `reset()` commit vẫn nhận refresh token sống, nên "thu hồi mọi phiên" (TCCN 2) không chắc chắn khi có đăng nhập song song. Đã xác minh: `AdminAuthService.login` đọc `passwordHash`, chạy Argon2 rồi gọi `RefreshTokensService.issue` mà không lấy `lockUserTokens` và không kiểm tra lại hash. `revokeUserTokensIn` chỉ thu hồi dòng đã có lúc đó, và `rotate` chỉ kiểm tra `revokedAt` và `userIsActive`. Lỗi có từ trước, không do story này gây ra: gốc nằm ở `login` (Story 1.4), và `changePassword` (Story 1.6) cùng `StaffService.resetPassword` (Story 1.10) cũng thu hồi phiên theo cùng cách. Muốn sửa phải sửa story khác, mà AGENTS.md loại ra. — Đã ghi vào `deferred` ở frontmatter và `deferred-work.md`.
+
+### 2026-12-12 — Review pass
+- verdicts: 3 findings — high 0, medium 0, low 2, false 0, maybe-false 1
+- findings:
+  - `[maybe-false]` `[defer]` ADMIN có email cũng nhận link đặt lại (`password-reset.service.ts` `request`, `findFirst` không lọc `role`; e2e "sends the link to an ADMIN with an email too"), có thể trái PRD FR-04 và dòng Boundaries "Admin quên mật khẩu dùng CLI (Story 1.2)". Đi đường email còn bỏ qua được `mustChangePassword` sau khi reset bằng CLI. — carried: cùng vị trí, cùng nhận định với dòng `[maybe-false]` `[defer]` của ba lần review trước, code vẫn như dòng đó mô tả. Ticket (cả trên nhánh epic 1 và epic 2) chưa có Decision mới trong Notes. Mục `deferred` đã có, không ghi thêm. Vẫn cần Decision của PO/PM.
+  - `[low]` `[patch]` Email thử trả 502 `SMTP_SEND_FAILED` (`reason: 'UNKNOWN'`) thay vì 400 `SMTP_NOT_CONFIGURED` khi `host` hoặc `from` rỗng mà mật khẩu đã lưu không giải mã được, trái ma trận I/O ("`host` rỗng → 400"). Đã xác minh: `send()` gọi `getSmtpWithPassword()` (giải mã, ném lỗi khi sai khóa) trước `isSmtpConfigured`, rồi `sendTest()` đổi lỗi đó thành 502. Ca này gặp được mà không cần sửa DB tay: sau khi đổi `SETTINGS_ENC_KEY`, Admin xóa `host` và giữ `'••••'` thì `nextSmtpPass` giữ nguyên bản mã cũ. Hiếm, chỉ sai thông điệp, nhưng cách sửa chỉ là đưa bước kiểm tra có sẵn lên trước. — Sửa: `send()` gọi `isConfigured()` trước `getSmtpWithPassword()`. Unit spec thêm ca "400 trước khi giải mã" (không gọi `getSmtpWithPassword`) cho `send` và `sendTest`. E2e mới trong `settings-smtp-test`: `host` rỗng và `pass` sai định dạng → 400 `SMTP_NOT_CONFIGURED`.
+  - `[low]` `[reject]` `sendTest()` đổi mọi lỗi không phải `AppException` thành 502 `SMTP_SEND_FAILED`, kể cả lỗi Prisma khi đọc bảng `Setting`. Mã Prisma (ví dụ `P2024`) khớp regex UPPER_SNAKE nên lọt vào `details.reason`, và lỗi gốc không được log. Có thật, nhưng chỉ xảy ra khi DB đang sự cố, lúc đó mọi trang khác cũng lỗi và log lỗi thật ở endpoint khác. `reason` không chứa bí mật. Việc không log lỗi gốc là chủ ý, vì lỗi nodemailer có thể chứa địa chỉ và tên đăng nhập. Muốn sửa phải tách bước đọc cấu hình ra khỏi khối `catch` hoặc thêm nhánh phân loại lỗi, không phải sửa trực tiếp, nên bỏ qua.
 
 ## Design Notes
 
@@ -332,7 +340,7 @@ Status: built
   - `common/logging/logging.module.ts`: che thêm header `referer`.
   - `package.json`, `pnpm-lock.yaml`: `nodemailer` 10.6.5.
 - `apps/api/test`:
-  - `admin-auth-password-reset.e2e-spec.ts` (26 test), `settings-smtp-test.e2e-spec.ts` (11 test).
+  - `admin-auth-password-reset.e2e-spec.ts` (26 test), `settings-smtp-test.e2e-spec.ts` (12 test sau lần 4).
   - `support/fake-smtp.ts`: máy chủ SMTP giả.
   - `support/admin-users.ts`, `support/admin-auth.ts`: thêm tùy chọn email và URL.
   - `logging.e2e-spec.ts`: kiểm tra `Referer` bị che.
@@ -377,20 +385,30 @@ Lần đầu đề xuất review tiếp (true) vì đã sửa 2 finding medium.
 
 **Đề xuất review tiếp: false.** Đây là lần follow-up và không sửa finding nào (0 high, 0 medium, 0 low được sửa), nên đã hội tụ.
 
-**Kiểm chứng (cây đã sửa theo review lần 2):**
+**Kết quả review (Quick, lần 4, follow-up, 2026-12-12):**
+- 3 finding: 1 low đã sửa, 1 low bỏ qua, 1 maybe-false giữ nguyên (carried). Không có high hay medium.
+- Đã sửa (1 low): email thử trả 502 thay vì 400 `SMTP_NOT_CONFIGURED` khi `host` hoặc `from` rỗng mà mật khẩu đã lưu không giải mã được (gặp được sau khi đổi `SETTINGS_ENC_KEY`). `SmtpMailService.send()` nay kiểm tra đã cấu hình trước khi giải mã. Có thêm unit spec và một e2e.
+  - File sửa: `apps/api/src/modules/settings/smtp-mail.service.ts`, `smtp-mail.service.spec.ts`, `apps/api/test/settings-smtp-test.e2e-spec.ts` (12 test).
+- Giữ nguyên (carried, maybe-false, hoãn từ lần đầu): ADMIN có email cũng nhận link đặt lại. Vẫn cần Decision của PO/PM. Không ghi thêm vào `deferred`.
+- Bỏ qua (1 low): `sendTest()` đổi cả lỗi DB thành 502 `SMTP_SEND_FAILED` và không log lỗi gốc. Chỉ gặp khi DB đang sự cố. Muốn sửa phải tách khối `catch` hoặc thêm nhánh phân loại lỗi.
+- Lượt này chạy trong worktree riêng `.claude/worktrees/story-1-7-review` trên nhánh `epic-1-platform-admin-users` (tip `c7458aa`). Lý do: thư mục làm việc chính (nhánh `epic-2-customers-orders-activation`) đang có thay đổi chưa commit của Story 2.13 do một phiên khác sửa cùng lúc, nên không được đụng vào. Diff review là `afac139f314d9f98fc579b0fa12c6c079135d095..c7458aa` (hai commit code của Story 1.7 cùng tài liệu ticket), không lẫn thay đổi của Epic 2.
+- E2e chạy trên DB riêng `license_test_story17` trong container `postgres-test` (`TEST_DATABASE_URL`). Global setup của e2e xóa schema `public`, mà lúc đó hai phiên khác đang chạy e2e trên `license_test`.
+- Chưa merge vào nhánh `epic-2-customers-orders-activation`, vì phiên khác đang build trên nhánh đó. Cần merge sau, như lượt 3 đã làm.
+
+**Đề xuất review tiếp: false.** Đây là lần follow-up và không sửa finding high nào (0 high, 0 medium, 1 low được sửa), nên đã hội tụ.
+
+**Kiểm chứng (cây đã sửa theo review lần 4, 2026-12-12):**
 
 | Lệnh | Kết quả |
 | --- | --- |
-| `pnpm install` | xanh, lockfile không đổi |
+| `pnpm install --frozen-lockfile` | xanh, lockfile không đổi |
 | `pnpm lint` | xanh (eslint, prettier) |
 | `pnpm typecheck` | xanh |
-| `pnpm test` | xanh: shared 8 file, api 29 suite / 363 test, admin 21 file |
-| `pnpm --filter api test:e2e` | xanh: 21 suite / 299 test, chạy trên `postgres-test` |
+| `pnpm test` | xanh: shared 8 file / 183 test, api 29 suite / 365 test, admin 21 file / 258 test |
+| `pnpm --filter api test:e2e` | xanh: 21 suite / 300 test, chạy trên `postgres-test`, DB `license_test_story17` |
 | `pnpm build` | xanh (cảnh báo chunk > 500 kB của admin có từ trước) |
 
-Kiểm tra tay: cả 3 loại username đều nhận 204 không body. Thời gian phản hồi chênh khoảng 1,3 ms, đúng rủi ro plan đã chấp nhận. DB chỉ lưu `tokenHash`.
-
-Lần 3 (2026-12-10) không có patch nên không đổi code, và các lệnh ở `## Verification` không phải chạy lại. Bảng trên vẫn đúng cho cây đã review: HEAD `a6b0a43555db135b80ce8a8e7d656ae64fb975b7` chính là cây đã kiểm chứng ở lần 2.
+Kiểm tra tay (lần 2): cả 3 loại username đều nhận 204 không body. Thời gian phản hồi chênh khoảng 1,3 ms, đúng rủi ro plan đã chấp nhận. DB chỉ lưu `tokenHash`. Lần 4 chỉ đổi thứ tự kiểm tra trong `SmtpMailService.send()`, không chạm đường quên mật khẩu.
 
 **Rủi ro còn lại:**
 - Quyền đặt lại mật khẩu qua email của ADMIN chưa được PO/PM chốt.
@@ -402,3 +420,5 @@ Lần 3 (2026-12-10) không có patch nên không đổi code, và các lệnh �
 - Đăng nhập bằng mật khẩu cũ chạy song song đúng lúc đặt lại commit vẫn giữ được một phiên. Gốc ở `login` của Story 1.4, đã ghi vào `deferred-work.md`.
 - Khóa tạm đăng nhập chỉ được gỡ cho IP đã đặt lại. Đăng nhập từ máy khác đang bị khóa thì vẫn phải chờ hết 15 phút.
 - Chưa có e2e gửi đồng thời hai link khác nhau của cùng một user, và chưa có test cho ca user bị tắt hoặc xóa đúng lúc đang đặt lại. Hai ca này chỉ được kiểm bằng thứ tự bước trong unit spec.
+- Khi DB sự cố, email thử báo "Kiểm tra lại cấu hình SMTP" (502) thay vì lỗi hệ thống, và lỗi gốc không được log (finding bỏ qua ở lần 4).
+- Commit của lượt 4 mới nằm trên nhánh `epic-1-platform-admin-users`, chưa merge vào `epic-2-customers-orders-activation`.

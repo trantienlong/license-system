@@ -64,14 +64,15 @@ export class SmtpMailService {
   }
 
   /**
-   * Gửi một email. Chưa cấu hình: 400 `SMTP_NOT_CONFIGURED`. Mật khẩu không giải mã được hoặc
-   * nodemailer lỗi: ném tiếp lỗi gốc (người gọi tự đổi thành lỗi API hoặc ghi log).
+   * Gửi một email. Chưa cấu hình: 400 `SMTP_NOT_CONFIGURED`, kiểm tra trước khi giải mã mật khẩu.
+   * Mật khẩu không giải mã được hoặc nodemailer lỗi: ném tiếp lỗi gốc (người gọi tự đổi thành lỗi
+   * API hoặc ghi log).
    */
   async send(message: MailMessage): Promise<void> {
-    const smtp = await this.settings.getSmtpWithPassword();
-    if (!isSmtpConfigured(smtp)) {
+    if (!(await this.isConfigured())) {
       throw new AppException(HttpStatus.BAD_REQUEST, ErrorCode.SMTP_NOT_CONFIGURED);
     }
+    const smtp = await this.settings.getSmtpWithPassword();
     const transport = createTransport({
       host: smtp.host,
       port: smtp.port,
