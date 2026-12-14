@@ -8,6 +8,7 @@
     "outDir": "dist",
     "types": ["node", "jest"],
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "customConditions": ["@license-system/source"]

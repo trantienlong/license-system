@@ -12,8 +12,19 @@
           "moduleResolution": "bundler"
         }
       }
+    ],
+    "^.+/@noble/.+\\.js$": [
+      "ts-jest",
+      {
+        "tsconfig": {
+          "module": "commonjs",
+          "moduleResolution": "bundler",
+          "allowJs": true
+        }
+      }
     ]
   },
+  "transformIgnorePatterns": ["/node_modules/(?!(\\.pnpm|@noble)/)"],
   "testEnvironment": "node",
   "testEnvironmentOptions": {
     "customExportConditions": ["@license-system/source", "node", "node-addons"]

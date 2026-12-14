@@ -5,6 +5,7 @@
     "outDir": "dist",
     "types": ["node"],
     "noEmit": false,
+    "allowImportingTsExtensions": false,
     "sourceMap": true,
     "customConditions": []
   },
