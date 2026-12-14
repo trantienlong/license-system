@@ -100,6 +100,7 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | @ant-design/icons (Story 5.2, admin; ngoài danh sách: icon chuông và icon theo loại thông báo, UX 3.11) | 6.3.4 | Ghim đúng bản antd 6.7.2 đang kéo về để chỉ có một bản |
 | exceljs (Story 6.1) | 4.4.0 | – |
 | recharts (Story 6.3, admin) · react-is (peer bắt buộc của recharts) | 3.11.3 · 19.3.1 | react-is ghim trùng bản React đang dùng |
+| @noble/ed25519 · @noble/hashes (Story 4.1, `client-sdk/reference-ts`; ngoài danh sách: xác minh Ed25519, SHA-512 và SHA-256 của dấu vân tay chạy được cả ngoài Node) | 3.3.0 · 2.5.0 | – |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
 | Caddy (image, Story 7.2: `docker/Caddyfile`, kiểm tra `pnpm check:caddy`) | `caddy:2.11.9-alpine` | – |
 | curl (image, Story 7.2: hai client ở hai IP trong `pnpm check:caddy`, chỉ dùng khi kiểm tra) | `curlimages/curl:8.24.0` | – |

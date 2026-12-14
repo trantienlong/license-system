@@ -1,0 +1,1441 @@
+{
+  "version": 1,
+  "note": "Vector license gate của Story 4.1 (architecture 8.3), sinh bằng scripts/generate-test-vectors.ts; không sửa tay. Mỗi ca chạy trên một instance client mới (một lần chạy của app, mốc đồng hồ đơn điệu chỉ trong bộ nhớ) với store ban đầu `store` (`envelope` lưu dạng JSON {kid, license, sig}), heartbeat tắt, publicKeys/appSalt/rawId/appVersion ở gốc file. Đồng hồ ban đầu: giờ hệ thống = `now` của bước đầu, đồng hồ đơn điệu = `monotonicMs` của bước đầu. Bước `gate`: đặt giờ hệ thống = `now`, đồng hồ đơn điệu = `monotonicMs` (ms), rồi gọi gate() (POST /license/check). Bước `retry`: phải có đúng một hẹn giờ đang chờ 60000 ms; tua cả hai đồng hồ 60000 ms (khớp `now`, `monotonicMs`) cho nó chạy (POST /license/check). `nonce`: base64url của 16 byte mà nguồn ngẫu nhiên giả trả cho request của bước (null: không có request). `response`: networkError = fetch ném lỗi mạng; timeout = fetch ném DOMException TimeoutError; none = không có request; http = mã `status` và body JSON `body` (null = body rỗng). `expect`: các trường phải khớp của trạng thái phát ra (đúng một lần mỗi bước); remainingMs tính bằng ms. `expectStore`: ba khóa của store sau bước. Sau bước `open` offline phải có đúng một hẹn giờ 60000 ms, sau các trạng thái khác không có hẹn giờ. File chỉ chứa khóa công khai và envelope đã ký; khóa bí mật sinh trong bộ nhớ mỗi lần chạy script rồi bỏ.",
+  "publicKeys": {
+    "k1": "G93nr8vtAM4aUrt8ikmzNMDQ0/JYv4NwAwnpk9M8SB8=",
+    "k2": "3P2Q18yMr592cQ0TOCH+JfanLU8EGcqLIio07vbyfJY="
+  },
+  "appSalt": "avf-vector-salt:",
+  "rawId": "VECTOR-IOPLATFORMUUID-0001",
+  "fingerprint": "d540d80034c4ab1f402911910265451ed7e37f195090ebb0649cbd986b6634e3",
+  "appVersion": "1.0.0",
+  "cases": [
+    {
+      "name": "TCCN 5: envelope ký bằng k2 được nhận",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "ed-2Za9SyY9h0J2SyYwDTw",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k2",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiZWQtMlphOVN5WTloMEoyU3lZd0RUdyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "wBSZvhj7wEP8MCdwXvBxT2ZQHGpEib-xxGDbvpRIV289uS7TmvLpHkX4yUkmunCoQ-NkXjkQ-QZ4ha54y6toDg"
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": false,
+            "remainingMs": null
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k2",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiZWQtMlphOVN5WTloMEoyU3lZd0RUdyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "wBSZvhj7wEP8MCdwXvBxT2ZQHGpEib-xxGDbvpRIV289uS7TmvLpHkX4yUkmunCoQ-NkXjkQ-QZ4ha54y6toDg"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 5: sửa 1 byte của license → INVALID_RESPONSE, không offline, không ghi store",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "OFeJZ-hBBa-NVSLTjpDklQ",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0AjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiT0ZlSlotaEJCYS1OVlNMVGpwRGtsUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "j60h9UOEVQVt4ZCztvDRqHnTzCVWMYRFAukHHIsS8RrZs7FHUDFXDklgMNQ6NmPyu7xi6w0BVieHFsJsvRarCA"
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 5: sig sai → INVALID_RESPONSE, không offline, không ghi store",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "6PJaI06FZMLpMYgNOyGVOQ",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiNlBKYUkwNkZaTUxwTVlnTk95R1ZPUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "R4gQYqsXeTjv7FGZ2o3_7agse0y4LzI37lrfp10fr5LcghIZ_GN4OAEgcbj9hw9eQfdypVCtWZuxHpOs6XbNCQ"
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 5: kid không có trong PUBLIC_KEYS → INVALID_RESPONSE, không offline, không ghi store",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "R4Hr6953h9kvC_x-nDGWww",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k3",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiUjRIcjY5NTNoOWt2Q194LW5ER1d3dyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "UTDV9wKGtzJI_SrwpiTsTDY5t6mtQXR2IlvmngVUgwTuGg4ILVtAzIh8bDDT3qsm8KENcnZwvw0WxI4gaNzzDQ"
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 5: nonce khác nonce vừa gửi → INVALID_RESPONSE, không offline, không ghi store",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "hdUh-9o-AVQauIljMEHveQ",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoibUpaNWQ1Sl9rRHQ4OHRlaTF6RzZjZyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "qYR9CYnjznmb7K1bmCZanzC73tAM4NORM9MnJFuSZGcCmK1L1Q8DxKeg3J9nxrgz7asiFUDGpsCYz4pU4B3TAA"
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 5: fingerprint của máy khác → INVALID_RESPONSE, không offline, không ghi store",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "9r4Q6zK2Dcc8xTCqguiLsQ",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiIwYzUyMzVlZWY1YzJjODJmYzJlYTUxYWUwMWVjNDEyYmM5NzQxZGJhZGFkMWNjZWQ2M2Q4ZmEwMDRhZWY1YTFmIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiOXI0UTZ6SzJEY2M4eFRDcWd1aUxzUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "0-qVVIYw-fRc6QzyETNLxQHfVz-EfzV_fx9Q0x5nTZh_R2JLs_FcgGGFGIKNeDx_w5THcu7U-a6NdVqCv9zpCg"
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 5: payload có v khác 1 → INVALID_RESPONSE, không offline, không ghi store",
+      "criterion": "TCCN 5",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "5yd68NrUJtfV6sXhR3YoyQ",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoyLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiNXlkNjhOclVKdGZWNnNYaFIzWW95USIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "eeGKKvVBpojdKa4gqIzJxNwDzIdxO73GHPV70GRD-oBhjy5hpk--M7G621HOhAKz1z7dSBOvZ4xn6SA1kMudDA"
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 6: offline lúc T + 2 giờ còn 22 giờ, thử lại 60 giây rồi online",
+      "criterion": "TCCN 6",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T05:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "soo5sHJn56-0EnbIFuT_9w",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 79200000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        },
+        {
+          "action": "retry",
+          "now": "2026-12-13T05:01:00.000Z",
+          "monotonicMs": 10060000,
+          "nonce": "mQBxJy8Osn2xO4sFXOuFkw",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 79140000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        },
+        {
+          "action": "retry",
+          "now": "2026-12-13T05:02:00.000Z",
+          "monotonicMs": 10120000,
+          "nonce": "-bfiXHnPL8HqkXFEd_lILg",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNTowMjowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDU6MDI6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNTowMjowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiLWJmaVhIblBMOEhxa1hGRWRfbElMZyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "v95NI5SqzW16fXXBn6GxltuKbxkFkfy21r0Cyn7KS55l8XJOcNm3XpuUby439s806Pk7hJPkX1PYa2MJzvV5Aw"
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": false,
+            "remainingMs": null
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNTowMjowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDU6MDI6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNTowMjowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiLWJmaVhIblBMOEhxa1hGRWRfbElMZyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "v95NI5SqzW16fXXBn6GxltuKbxkFkfy21r0Cyn7KS55l8XJOcNm3XpuUby439s806Pk7hJPkX1PYa2MJzvV5Aw"
+            },
+            "lastServerTime": "2026-12-13T05:02:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 7: đúng offlineValidUntil (T + 24 giờ) vẫn mở, còn 0",
+      "criterion": "TCCN 7",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-14T03:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "u-KT476fDrw0DpwL0kI9ag",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 0
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 7: T + 24 giờ + 1 giây → OFFLINE_EXPIRED",
+      "criterion": "TCCN 7",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-14T03:00:01.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "RDg7Awp0Evoqvml83r5oTw",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "OFFLINE_EXPIRED"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 7: có token, không có envelope → NETWORK",
+      "criterion": "TCCN 7",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": null,
+        "lastServerTime": null
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "yIlY50BnHMofgPcYPFtztw",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "NETWORK"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": null,
+            "lastServerTime": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 8: giờ hệ thống T − 6 phút → CLOCK_TAMPERED; T − 5 phút và T − 4 phút mở offline",
+      "criterion": "TCCN 8",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T02:54:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "NV8fkkQtSSGAuDpnVXRfiQ",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "CLOCK_TAMPERED"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        },
+        {
+          "action": "gate",
+          "now": "2026-12-13T02:55:00.000Z",
+          "monotonicMs": 10060000,
+          "nonce": "RRAt2GLHnQ7shYHNhIOLww",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 86700000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        },
+        {
+          "action": "gate",
+          "now": "2026-12-13T02:56:00.000Z",
+          "monotonicMs": 10120000,
+          "nonce": "O99U7aIIRiWQtTEILA265Q",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 86640000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 8: cùng lần chạy, giờ hệ thống tiến nhanh hơn đồng hồ đơn điệu 10 phút → CLOCK_TAMPERED",
+      "criterion": "TCCN 8",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "O3SdxpZLP1nk3v6BQYuV9A",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiTzNTZHhwWkxQMW5rM3Y2QlFZdVY5QSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "rmpUBlgKokxh-ktFr_Guyln-78mp4HrE1F3nnjjUSUPOv2nNpbWERSlqAgur5HyP0bvbOk2tf-bh6py5dHYDBg"
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": false,
+            "remainingMs": null
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiTzNTZHhwWkxQMW5rM3Y2QlFZdVY5QSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "rmpUBlgKokxh-ktFr_Guyln-78mp4HrE1F3nnjjUSUPOv2nNpbWERSlqAgur5HyP0bvbOk2tf-bh6py5dHYDBg"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        },
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:40:00.000Z",
+          "monotonicMs": 11800000,
+          "nonce": "XanPu1bsb2BRdwVq9-1ipg",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "CLOCK_TAMPERED"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiTzNTZHhwWkxQMW5rM3Y2QlFZdVY5QSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "rmpUBlgKokxh-ktFr_Guyln-78mp4HrE1F3nnjjUSUPOv2nNpbWERSlqAgur5HyP0bvbOk2tf-bh6py5dHYDBg"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 8: cùng lần chạy, giờ hệ thống chậm hơn đồng hồ đơn điệu 10 phút → CLOCK_TAMPERED",
+      "criterion": "TCCN 8",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "fAzsBxrBVzKGOvhF_d6xcw",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiZkF6c0J4ckJWektHT3ZoRl9kNnhjdyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "bRxY93B44B0p3N8swzATzuppOMiQOwPUIiSnh-nOM9rW4o6q5aM0mZSd6GrE8ftj04-SHKmSYz4xvjiQ6PVTBA"
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": false,
+            "remainingMs": null
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiZkF6c0J4ckJWektHT3ZoRl9kNnhjdyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "bRxY93B44B0p3N8swzATzuppOMiQOwPUIiSnh-nOM9rW4o6q5aM0mZSd6GrE8ftj04-SHKmSYz4xvjiQ6PVTBA"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        },
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:20:00.000Z",
+          "monotonicMs": 11800000,
+          "nonce": "OSyEKdRblwBWIiVpdIu2Sw",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "CLOCK_TAMPERED"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiZkF6c0J4ckJWektHT3ZoRl9kNnhjdyIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "bRxY93B44B0p3N8swzATzuppOMiQOwPUIiSnh-nOM9rW4o6q5aM0mZSd6GrE8ftj04-SHKmSYz4xvjiQ6PVTBA"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 8: cùng lần chạy, lệch 4 phút (trong dung sai) → mở offline",
+      "criterion": "TCCN 8",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "C7mjzSTFz-YUJHiuD_LmbQ",
+          "response": {
+            "kind": "http",
+            "status": 200,
+            "body": {
+              "envelope": {
+                "kid": "k1",
+                "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiQzdtanpTVEZ6LVlVSkhpdURfTG1iUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+                "sig": "1VzAQBGU2rGyXT1xp0JzuUc2l_OVIhNIg33YOsQL3fGq2Z0JYaFd64IlyOIFhaQtBQHWTBCrwTQCrv6zcldMBw"
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": false,
+            "remainingMs": null
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiQzdtanpTVEZ6LVlVSkhpdURfTG1iUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "1VzAQBGU2rGyXT1xp0JzuUc2l_OVIhNIg33YOsQL3fGq2Z0JYaFd64IlyOIFhaQtBQHWTBCrwTQCrv6zcldMBw"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        },
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:34:00.000Z",
+          "monotonicMs": 11800000,
+          "nonce": "TI_76lEPw1kmkyQvYNhfEA",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 84360000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwNDowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDQ6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwNDowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiQzdtanpTVEZ6LVlVSkhpdURfTG1iUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "1VzAQBGU2rGyXT1xp0JzuUc2l_OVIhNIg33YOsQL3fGq2Z0JYaFd64IlyOIFhaQtBQHWTBCrwTQCrv6zcldMBw"
+            },
+            "lastServerTime": "2026-12-13T04:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 9: envelope EXPIRED đã lưu, mất mạng → expired",
+      "criterion": "TCCN 9",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJFWFBJUkVEIiwicmVhc29uIjpudWxsLCJjdXN0b21lcklkIjoiNmYxYzJkM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIzIiwiY3VzdG9tZXJDb2RlIjoiS0gwMDAxMjMiLCJkZXZpY2VJZCI6ImEzYjljOGQ3LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDQ1NiIsImZpbmdlcnByaW50IjoiZDU0MGQ4MDAzNGM0YWIxZjQwMjkxMTkxMDI2NTQ1MWVkN2UzN2YxOTUwOTBlYmIwNjQ5Y2JkOTg2YjY2MzRlMyIsInNlc3Npb25JZCI6ImMwZGUwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDc4OSIsImV4cGlyZXNBdCI6IjIwMjYtMTItMTJUMDM6MDA6MDAuMDAwWiIsImRheXNMZWZ0IjotMSwid2FybiI6ZmFsc2UsInNlcnZlclRpbWUiOiIyMDI2LTEyLTEzVDAzOjAwOjAwLjAwMFoiLCJvZmZsaW5lVmFsaWRVbnRpbCI6bnVsbCwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "2B-LHgNoYufA1qfXeZmzl9WzkSzSPB160QqthJ8ickHfpyVVPLWEfCdRcXh3a9VIzGBZmMWbtdmgp3SrxoNTAQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "8eOZK8RhGfJPT-IeKB_HoQ",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "expired",
+            "status": "EXPIRED"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJFWFBJUkVEIiwicmVhc29uIjpudWxsLCJjdXN0b21lcklkIjoiNmYxYzJkM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIzIiwiY3VzdG9tZXJDb2RlIjoiS0gwMDAxMjMiLCJkZXZpY2VJZCI6ImEzYjljOGQ3LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDQ1NiIsImZpbmdlcnByaW50IjoiZDU0MGQ4MDAzNGM0YWIxZjQwMjkxMTkxMDI2NTQ1MWVkN2UzN2YxOTUwOTBlYmIwNjQ5Y2JkOTg2YjY2MzRlMyIsInNlc3Npb25JZCI6ImMwZGUwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDc4OSIsImV4cGlyZXNBdCI6IjIwMjYtMTItMTJUMDM6MDA6MDAuMDAwWiIsImRheXNMZWZ0IjotMSwid2FybiI6ZmFsc2UsInNlcnZlclRpbWUiOiIyMDI2LTEyLTEzVDAzOjAwOjAwLjAwMFoiLCJvZmZsaW5lVmFsaWRVbnRpbCI6bnVsbCwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "2B-LHgNoYufA1qfXeZmzl9WzkSzSPB160QqthJ8ickHfpyVVPLWEfCdRcXh3a9VIzGBZmMWbtdmgp3SrxoNTAQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 9: envelope EXPIRED, giờ hệ thống lùi về trước expiresAt → vẫn expired",
+      "criterion": "TCCN 9",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJFWFBJUkVEIiwicmVhc29uIjpudWxsLCJjdXN0b21lcklkIjoiNmYxYzJkM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIzIiwiY3VzdG9tZXJDb2RlIjoiS0gwMDAxMjMiLCJkZXZpY2VJZCI6ImEzYjljOGQ3LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDQ1NiIsImZpbmdlcnByaW50IjoiZDU0MGQ4MDAzNGM0YWIxZjQwMjkxMTkxMDI2NTQ1MWVkN2UzN2YxOTUwOTBlYmIwNjQ5Y2JkOTg2YjY2MzRlMyIsInNlc3Npb25JZCI6ImMwZGUwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDc4OSIsImV4cGlyZXNBdCI6IjIwMjYtMTItMTJUMDM6MDA6MDAuMDAwWiIsImRheXNMZWZ0IjotMSwid2FybiI6ZmFsc2UsInNlcnZlclRpbWUiOiIyMDI2LTEyLTEzVDAzOjAwOjAwLjAwMFoiLCJvZmZsaW5lVmFsaWRVbnRpbCI6bnVsbCwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "2B-LHgNoYufA1qfXeZmzl9WzkSzSPB160QqthJ8ickHfpyVVPLWEfCdRcXh3a9VIzGBZmMWbtdmgp3SrxoNTAQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-10T03:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "G8PqcLqr8ylaXiaIIKfTwg",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "expired",
+            "status": "EXPIRED"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJFWFBJUkVEIiwicmVhc29uIjpudWxsLCJjdXN0b21lcklkIjoiNmYxYzJkM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIzIiwiY3VzdG9tZXJDb2RlIjoiS0gwMDAxMjMiLCJkZXZpY2VJZCI6ImEzYjljOGQ3LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDQ1NiIsImZpbmdlcnByaW50IjoiZDU0MGQ4MDAzNGM0YWIxZjQwMjkxMTkxMDI2NTQ1MWVkN2UzN2YxOTUwOTBlYmIwNjQ5Y2JkOTg2YjY2MzRlMyIsInNlc3Npb25JZCI6ImMwZGUwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDc4OSIsImV4cGlyZXNBdCI6IjIwMjYtMTItMTJUMDM6MDA6MDAuMDAwWiIsImRheXNMZWZ0IjotMSwid2FybiI6ZmFsc2UsInNlcnZlclRpbWUiOiIyMDI2LTEyLTEzVDAzOjAwOjAwLjAwMFoiLCJvZmZsaW5lVmFsaWRVbnRpbCI6bnVsbCwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "2B-LHgNoYufA1qfXeZmzl9WzkSzSPB160QqthJ8ickHfpyVVPLWEfCdRcXh3a9VIzGBZmMWbtdmgp3SrxoNTAQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 9: envelope LOCKED đã lưu, mất mạng → locked kèm lý do",
+      "criterion": "TCCN 9",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJMT0NLRUQiLCJyZWFzb24iOiJDaMawYSB0aGFuaCB0b8OhbiIsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjpudWxsLCJoZWFydGJlYXRTZWMiOjMwMCwibm9uY2UiOiJjM1J2Y21Wa0xXNXZibU5sTFRBd01RIiwidXBkYXRlIjp7InJlcXVpcmVkIjpmYWxzZSwiYXZhaWxhYmxlIjpmYWxzZSwibGF0ZXN0IjpudWxsLCJtaW4iOm51bGwsInVybCI6bnVsbCwibm90ZXMiOm51bGx9LCJhbm5vdW5jZW1lbnRzIjpbXX0",
+          "sig": "UXGkQaG94WCV15mys0ViaSDADcDsb_RD2AU4AK1osfGGTIXXNf2KLyQwaYjX6bOXQ9zkmk6sZM5_4PSw5wDjDQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "YFHvbJB5h0k1gao6z9lF8g",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "locked",
+            "status": "LOCKED",
+            "reason": "Chưa thanh toán"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJMT0NLRUQiLCJyZWFzb24iOiJDaMawYSB0aGFuaCB0b8OhbiIsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjpudWxsLCJoZWFydGJlYXRTZWMiOjMwMCwibm9uY2UiOiJjM1J2Y21Wa0xXNXZibU5sTFRBd01RIiwidXBkYXRlIjp7InJlcXVpcmVkIjpmYWxzZSwiYXZhaWxhYmxlIjpmYWxzZSwibGF0ZXN0IjpudWxsLCJtaW4iOm51bGwsInVybCI6bnVsbCwibm90ZXMiOm51bGx9LCJhbm5vdW5jZW1lbnRzIjpbXX0",
+              "sig": "UXGkQaG94WCV15mys0ViaSDADcDsb_RD2AU4AK1osfGGTIXXNf2KLyQwaYjX6bOXQ9zkmk6sZM5_4PSw5wDjDQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 9: envelope LOCKED, giờ hệ thống lùi → vẫn locked",
+      "criterion": "TCCN 9",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJMT0NLRUQiLCJyZWFzb24iOiJDaMawYSB0aGFuaCB0b8OhbiIsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjpudWxsLCJoZWFydGJlYXRTZWMiOjMwMCwibm9uY2UiOiJjM1J2Y21Wa0xXNXZibU5sTFRBd01RIiwidXBkYXRlIjp7InJlcXVpcmVkIjpmYWxzZSwiYXZhaWxhYmxlIjpmYWxzZSwibGF0ZXN0IjpudWxsLCJtaW4iOm51bGwsInVybCI6bnVsbCwibm90ZXMiOm51bGx9LCJhbm5vdW5jZW1lbnRzIjpbXX0",
+          "sig": "UXGkQaG94WCV15mys0ViaSDADcDsb_RD2AU4AK1osfGGTIXXNf2KLyQwaYjX6bOXQ9zkmk6sZM5_4PSw5wDjDQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-11T03:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "VKz0LAHCUfjnJYky5Q1hAg",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "locked",
+            "status": "LOCKED",
+            "reason": "Chưa thanh toán"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJMT0NLRUQiLCJyZWFzb24iOiJDaMawYSB0aGFuaCB0b8OhbiIsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjpudWxsLCJoZWFydGJlYXRTZWMiOjMwMCwibm9uY2UiOiJjM1J2Y21Wa0xXNXZibU5sTFRBd01RIiwidXBkYXRlIjp7InJlcXVpcmVkIjpmYWxzZSwiYXZhaWxhYmxlIjpmYWxzZSwibGF0ZXN0IjpudWxsLCJtaW4iOm51bGwsInVybCI6bnVsbCwibm90ZXMiOm51bGx9LCJhbm5vdW5jZW1lbnRzIjpbXX0",
+              "sig": "UXGkQaG94WCV15mys0ViaSDADcDsb_RD2AU4AK1osfGGTIXXNf2KLyQwaYjX6bOXQ9zkmk6sZM5_4PSw5wDjDQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 9: envelope EXPIRED đã lưu bị sửa 1 byte → không mở app (NETWORK)",
+      "criterion": "TCCN 9",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJFWFBJUkVEIiwicmVhc29uIjpudWxsLCJjdXN0b21lcklkIjoiNmYxYzJkM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIzIiwiY3VzdG9tZXJDb2RlIjoiS0gwMDAxMjMiLCJkZXZpY2VJZCI6ImEzYjljOGQ3LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDQ1NiIsImZpbmdlcnByaW50IjoiZDU0MGQ4MDAzNGM0YWIxZjQwMjkxMTkxMDI2NTQ1MWVkN2UzN2YxOTUwOTBlYmIwNjQ5Y2JkOTg2YjY2MzRlMyIsInNlc3Npb25JZCI6ImMwZGUwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDc4OSAsImV4cGlyZXNBdCI6IjIwMjYtMTItMTJUMDM6MDA6MDAuMDAwWiIsImRheXNMZWZ0IjotMSwid2FybiI6ZmFsc2UsInNlcnZlclRpbWUiOiIyMDI2LTEyLTEzVDAzOjAwOjAwLjAwMFoiLCJvZmZsaW5lVmFsaWRVbnRpbCI6bnVsbCwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "2B-LHgNoYufA1qfXeZmzl9WzkSzSPB160QqthJ8ickHfpyVVPLWEfCdRcXh3a9VIzGBZmMWbtdmgp3SrxoNTAQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "ioz5vIgNuMpsFqDUcGpwuw",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "NETWORK"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJFWFBJUkVEIiwicmVhc29uIjpudWxsLCJjdXN0b21lcklkIjoiNmYxYzJkM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTIzIiwiY3VzdG9tZXJDb2RlIjoiS0gwMDAxMjMiLCJkZXZpY2VJZCI6ImEzYjljOGQ3LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDQ1NiIsImZpbmdlcnByaW50IjoiZDU0MGQ4MDAzNGM0YWIxZjQwMjkxMTkxMDI2NTQ1MWVkN2UzN2YxOTUwOTBlYmIwNjQ5Y2JkOTg2YjY2MzRlMyIsInNlc3Npb25JZCI6ImMwZGUwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDc4OSAsImV4cGlyZXNBdCI6IjIwMjYtMTItMTJUMDM6MDA6MDAuMDAwWiIsImRheXNMZWZ0IjotMSwid2FybiI6ZmFsc2UsInNlcnZlclRpbWUiOiIyMDI2LTEyLTEzVDAzOjAwOjAwLjAwMFoiLCJvZmZsaW5lVmFsaWRVbnRpbCI6bnVsbCwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "2B-LHgNoYufA1qfXeZmzl9WzkSzSPB160QqthJ8ickHfpyVVPLWEfCdRcXh3a9VIzGBZmMWbtdmgp3SrxoNTAQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 9: envelope LOCKED đã lưu bị sửa 1 byte → không mở app (NETWORK)",
+      "criterion": "TCCN 9",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJMT0NLRUQiLCJyZWFzb24iOiJDaMawYSB0aGFuaCB0b8OhbiIsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAAMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjpudWxsLCJoZWFydGJlYXRTZWMiOjMwMCwibm9uY2UiOiJjM1J2Y21Wa0xXNXZibU5sTFRBd01RIiwidXBkYXRlIjp7InJlcXVpcmVkIjpmYWxzZSwiYXZhaWxhYmxlIjpmYWxzZSwibGF0ZXN0IjpudWxsLCJtaW4iOm51bGwsInVybCI6bnVsbCwibm90ZXMiOm51bGx9LCJhbm5vdW5jZW1lbnRzIjpbXX0",
+          "sig": "UXGkQaG94WCV15mys0ViaSDADcDsb_RD2AU4AK1osfGGTIXXNf2KLyQwaYjX6bOXQ9zkmk6sZM5_4PSw5wDjDQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "Qb8YedCtLYBhbit8QYLAlg",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "NETWORK"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJMT0NLRUQiLCJyZWFzb24iOiJDaMawYSB0aGFuaCB0b8OhbiIsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAAMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjpudWxsLCJoZWFydGJlYXRTZWMiOjMwMCwibm9uY2UiOiJjM1J2Y21Wa0xXNXZibU5sTFRBd01RIiwidXBkYXRlIjp7InJlcXVpcmVkIjpmYWxzZSwiYXZhaWxhYmxlIjpmYWxzZSwibGF0ZXN0IjpudWxsLCJtaW4iOm51bGwsInVybCI6bnVsbCwibm90ZXMiOm51bGx9LCJhbm5vdW5jZW1lbnRzIjpbXX0",
+              "sig": "UXGkQaG94WCV15mys0ViaSDADcDsb_RD2AU4AK1osfGGTIXXNf2KLyQwaYjX6bOXQ9zkmk6sZM5_4PSw5wDjDQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: lỗi mạng → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "aGVaMT8M0MNHImFpvrrLzw",
+          "response": {
+            "kind": "networkError"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: hết thời gian chờ → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "0y0Vcun_SD9D0mIeob4dlw",
+          "response": {
+            "kind": "timeout"
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 500 → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "54NDQmW_gtXCrz3Asd_nIQ",
+          "response": {
+            "kind": "http",
+            "status": 500,
+            "body": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "Lỗi hệ thống. Vui lòng thử lại sau.",
+                "details": {}
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 502 (body rỗng) → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "q9fY8fgHMfTAATLNhGaf2A",
+          "response": {
+            "kind": "http",
+            "status": 502,
+            "body": null
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 503 (body rỗng) → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "WpTmrUyLx-cEoNfWNh75fg",
+          "response": {
+            "kind": "http",
+            "status": 503,
+            "body": null
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 504 (body rỗng) → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "MdikvVS3dgRHE1IwTM4vGQ",
+          "response": {
+            "kind": "http",
+            "status": 504,
+            "body": null
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 429 → offline grace",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "BIiifOdQXBBlbsEpdMBDpQ",
+          "response": {
+            "kind": "http",
+            "status": 429,
+            "body": {
+              "error": {
+                "code": "RATE_LIMITED",
+                "message": "Bạn thao tác quá nhanh. Thử lại sau.",
+                "details": {}
+              }
+            }
+          },
+          "expect": {
+            "type": "open",
+            "status": "ACTIVE",
+            "offline": true,
+            "remainingMs": 82800000
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 400 → INVALID_RESPONSE, không offline",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "ota9gqBNmFNOFE5mZFG81w",
+          "response": {
+            "kind": "http",
+            "status": 400,
+            "body": {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Dữ liệu không hợp lệ.",
+                "details": {
+                  "fields": [
+                    {
+                      "field": "nonce",
+                      "message": "Nonce phải là base64url của 16 byte (22 ký tự)."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCCN 10: 404 → INVALID_RESPONSE, không offline",
+      "criterion": "TCCN 10",
+      "store": {
+        "sessionToken": "vector-session-token",
+        "envelope": {
+          "kid": "k1",
+          "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+          "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+        },
+        "lastServerTime": "2026-12-13T03:00:00.000Z"
+      },
+      "steps": [
+        {
+          "action": "gate",
+          "now": "2026-12-13T04:00:00.000Z",
+          "monotonicMs": 10000000,
+          "nonce": "LVKMjVy_eee1aDJ4Cv8t8w",
+          "response": {
+            "kind": "http",
+            "status": 404,
+            "body": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "Không tìm thấy.",
+                "details": {}
+              }
+            }
+          },
+          "expect": {
+            "type": "noConnection",
+            "reason": "INVALID_RESPONSE"
+          },
+          "expectStore": {
+            "sessionToken": "vector-session-token",
+            "envelope": {
+              "kid": "k1",
+              "license": "eyJ2IjoxLCJzdGF0dXMiOiJBQ1RJVkUiLCJyZWFzb24iOm51bGwsImN1c3RvbWVySWQiOiI2ZjFjMmQzZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMjMiLCJjdXN0b21lckNvZGUiOiJLSDAwMDEyMyIsImRldmljZUlkIjoiYTNiOWM4ZDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNDU2IiwiZmluZ2VycHJpbnQiOiJkNTQwZDgwMDM0YzRhYjFmNDAyOTExOTEwMjY1NDUxZWQ3ZTM3ZjE5NTA5MGViYjA2NDljYmQ5ODZiNjYzNGUzIiwic2Vzc2lvbklkIjoiYzBkZTAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwNzg5IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xMlQwMzowMDowMC4wMDBaIiwiZGF5c0xlZnQiOjMwLCJ3YXJuIjpmYWxzZSwic2VydmVyVGltZSI6IjIwMjYtMTItMTNUMDM6MDA6MDAuMDAwWiIsIm9mZmxpbmVWYWxpZFVudGlsIjoiMjAyNi0xMi0xNFQwMzowMDowMC4wMDBaIiwiaGVhcnRiZWF0U2VjIjozMDAsIm5vbmNlIjoiYzNSdmNtVmtMVzV2Ym1ObExUQXdNUSIsInVwZGF0ZSI6eyJyZXF1aXJlZCI6ZmFsc2UsImF2YWlsYWJsZSI6ZmFsc2UsImxhdGVzdCI6bnVsbCwibWluIjpudWxsLCJ1cmwiOm51bGwsIm5vdGVzIjpudWxsfSwiYW5ub3VuY2VtZW50cyI6W119",
+              "sig": "zuB9uQf1lyplnradZdsDOUDO4_uB_O9H0WZbtF2pSB_lRbrbit-RDJB44-60xu_r3I19hkYYizb7XErwxMZSBQ"
+            },
+            "lastServerTime": "2026-12-13T03:00:00.000Z"
+          }
+        }
+      ]
+    }
+  ]
+}

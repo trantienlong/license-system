@@ -6,3 +6,5 @@ _bmad*/
 docs/
 /*.md
 pnpm-lock.yaml
+client-sdk/PROTOCOL.md
+client-sdk/test-vectors/*.json

@@ -1,0 +1,27 @@
+{
+  "name": "@license-system/client-reference",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./file-store": "./src/file-store.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.compat.json",
+    "test": "TZ=UTC vitest run",
+    "vectors": "node scripts/generate-test-vectors.ts",
+    "smoke": "node scripts/dev-smoke.ts"
+  },
+  "dependencies": {
+    "@noble/ed25519": "3.3.0",
+    "@noble/hashes": "2.5.0"
+  },
+  "devDependencies": {
+    "@license-system/shared": "workspace:*",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}
