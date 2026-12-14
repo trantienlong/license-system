@@ -227,14 +227,15 @@ describe('api main', () => {
     });
   });
 
-  it('creates the app with buffered logs, configures it and listens on PORT', async () => {
+  it('creates the app with buffered logs and no Nest body parser, configures it and listens on PORT', async () => {
     const { app, logger } = fakeApp();
     const createApp = jest.fn().mockResolvedValue(app as unknown as NestExpressApplication);
     const error = jest.fn();
 
     await expect(main(VALID_ENV, { error }, createApp)).resolves.toBe(0);
 
-    expect(createApp).toHaveBeenCalledWith({ bufferLogs: true });
+    // Body parser gắn sau pino-http ở LoggingModule (Story 7.2), không phải body parser của Nest.
+    expect(createApp).toHaveBeenCalledWith({ bufferLogs: true, bodyParser: false });
     expect(app.setGlobalPrefix).toHaveBeenCalledWith('api');
     expect(app.set).toHaveBeenCalledWith('trust proxy', 1);
     expect(app.useLogger).toHaveBeenCalledWith(logger);

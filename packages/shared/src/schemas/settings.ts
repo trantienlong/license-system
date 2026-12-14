@@ -15,6 +15,31 @@ export type EditableSettingGroup = (typeof EDITABLE_SETTING_GROUPS)[number];
 /** Giá trị API trả thay cho mật khẩu SMTP đã lưu. PUT gửi lại đúng chuỗi này thì giữ mật khẩu cũ. */
 export const SMTP_PASSWORD_MASK = '••••';
 
+/**
+ * Đổi máy chủ (`host`) hoặc tài khoản (`user`) SMTP mà vẫn gửi `SMTP_PASSWORD_MASK` trong khi đã có
+ * mật khẩu lưu (Story 7.2, deferred-work mục 2): API trả 400 ở trường `pass`, form bắt nhập lại, để
+ * mật khẩu đã lưu không bị gửi tới máy chủ mới.
+ */
+export const SMTP_PASSWORD_REENTER_MESSAGE =
+  'Nhập lại mật khẩu SMTP khi đổi máy chủ hoặc tài khoản.';
+
+/**
+ * Cấu hình SMTP gửi lên có phải nhập lại mật khẩu không: đã có mật khẩu lưu (`saved.pass` khác
+ * `''`), `pass` gửi lên vẫn là `SMTP_PASSWORD_MASK` và `host` hoặc `user` khác bản đã lưu. So sánh
+ * sau khi trim `host` (như schema). API dùng hàm này; form SMTP của web admin
+ * (`smtp-card.tsx`) chặt hơn: đổi máy chủ hoặc tài khoản thì cũng không nhận ô mật khẩu rỗng.
+ */
+export function smtpPasswordReentryRequired(
+  input: { host: string; user: string; pass: string },
+  saved: { host: string; user: string; pass: string },
+): boolean {
+  return (
+    input.pass === SMTP_PASSWORD_MASK &&
+    saved.pass !== '' &&
+    (input.host.trim() !== saved.host.trim() || input.user !== saved.user)
+  );
+}
+
 /** Dung lượng tối đa của file logo: 1 MB. */
 export const LOGO_MAX_BYTES = 1_048_576;
 
@@ -96,7 +121,8 @@ export type LicenseSettingsInput = z.input<typeof licenseSettingsSchema>;
 
 /**
  * Body của `PUT /settings/smtp` (FR-133, không bắt buộc cấu hình). `pass`: gửi `SMTP_PASSWORD_MASK`
- * thì giữ mật khẩu đã lưu, `''` thì xóa, chuỗi khác là mật khẩu mới. Mật khẩu không bị trim.
+ * thì giữ mật khẩu đã lưu (chỉ khi `host` và `user` không đổi, `smtpPasswordReentryRequired`), `''`
+ * thì xóa, chuỗi khác là mật khẩu mới. Mật khẩu không bị trim.
  */
 export const smtpSettingsSchema = z.object({
   host: trimmedText('Máy chủ SMTP', 255).regex(NO_WHITESPACE_PATTERN, {

@@ -25,6 +25,7 @@ import { vnMonthRange } from '../../common/time/vnTime';
 import { parseUuid } from '../../common/validation/uuid';
 import { AdminRole, OrderStatus, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { invalidateResetTokensIn } from '../admin-auth/password-reset.service';
 import { RefreshTokensService, lockUserTokens } from '../admin-auth/refresh-tokens.service';
 import { type ExportColumn, ExportService, rowsInIdOrder } from '../exports/export.service';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
@@ -295,7 +296,9 @@ export class StaffService {
   /**
    * Sửa các trường gửi lên. Không có gì đổi thì không ghi DB, không ghi nhật ký. Chỉ đổi
    * `isActive` thì ghi `STAFF_ACTIVATE` / `STAFF_DEACTIVATE`; tắt thì thu hồi mọi refresh token và
-   * ngắt socket sau commit.
+   * ngắt socket sau commit. Tắt hoặc đổi email thì vô hiệu mọi link đặt lại mật khẩu chưa dùng
+   * (Story 7.2): link cũ gửi tới email cũ không còn đặt lại được. Hai trường hợp này khóa theo user
+   * (`lockUserTokens`) trước khi ghi, để xếp hàng với lượt đặt lại bằng link.
    */
   async update(rawId: string, input: StaffUpdate, user: AdminMe): Promise<StaffItem> {
     const id = parseStaffId(rawId);
@@ -308,13 +311,14 @@ export class StaffService {
     }
 
     const deactivating = changes.isActive === false;
+    const invalidatingResetLinks = deactivating || changes.email !== undefined;
     let action: AuditAction = AuditAction.STAFF_UPDATE;
     if (keys.length === 1 && changes.isActive !== undefined) {
       action = changes.isActive ? AuditAction.STAFF_ACTIVATE : AuditAction.STAFF_DEACTIVATE;
     }
 
     const row = await this.prisma.$transaction(async (tx) => {
-      if (deactivating) {
+      if (invalidatingResetLinks) {
         await lockUserTokens(tx, id);
       }
       const { count } = await tx.adminUser.updateMany({ where: staffWhere(id), data: changes });
@@ -323,6 +327,9 @@ export class StaffService {
       }
       if (deactivating) {
         await this.refreshTokens.revokeUserTokensIn(tx, id);
+      }
+      if (invalidatingResetLinks) {
+        await invalidateResetTokensIn(tx, id, this.clock.now());
       }
       await this.audit.log(
         {
@@ -345,8 +352,9 @@ export class StaffService {
   }
 
   /**
-   * Đặt mật khẩu tạm mới (sinh ngẫu nhiên), bật `mustChangePassword`, thu hồi mọi refresh token.
-   * Mật khẩu tạm chỉ trả ở đây, một lần; không ghi vào nhật ký hay log.
+   * Đặt mật khẩu tạm mới (sinh ngẫu nhiên), bật `mustChangePassword`, thu hồi mọi refresh token,
+   * vô hiệu mọi link đặt lại chưa dùng (Story 7.2). Mật khẩu tạm chỉ trả ở đây, một lần; không ghi
+   * vào nhật ký hay log.
    */
   async resetPassword(rawId: string): Promise<StaffTempPassword> {
     const id = parseStaffId(rawId);
@@ -364,6 +372,7 @@ export class StaffService {
         throw notFound();
       }
       await this.refreshTokens.revokeUserTokensIn(tx, id);
+      await invalidateResetTokensIn(tx, id, this.clock.now());
       await this.audit.log(
         {
           action: AuditAction.STAFF_PASSWORD_RESET,
@@ -381,7 +390,8 @@ export class StaffService {
   }
 
   /**
-   * Xóa mềm. Còn khách chưa xóa phụ trách thì 409 `STAFF_HAS_CUSTOMERS` kèm số khách (chuyển khách
+   * Xóa mềm, thu hồi mọi refresh token, vô hiệu mọi link đặt lại chưa dùng (Story 7.2). Còn khách
+   * chưa xóa phụ trách thì 409 `STAFF_HAS_CUSTOMERS` kèm số khách (chuyển khách
    * ở Story 2.11). Khách mới gán cho nhân viên đúng lúc xóa không bị khóa này chặn (chấp nhận).
    */
   async remove(rawId: string, user: AdminMe): Promise<void> {
@@ -408,6 +418,7 @@ export class StaffService {
         throw notFound();
       }
       await this.refreshTokens.revokeUserTokensIn(tx, id);
+      await invalidateResetTokensIn(tx, id, deletedAt);
       await this.audit.log(
         {
           action: AuditAction.STAFF_DELETE,

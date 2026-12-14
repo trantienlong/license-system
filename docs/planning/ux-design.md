@@ -138,7 +138,7 @@ Trang **Tất cả thông báo** (`/notifications`, mở từ [Xem tất cả]):
 - **Phiên bản app:** bảng phiên bản + 2 ô cấu hình "Phiên bản mới nhất", "Phiên bản tối thiểu".
 - **Nhật ký:** bảng chỉ đọc. Mở một dòng để xem diff JSON trước / sau.
 - **Thùng rác:** tabs theo loại, [Khôi phục], [Xóa vĩnh viễn*].
-- **Cấu hình:** các nhóm Card: Công ty (có ô tải logo PNG / JPEG ≤ 1 MB, xem trước ảnh) · Ngân hàng (Select ngân hàng theo danh sách BIN + xem trước QR mẫu) · License · SMTP · Khóa công khai (ô chỉ đọc + nút sao chép).
+- **Cấu hình:** các nhóm Card: Công ty (có ô tải logo PNG / JPEG ≤ 1 MB, xem trước ảnh) · Ngân hàng (Select ngân hàng theo danh sách BIN + xem trước QR mẫu) · License · SMTP · Khóa công khai (ô chỉ đọc + nút sao chép). Card SMTP: ô mật khẩu hiện `••••` khi đã lưu mật khẩu, để nguyên là giữ mật khẩu cũ (gợi ý dưới ô: "Để nguyên •••• nếu không đổi mật khẩu. Đổi máy chủ hoặc tài khoản thì nhập lại."). Đổi máy chủ SMTP hoặc tên đăng nhập SMTP thì ô mật khẩu thành bắt buộc (không rỗng, không `••••`); để `••••` thì form báo "Nhập lại mật khẩu SMTP khi đổi máy chủ hoặc tài khoản." ở ô mật khẩu và không gửi (Story 7.2).
 
 ## 4. Màn hình trong phần mềm (module tích hợp)
 

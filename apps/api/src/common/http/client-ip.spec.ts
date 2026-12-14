@@ -1,4 +1,4 @@
-import { clientIp } from './client-ip';
+import { clientAddress, clientIp } from './client-ip';
 
 describe('clientIp', () => {
   it('prefers the address from X-Forwarded-For (req.ips[0]) over req.ip', () => {
@@ -16,5 +16,14 @@ describe('clientIp', () => {
     const b = clientIp({ ips: ['2001:db8:1:2::b'], ip: undefined });
     expect(a).toBe(b);
     expect(clientIp({ ips: ['2001:db8:1:3::a'], ip: undefined })).not.toBe(a);
+  });
+});
+
+describe('clientAddress (Story 7.2)', () => {
+  it('keeps the full IPv6 address and maps IPv4-mapped IPv6 to IPv4', () => {
+    expect(clientAddress({ ips: ['2001:db8:1:2::a'], ip: undefined })).toBe('2001:db8:1:2::a');
+    expect(clientAddress({ ips: [], ip: '::ffff:127.0.0.1' })).toBe('127.0.0.1');
+    expect(clientAddress({ ips: ['203.0.113.1'], ip: '10.0.0.1' })).toBe('203.0.113.1');
+    expect(clientAddress({ ips: [], ip: undefined })).toBe('unknown');
   });
 });

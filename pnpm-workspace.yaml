@@ -9,3 +9,12 @@ onlyBuiltDependencies:
   - prisma
 ignoredBuiltDependencies:
   - '@parcel/watcher'
+
+# Vá lỗ hổng high của `pnpm audit` (Story 7.2), không thêm thư viện:
+# - effect (prisma › @prisma/config): GHSA-7589-6fvf-x4pw, sửa từ 3.22.1 (cùng major 3).
+# - unzipper (exceljs › unzipper): GHSA-2756-j7rr-9464, sửa từ 0.12.5. 0.10 → 0.12 là nâng major
+#   theo semver 0.x: chỉ 0.12.5 có bản vá; exceljs chỉ dùng unzipper khi đọc xlsx (api chỉ ghi),
+#   các test đọc file xuất vẫn xanh.
+overrides:
+  effect: ^3.22.1
+  unzipper: ^0.12.5

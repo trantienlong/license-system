@@ -249,14 +249,17 @@ describe('Forgot and reset password of the web admin (e2e)', () => {
       expect(JSON.stringify(rows)).not.toContain(token);
     });
 
-    it('sends the link to an ADMIN with an email too', async () => {
+    // Story 7.2 (TCCN 13, FR-04): chỉ nhân viên nhận link; Admin quên mật khẩu dùng CLI
+    // `reset-admin-password`. Phản hồi vẫn là 204 như mọi username.
+    it('answers 204 to an ADMIN with an email without a token or an email', async () => {
       await configureSmtp();
 
-      await forgot({ username: 'admin' }).expect(204);
+      const res = await forgot({ username: 'admin' }).expect(204);
 
-      const [message] = await smtp.waitForMessages(1);
-      expect(message?.to).toEqual(['admin@example.com']);
-      expect(tokenFrom(message!)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(res.text).toBe('');
+      await settle();
+      expect(smtp.messages).toHaveLength(0);
+      expect(await prisma.passwordResetToken.count()).toBe(0);
     });
 
     it.each([

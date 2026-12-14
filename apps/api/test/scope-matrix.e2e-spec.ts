@@ -3,14 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ERROR_MESSAGES, ErrorCode, TRASH_TYPES } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
 import { NotificationType, OrderStatus, PaymentMethod } from '../src/generated/prisma/client';
+import { REFRESH_COOKIE } from '../src/modules/admin-auth/refresh-cookie';
 import { FILE_STORAGE, type FileStorage } from '../src/modules/files/file-storage';
+import { SETTING_DEFAULTS } from '../src/modules/settings/defaults';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { createAdminUser } from './support/admin-users';
+import { TEST_PASSWORD, createAdminUser } from './support/admin-users';
 import { createAnnouncement } from './support/announcements';
 import { createAppVersion } from './support/app-versions';
+import { DEFAULT_APP_VERSION, randomFingerprint, randomNonce } from './support/client-sessions';
 import { createTestApp } from './support/create-test-app';
 import { rgbaPng } from './support/png-images';
+import { listRoutes, matchRoute, routeKey } from './support/routes';
 import {
   createClientSession,
   createCustomer,
@@ -43,6 +48,12 @@ import { type ScopeActors, type ScopeClient, createScopeActors } from './support
  *   khai báo trong ROWS một `ScopeRow` cho mỗi vai trò `{ method, path, role, status, body }`, mỗi
  *   dòng có fixture đích và / hoặc body riêng.
  * - Chỉ phần path trước `?` được thay `:name`; query string giữ nguyên.
+ * - Story 7.2: mỗi cặp method + path của ROWS tự có thêm một dòng "chưa đăng nhập" (không có
+ *   `Authorization`) → 401 `UNAUTHORIZED`. Route công khai và Client API (ngoài phạm vi nhân viên)
+ *   khai báo ở `OUTSIDE_SCOPE` với mã mong đợi khi thiếu hoặc sai token. Test cuối so danh sách route
+ *   đã đăng ký của app (router Express, `listRoutes`) với ROWS ∪ OUTSIDE_SCOPE: route mới chưa có
+ *   dòng nào thì test trượt và in tên route.
+ * - Dòng có `code`: thân lỗi phải có đúng mã đó (ví dụ 400 `INVALID_CURRENT_PASSWORD`).
  */
 
 // Các dòng VietQR vẽ ảnh PNG, mất ~2 s mỗi ảnh trong sandbox vm của Jest (bước lọc dòng của
@@ -176,6 +187,8 @@ interface ScopeRow {
   body?: Body;
   /** Phân biệt hai dòng cùng method, path, vai trò (ví dụ `TRIAL`): nối vào tên test `[label]`. */
   label?: string;
+  /** Mã lỗi mong đợi khi status không phải 403 / 404 (ví dụ 400 `SMTP_NOT_CONFIGURED`). */
+  code?: ErrorCode;
 }
 
 const ROLES: readonly Role[] = ['staffA', 'staffB', 'admin'];
@@ -191,6 +204,31 @@ const ERROR_CODES: Partial<Record<number, ErrorCode>> = {
 function rows(method: Method, path: string, expected: Record<Role, number>, body?: Body) {
   return ROLES.map((role): ScopeRow => ({ method, path, role, status: expected[role], body }));
 }
+
+/** Thông tin công ty của fixture (Story 7.2): `PUT /settings/company` gửi lại đúng giá trị này. */
+const COMPANY = {
+  name: 'Công ty phạm vi',
+  address: '1 Lê Lợi, Quận 1',
+  phone: '0901 234 567',
+  zalo: '0901234567',
+};
+/** Logo của fixture: `GET /settings/company/logo` và `GET /api/client/logo` trả 200. */
+const LOGO_KEY = 'logos/scope-matrix-logo.png';
+/** Ngân hàng nhận tiền của fixture (route QR của đơn cần); `PUT /settings/bank` gửi lại đúng nó. */
+const BANK = {
+  bin: '970436',
+  bankName: 'Vietcombank',
+  accountNo: '0123456789',
+  accountName: 'CONG TY ABC',
+};
+/** Body của `PUT /settings/bank`: tên ngân hàng server lấy theo `bin`. */
+const BANK_INPUT = { bin: BANK.bin, accountNo: BANK.accountNo, accountName: BANK.accountName };
+
+/** Mật khẩu hiện tại sai: đổi mật khẩu trả 400 cho mọi vai trò, không đổi gì. */
+const WRONG_CHANGE_PASSWORD = {
+  currentPassword: 'mat-khau-sai-999',
+  newPassword: 'Mat-khau-moi-123',
+};
 
 const ROWS: ScopeRow[] = [
   // Nhân viên (Story 1.10): chỉ ADMIN. File Excel (Story 6.1) cùng quyền.
@@ -475,8 +513,64 @@ const ROWS: ScopeRow[] = [
     admin: 200,
   }),
 
-  // Nhật ký (Story 1.8): chỉ ADMIN. File Excel (Story 6.1) cùng quyền.
+  // Nhật ký (Story 1.8): chỉ ADMIN. File Excel (Story 6.1) cùng quyền. Danh sách người thực hiện cho
+  // bộ lọc (Story 1.8), dòng JSON và `actors` thêm ở Story 7.2.
+  ...rows('GET', '/api/admin/audit-logs', { staffA: 403, staffB: 403, admin: 200 }),
   ...rows('GET', '/api/admin/audit-logs?format=xlsx', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows('GET', '/api/admin/audit-logs/actors', { staffA: 403, staffB: 403, admin: 200 }),
+
+  // Phiên đăng nhập web admin (Story 1.4, 1.6; dòng thêm ở Story 7.2): mọi người đã đăng nhập. Đổi
+  // mật khẩu với mật khẩu hiện tại sai: 400 cho cả ba vai trò, không đổi gì (actor vẫn dùng được).
+  ...rows('GET', '/api/admin/auth/me', { staffA: 200, staffB: 200, admin: 200 }),
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'POST',
+    path: '/api/admin/auth/change-password',
+    role,
+    status: 400,
+    code: ErrorCode.INVALID_CURRENT_PASSWORD,
+    body: WRONG_CHANGE_PASSWORD,
+  })),
+
+  // Cấu hình hệ thống (Story 1.9; dòng thêm ở Story 7.2): chỉ ADMIN, trừ `GET public` cho mọi người
+  // đã đăng nhập. Ghi bằng đúng giá trị của fixture (lặp lại được, không đổi cấu hình mà route khác
+  // cần). Tải logo không kèm file: 400. Gửi email thử khi chưa cấu hình SMTP: 400
+  // `SMTP_NOT_CONFIGURED`. Danh sách ngân hàng (Story 1.9) cùng quyền.
+  ...rows('GET', '/api/admin/settings/public', { staffA: 200, staffB: 200, admin: 200 }),
+  ...rows('GET', '/api/admin/settings/company', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows('PUT', '/api/admin/settings/company', { staffA: 403, staffB: 403, admin: 200 }, COMPANY),
+  ...rows('GET', '/api/admin/settings/company/logo', { staffA: 403, staffB: 403, admin: 200 }),
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'POST',
+    path: '/api/admin/settings/company/logo',
+    role,
+    status: role === 'admin' ? 400 : 403,
+    ...(role === 'admin' && { code: ErrorCode.VALIDATION_ERROR }),
+  })),
+  ...rows('GET', '/api/admin/settings/bank', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows('PUT', '/api/admin/settings/bank', { staffA: 403, staffB: 403, admin: 200 }, BANK_INPUT),
+  ...rows('GET', '/api/admin/settings/license', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'PUT',
+    '/api/admin/settings/license',
+    { staffA: 403, staffB: 403, admin: 200 },
+    SETTING_DEFAULTS.license,
+  ),
+  ...rows('GET', '/api/admin/settings/smtp', { staffA: 403, staffB: 403, admin: 200 }),
+  ...rows(
+    'PUT',
+    '/api/admin/settings/smtp',
+    { staffA: 403, staffB: 403, admin: 200 },
+    SETTING_DEFAULTS.smtp,
+  ),
+  ...ROLES.map((role): ScopeRow => ({
+    method: 'POST',
+    path: '/api/admin/settings/smtp/test',
+    role,
+    status: role === 'admin' ? 400 : 403,
+    ...(role === 'admin' && { code: ErrorCode.SMTP_NOT_CONFIGURED }),
+    body: { to: 'nhan@example.com' },
+  })),
+  ...rows('GET', '/api/admin/banks', { staffA: 403, staffB: 403, admin: 200 }),
 
   // Khóa công khai license (Story 3.1): chỉ ADMIN, chỉ đọc, không dính dữ liệu khách.
   ...rows('GET', '/api/admin/settings/public-key', { staffA: 403, staffB: 403, admin: 200 }),
@@ -827,6 +921,146 @@ const ROWS: ScopeRow[] = [
   }),
 ];
 
+/**
+ * Cách gửi credential của một request ngoài phạm vi: không gửi gì; token sai (chuỗi không phải token
+ * nào); access token web admin của ADMIN (Client API không nhận); cookie refresh sai.
+ */
+type Credential = 'none' | 'wrong-token' | 'admin-token' | 'wrong-cookie';
+
+interface OutsideRequest {
+  credential: Credential;
+  status: number;
+  /** Mã lỗi mong đợi (thân lỗi `{ error: { code, message, details } }`); không có khi thành công. */
+  code?: ErrorCode;
+  body?: object;
+}
+
+/**
+ * Route ngoài phạm vi nhân viên (Story 7.2, TCCN 1): route công khai của web admin, Client API của
+ * phần mềm và `/api/health`. Mỗi dòng có request thiếu token và (route có guard) token sai, với mã
+ * mong đợi theo architecture 7, 8.5. Client API không có phiên trả 401 `SESSION_REVOKED` (không
+ * envelope), kể cả khi gửi access token của web admin.
+ */
+interface OutsideRow {
+  method: Method;
+  path: string;
+  requests: OutsideRequest[];
+}
+
+const CLIENT_LOGIN_UNKNOWN = {
+  username: 'scope.nobody',
+  password: 'mat-khau-sai',
+  fingerprint: randomFingerprint(),
+  deviceName: 'Máy thử',
+  os: 'macOS 15.1',
+  appVersion: DEFAULT_APP_VERSION,
+  nonce: randomNonce(),
+};
+
+/** Route của Client API cần phiên: thiếu, sai token hay token web admin đều 401 `SESSION_REVOKED`. */
+function clientSessionRow(method: Method, path: string, body?: object): OutsideRow {
+  const rejected = (credential: Credential): OutsideRequest => ({
+    credential,
+    status: 401,
+    code: ErrorCode.SESSION_REVOKED,
+    body,
+  });
+  return {
+    method,
+    path,
+    requests: [rejected('none'), rejected('wrong-token'), rejected('admin-token')],
+  };
+}
+
+const OUTSIDE_SCOPE: OutsideRow[] = [
+  // Công khai của web admin (Story 1.4, 1.7): không có guard JWT.
+  {
+    method: 'POST',
+    path: '/api/admin/auth/login',
+    requests: [
+      {
+        credential: 'none',
+        status: 401,
+        code: ErrorCode.INVALID_CREDENTIALS,
+        body: { username: 'scope.nobody', password: 'mat-khau-sai' },
+      },
+    ],
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/auth/refresh',
+    requests: [
+      { credential: 'none', status: 401, code: ErrorCode.UNAUTHORIZED },
+      { credential: 'wrong-cookie', status: 401, code: ErrorCode.UNAUTHORIZED },
+    ],
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/auth/logout',
+    requests: [
+      { credential: 'none', status: 204 },
+      { credential: 'wrong-cookie', status: 204 },
+    ],
+  },
+  {
+    method: 'GET',
+    path: '/api/admin/auth/forgot-password/status',
+    requests: [{ credential: 'none', status: 200 }],
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/auth/forgot-password',
+    requests: [{ credential: 'none', status: 204, body: { username: 'scope.nobody' } }],
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/auth/reset-password',
+    requests: [
+      {
+        credential: 'none',
+        status: 400,
+        code: ErrorCode.RESET_TOKEN_INVALID,
+        body: { token: 'khong-co-link-nay', newPassword: 'Mat-khau-moi-123' },
+      },
+    ],
+  },
+  { method: 'GET', path: '/api/health', requests: [{ credential: 'none', status: 200 }] },
+
+  // Client API (Story 3.2, 3.3, 3.6): đăng nhập, thông tin công khai, route cần phiên.
+  {
+    method: 'POST',
+    path: '/api/client/auth/login',
+    requests: [
+      {
+        credential: 'none',
+        status: 401,
+        code: ErrorCode.INVALID_CREDENTIALS,
+        body: CLIENT_LOGIN_UNKNOWN,
+      },
+    ],
+  },
+  { method: 'GET', path: '/api/client/meta', requests: [{ credential: 'none', status: 200 }] },
+  { method: 'GET', path: '/api/client/logo', requests: [{ credential: 'none', status: 200 }] },
+  clientSessionRow('GET', '/api/client/account'),
+  clientSessionRow('GET', '/api/client/renewal-info'),
+  clientSessionRow('POST', '/api/client/auth/change-password', {
+    currentPassword: 'matkhau123',
+    newPassword: 'matkhau456',
+  }),
+  clientSessionRow('POST', '/api/client/auth/logout'),
+  clientSessionRow('POST', '/api/client/license/check', { nonce: randomNonce() }),
+  clientSessionRow('POST', '/api/client/license/heartbeat', { nonce: randomNonce() }),
+];
+
+/** Mỗi cặp method + path của ROWS một lần (dòng "chưa đăng nhập"). */
+function anonymousRows(): { method: Method; path: string }[] {
+  const seen = new Map<string, { method: Method; path: string }>();
+  for (const { method, path } of ROWS) {
+    seen.set(`${method} ${path}`, { method, path });
+  }
+  return [...seen.values()];
+}
+
 /** Thay `:name` bằng id fixture, chỉ trong phần path trước `?` (query string giữ nguyên). */
 function resolvePath(path: string, fx: Fixtures): string {
   const queryStart = path.indexOf('?');
@@ -900,18 +1134,13 @@ describe('Scope matrix (e2e)', () => {
       createAnnouncement(prisma, { createdById: actors.staffA.id, target: 'OWNER' }),
       createAnnouncement(prisma, { createdById: actors.staffB.id, target: 'OWNER' }),
       // Ngân hàng nhận tiền, để route QR của đơn trả 200 (chưa cấu hình thì 409).
+      prisma.setting.create({ data: { key: 'bank', value: BANK } }),
+      // Công ty có logo (Story 7.2): route logo của web admin và của phần mềm trả 200.
       prisma.setting.create({
-        data: {
-          key: 'bank',
-          value: {
-            bin: '970436',
-            bankName: 'Vietcombank',
-            accountNo: '0123456789',
-            accountName: 'CONG TY ABC',
-          },
-        },
+        data: { key: 'company', value: { ...COMPANY, logoKey: LOGO_KEY } },
       }),
     ]);
+    await app.get<FileStorage>(FILE_STORAGE).put(LOGO_KEY, rgbaPng());
     const notification = (recipientId: string, customerId: string | null, key: string) =>
       prisma.notification.create({
         data: {
@@ -1098,8 +1327,86 @@ describe('Scope matrix (e2e)', () => {
         status: row.status,
         body: code
           ? { error: { code, message: ERROR_MESSAGES[code], details: {} } }
-          : expect.anything(),
+          : row.code
+            ? { error: expect.objectContaining({ code: row.code }) as unknown }
+            : expect.anything(),
       });
     });
   }
+
+  // Story 7.2 (TCCN 1): chưa đăng nhập thì mọi route của ROWS trả 401 `UNAUTHORIZED` (guard JWT chạy
+  // trước kiểm tra quyền, phạm vi, body, file).
+  for (const row of anonymousRows()) {
+    it(`${row.method} ${row.path} as anonymous → 401`, async () => {
+      const method = row.method.toLowerCase() as keyof ScopeClient;
+      const res = await actors.asAnonymous()[method](resolvePath(row.path, fx));
+
+      expect({ status: res.status, body: res.body as unknown }).toEqual({
+        status: 401,
+        body: {
+          error: {
+            code: ErrorCode.UNAUTHORIZED,
+            message: ERROR_MESSAGES[ErrorCode.UNAUTHORIZED],
+            details: {},
+          },
+        },
+      });
+    });
+  }
+
+  for (const row of OUTSIDE_SCOPE) {
+    for (const outside of row.requests) {
+      it(`${row.method} ${row.path} outside staff scope with ${outside.credential} → ${outside.status}`, async () => {
+        const method = row.method.toLowerCase() as keyof ScopeClient;
+        let req = actors.asAnonymous()[method](row.path);
+        if (outside.credential === 'wrong-token') {
+          req = req.set('Authorization', 'Bearer khong-phai-token-nao');
+        } else if (outside.credential === 'admin-token') {
+          const login = await request(app.getHttpServer())
+            .post('/api/admin/auth/login')
+            .set('X-Forwarded-For', '192.0.2.1')
+            .send({ username: actors.admin.username, password: TEST_PASSWORD });
+          const { accessToken } = login.body as { accessToken: string };
+          req = req.set('Authorization', `Bearer ${accessToken}`);
+        } else if (outside.credential === 'wrong-cookie') {
+          req = req.set('Cookie', `${REFRESH_COOKIE}=khong-phai-refresh-token`);
+        }
+        const res = await (outside.body === undefined ? req : req.send(outside.body));
+
+        expect({ status: res.status, body: res.body as unknown }).toEqual({
+          status: outside.status,
+          body: outside.code
+            ? {
+                error: {
+                  code: outside.code,
+                  message: ERROR_MESSAGES[outside.code],
+                  details: expect.any(Object) as unknown,
+                },
+              }
+            : expect.anything(),
+        });
+      });
+    }
+  }
+
+  // Story 7.2 (TCCN 1): mọi route HTTP đã đăng ký (router Express của app đầy đủ) có ít nhất một dòng
+  // trong ROWS hoặc OUTSIDE_SCOPE, và mọi dòng trỏ tới một route có thật.
+  it('every registered route has a matrix row', () => {
+    const routes = listRoutes(app);
+    const declared = [...ROWS, ...OUTSIDE_SCOPE];
+    const covered = new Set<string>();
+    const unknown: string[] = [];
+    for (const { method, path } of declared) {
+      const route = matchRoute(method, path, routes);
+      if (route) {
+        covered.add(routeKey(route));
+      } else {
+        unknown.push(`${method} ${path}`);
+      }
+    }
+    const missing = routes.map(routeKey).filter((key) => !covered.has(key));
+
+    expect(routes.length).toBeGreaterThan(100);
+    expect({ missing, unknown: [...new Set(unknown)] }).toEqual({ missing: [], unknown: [] });
+  });
 });

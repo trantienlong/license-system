@@ -7,6 +7,7 @@ import {
   ERROR_MESSAGES,
   LOGO_MAX_BYTES,
   SMTP_PASSWORD_MASK,
+  SMTP_PASSWORD_REENTER_MESSAGE,
   type CompanySettings,
 } from '@license-system/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -322,10 +323,20 @@ describe('Settings API (e2e)', () => {
       await put(`${BASE}/smtp`, SMTP).expect(200);
       const stored = (await storedValue('smtp'))?.pass;
 
-      await put(`${BASE}/smtp`, { ...SMTP, host: 'smtp2.example.com', pass: SMTP_PASSWORD_MASK })
+      await put(`${BASE}/smtp`, { ...SMTP, port: 587, pass: SMTP_PASSWORD_MASK })
         .expect(200)
         .expect((r) => expect(r.body.pass).toBe(SMTP_PASSWORD_MASK));
-      expect(await storedValue('smtp')).toMatchObject({ host: 'smtp2.example.com', pass: stored });
+      expect(await storedValue('smtp')).toMatchObject({ port: 587, pass: stored });
+
+      // Story 7.2 (TCCN 11): đổi máy chủ mà vẫn gửi mặt nạ thì phải nhập lại mật khẩu.
+      await put(`${BASE}/smtp`, { ...SMTP, host: 'smtp2.example.com', pass: SMTP_PASSWORD_MASK })
+        .expect(400)
+        .expect((r) =>
+          expect(r.body.error.details).toEqual({
+            fields: [{ field: 'pass', message: SMTP_PASSWORD_REENTER_MESSAGE }],
+          }),
+        );
+      expect(await storedValue('smtp')).toMatchObject({ host: SMTP.host, pass: stored });
 
       await put(`${BASE}/smtp`, { ...SMTP, pass: '' })
         .expect(200)

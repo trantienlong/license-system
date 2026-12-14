@@ -76,9 +76,11 @@ describe('statsPeriods', () => {
     expect(statsPeriods('2026-12-10', '2026-12-09', 'day')).toEqual([]);
   });
 
-  it('pads early years to four digits', () => {
-    expect(statsPeriods('0099-12-31', '0100-01-01', 'day')).toEqual(['0099-12-31', '0100-01-01']);
-    expect(statsPeriods('0999-12-01', '1000-01-01', 'month')).toEqual(['0999-12', '1000-01']);
+  it('refuses years before 1000 and starts at 1000-01-01 (Story 7.2)', () => {
+    expect(() => statsPeriods('0099-12-31', '0100-01-01', 'day')).toThrow(RangeError);
+    expect(() => statsPeriods('0999-12-01', '1000-01-01', 'month')).toThrow(RangeError);
+    expect(statsPeriods('1000-01-01', '1000-01-02', 'day')).toEqual(['1000-01-01', '1000-01-02']);
+    expect(statsPeriods('1000-01-01', '1000-02-01', 'month')).toEqual(['1000-01', '1000-02']);
   });
 
   it('refuses invalid dates and more than STATS_MAX_PERIODS periods', () => {

@@ -166,17 +166,23 @@ describe('announcementCreateSchema (TCCN 1)', () => {
     ).toBe(true);
   });
 
-  it.each(['2026-12-12T01:00:00', '2026-12-12', '12/12/2026 08:00', 'abc', 1_765_501_200_000])(
-    'rejects the time %p (ISO with a time zone only)',
-    (value) => {
-      const start = announcementCreateSchema.safeParse({ ...CREATE, startsAt: value });
-      expect(fields(start)).toEqual(['startsAt']);
-      expect(messages(start)).toEqual([ANNOUNCEMENT_STARTS_AT_MESSAGE]);
-      const end = announcementCreateSchema.safeParse({ ...CREATE, endsAt: value });
-      expect(fields(end)).toEqual(['endsAt']);
-      expect(messages(end)).toEqual([ANNOUNCEMENT_ENDS_AT_MESSAGE]);
-    },
-  );
+  it.each([
+    '2026-12-12T01:00:00',
+    '2026-12-12',
+    '12/12/2026 08:00',
+    'abc',
+    1_765_501_200_000,
+    // Năm nhỏ hơn 1000 (Story 7.2): adapter-pg sinh năm âm, PostgreSQL báo lỗi (500).
+    '0000-01-01T00:00:00Z',
+    '0999-12-31T23:59:59+07:00',
+  ])('rejects the time %p (ISO with a time zone only, year from 1000)', (value) => {
+    const start = announcementCreateSchema.safeParse({ ...CREATE, startsAt: value });
+    expect(fields(start)).toEqual(['startsAt']);
+    expect(messages(start)).toEqual([ANNOUNCEMENT_STARTS_AT_MESSAGE]);
+    const end = announcementCreateSchema.safeParse({ ...CREATE, endsAt: value });
+    expect(fields(end)).toEqual(['endsAt']);
+    expect(messages(end)).toEqual([ANNOUNCEMENT_ENDS_AT_MESSAGE]);
+  });
 });
 
 describe('announcementUpdateSchema', () => {

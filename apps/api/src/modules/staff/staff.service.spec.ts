@@ -59,6 +59,12 @@ function setup({ existing = staffRow() as unknown, createError = null as unknown
       findUniqueOrThrow: jest.fn(() => Promise.resolve(existing)),
     },
     customer: { count: jest.fn(() => Promise.resolve(0)) },
+    passwordResetToken: {
+      updateMany: jest.fn(() => {
+        steps.push('invalidate-reset');
+        return Promise.resolve({ count: 1 });
+      }),
+    },
   };
   const prisma = {
     adminUser: {
@@ -294,12 +300,34 @@ describe('StaffService.update', () => {
       'lock',
       'update',
       'revoke',
+      'invalidate-reset',
       'audit',
       'commit',
       'invalidate',
       'disconnect',
     ]);
     expect(gateway.disconnectUser).toHaveBeenCalledWith(STAFF_ID);
+  });
+
+  // Story 7.2 (TCCN 12): đổi email vô hiệu link đặt lại cũ, khóa theo user, không thu hồi phiên.
+  it('invalidates unused reset links when the email changes, under the user lock', async () => {
+    const { service, tx, steps, refreshTokens, gateway } = setup();
+    await service.update(STAFF_ID, { email: 'moi@example.com' }, ADMIN);
+    expect(tx.passwordResetToken.updateMany).toHaveBeenCalledWith({
+      where: { adminUserId: STAFF_ID, usedAt: null },
+      data: { usedAt: NOW },
+    });
+    expect(refreshTokens.revokeUserTokensIn).not.toHaveBeenCalled();
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
+    expect(steps).toEqual([
+      'begin',
+      'lock',
+      'update',
+      'invalidate-reset',
+      'audit',
+      'commit',
+      'invalidate',
+    ]);
   });
 
   it('activates with STAFF_ACTIVATE without disconnecting sockets', async () => {
@@ -400,7 +428,20 @@ describe('StaffService.resetPassword', () => {
     expect(JSON.stringify(audit.log.mock.calls)).not.toContain(tempPassword);
     // Reset mật khẩu không ngắt socket (Story 5.2): lần bắt tay sau mới bị MUST_CHANGE_PASSWORD.
     expect(gateway.disconnectUser).not.toHaveBeenCalled();
-    expect(steps).toEqual(['begin', 'lock', 'update', 'revoke', 'audit', 'commit', 'invalidate']);
+    expect(steps).toEqual([
+      'begin',
+      'lock',
+      'update',
+      'revoke',
+      'invalidate-reset',
+      'audit',
+      'commit',
+      'invalidate',
+    ]);
+    expect(tx.passwordResetToken.updateMany).toHaveBeenCalledWith({
+      where: { adminUserId: STAFF_ID, usedAt: null },
+      data: { usedAt: NOW },
+    });
   });
 });
 
@@ -441,12 +482,17 @@ describe('StaffService.remove', () => {
       'lock',
       'update',
       'revoke',
+      'invalidate-reset',
       'audit',
       'commit',
       'invalidate',
       'disconnect',
     ]);
     expect(gateway.disconnectUser).toHaveBeenCalledWith(STAFF_ID);
+    expect(tx.passwordResetToken.updateMany).toHaveBeenCalledWith({
+      where: { adminUserId: STAFF_ID, usedAt: null },
+      data: { usedAt: NOW },
+    });
   });
 });
 

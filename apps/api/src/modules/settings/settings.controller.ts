@@ -33,6 +33,7 @@ import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
 import { AppException } from '../../common/errors/app.exception';
+import { uploadLimits } from '../../common/validation/multipart';
 import type { MemoryFile } from '../files/uploaded-file';
 import { LicenseSigner } from '../license/license-signer';
 import {
@@ -83,7 +84,7 @@ export class SettingsController {
   /** Multipart, field `file`: PNG / JPEG tối đa `LOGO_MAX_BYTES` (lớn hơn thì 413). */
   @Post('company/logo')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: LOGO_MAX_BYTES, files: 1 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: uploadLimits(LOGO_MAX_BYTES) }))
   uploadCompanyLogo(
     @UploadedFile() file: MemoryFile | undefined,
     @CurrentUser() me: AdminMe,

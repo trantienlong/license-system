@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword } from '../../common/auth/password';
 import { AppException } from '../../common/errors/app.exception';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { AdminAuthService } from './admin-auth.service';
-import type { LoginAttemptsService } from './login-attempts.service';
+import { LoginAttemptsService } from './login-attempts.service';
 import type { RefreshTokensService } from './refresh-tokens.service';
 
 const USER_ID = '6f1c0000-0000-4000-8000-000000000001';
@@ -14,6 +14,7 @@ const OTHER_USER_ID = '6f1c0000-0000-4000-8000-000000000002';
 const FAMILY_ID = '7a2d0000-0000-4000-8000-000000000001';
 const CURRENT = 'mat-khau-cu-123';
 const NEXT = 'mat-khau-moi-456';
+const NOW = new Date('2026-12-14T03:00:00.000Z');
 
 let currentHash: string;
 
@@ -33,6 +34,12 @@ function setup({ updatedCount = 1 }: { updatedCount?: number } = {}) {
       updateMany: jest.fn(() => {
         steps.push('update');
         return Promise.resolve({ count: updatedCount });
+      }),
+    },
+    passwordResetToken: {
+      updateMany: jest.fn(() => {
+        steps.push('invalidate-reset');
+        return Promise.resolve({ count: 1 });
       }),
     },
   };
@@ -74,6 +81,7 @@ function setup({ updatedCount = 1 }: { updatedCount?: number } = {}) {
     {} as LoginAttemptsService,
     audit as unknown as AuditService,
     users as unknown as AdminUserCache,
+    { now: () => NOW },
   );
   return { service, prisma, tx, refreshTokens, audit, users, steps };
 }
@@ -105,7 +113,12 @@ describe('AdminAuthService.changePassword', () => {
       role: 'STAFF',
       mustChangePassword: false,
     });
-    expect(steps).toEqual(['lock', 'update', 'revoke', 'audit', 'invalidate']);
+    expect(steps).toEqual(['lock', 'update', 'revoke', 'invalidate-reset', 'audit', 'invalidate']);
+    // Link đặt lại chưa dùng bị vô hiệu cùng transaction (Story 7.2).
+    expect(tx.passwordResetToken.updateMany).toHaveBeenCalledWith({
+      where: { adminUserId: USER_ID, usedAt: null },
+      data: { usedAt: NOW },
+    });
     expect(prisma.adminUser.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: USER_ID } }),
     );
@@ -183,4 +196,116 @@ describe('AdminAuthService.changePassword', () => {
 
     expect(refreshTokens.revokeUserTokensIn).toHaveBeenCalledWith(tx, USER_ID, null);
   });
+});
+
+/** Service cho `login` với `LoginAttemptsService` thật, Prisma và refresh token giả. */
+function loginSetup(
+  current: { passwordHash: string; isActive: boolean; deletedAt: Date | null } | null = {
+    passwordHash: currentHash,
+    isActive: true,
+    deletedAt: null,
+  },
+) {
+  const steps: string[] = [];
+  const user = { id: USER_ID, passwordHash: currentHash, isActive: true, deletedAt: null };
+  const tx = {
+    $executeRaw: jest.fn(() => {
+      steps.push('lock');
+      return Promise.resolve(1);
+    }),
+    adminUser: {
+      findUnique: jest.fn(() => {
+        steps.push('reread');
+        return Promise.resolve(current);
+      }),
+    },
+  };
+  const prisma = {
+    adminUser: { findFirst: jest.fn().mockResolvedValue(user) },
+    $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+  };
+  const refreshTokens = {
+    issue: jest.fn((_id: string, _family: string, _meta: unknown, db: unknown) => {
+      steps.push(db === tx ? 'issue-in-tx' : 'issue');
+      return Promise.resolve('raw-refresh');
+    }),
+  };
+  const attempts = new LoginAttemptsService({ now: () => NOW });
+  const service = new AdminAuthService(
+    prisma as unknown as PrismaService,
+    { sign: () => 'access', ttlSeconds: 900 } as unknown as AccessTokenService,
+    refreshTokens as unknown as RefreshTokensService,
+    attempts,
+    {} as AuditService,
+    {} as AdminUserCache,
+    { now: () => NOW },
+  );
+  service.onModuleInit();
+  return { service, attempts, refreshTokens, steps };
+}
+
+const META = { ip: '203.0.113.7', userAgent: null };
+
+describe('AdminAuthService.login (Story 7.2)', () => {
+  it('issues the refresh token inside a transaction that locks the user and rereads it', async () => {
+    const { service, steps } = loginSetup();
+
+    await expect(service.login({ username: 'an', password: CURRENT }, META)).resolves.toEqual({
+      accessToken: 'access',
+      expiresIn: 900,
+      refreshToken: 'raw-refresh',
+    });
+    expect(steps).toEqual(['lock', 'reread', 'issue-in-tx']);
+  });
+
+  it('never answers more than 5 × 401 for 10 parallel wrong logins, the rest 423, then locks', async () => {
+    const { service } = loginSetup();
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => service.login({ username: 'an', password: 'sai' }, META)),
+    );
+
+    const statuses = results.map((result) =>
+      result.status === 'rejected' ? (result.reason as AppException).getStatus() : 200,
+    );
+    expect(statuses.filter((status) => status === 401)).toHaveLength(5);
+    expect(statuses.filter((status) => status === 423)).toHaveLength(5);
+    const right = await errorOf(service.login({ username: 'an', password: CURRENT }, META));
+    expect(right.getStatus()).toBe(423);
+    expect(right.code).toBe(ErrorCode.ACCOUNT_TEMP_LOCKED);
+  });
+
+  it.each([
+    [
+      'the hash changed after the check',
+      { passwordHash: 'other', isActive: true, deletedAt: null },
+      401,
+      ErrorCode.INVALID_CREDENTIALS,
+    ],
+    ['the user is gone', null, 401, ErrorCode.INVALID_CREDENTIALS],
+    [
+      'the user was disabled after the check',
+      { passwordHash: '', isActive: false, deletedAt: null },
+      403,
+      ErrorCode.ACCOUNT_DISABLED,
+    ],
+  ])(
+    'answers %s with %i, without a token and without counting a failure',
+    async (_name, current, status, code) => {
+      const reread = current && { ...current, passwordHash: current.passwordHash || currentHash };
+      const { service, attempts, refreshTokens } = loginSetup(reread);
+      for (let i = 0; i < 4; i++) {
+        attempts.registerFailure('an', META.ip);
+      }
+
+      const err = await errorOf(service.login({ username: 'an', password: CURRENT }, META));
+
+      expect(err.getStatus()).toBe(status);
+      expect(err.code).toBe(code);
+      expect(refreshTokens.issue).not.toHaveBeenCalled();
+      // Không đếm là lần sai: lượt sau vẫn được giữ chỗ (4 lần sai cũ, chưa khóa).
+      expect(attempts.isLocked('an', META.ip)).toBe(false);
+      expect(attempts.begin('an', META.ip)).toBe(true);
+    },
+  );
 });

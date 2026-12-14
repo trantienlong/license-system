@@ -1,17 +1,24 @@
 import { z } from 'zod';
 import { AuditAction, AuditEntityType } from '../audit-actions';
 import type { AdminRole } from '../enums';
+import { MIN_YEAR } from './ids';
 import { PAGING_FIELDS, checkJsonPageSize } from './paging';
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** `YYYY-MM-DD` và là ngày có thật trên lịch (không nhận `2026-02-30`, `2026-13-01`). */
+/**
+ * `YYYY-MM-DD`, năm từ `MIN_YEAR` (1000) và là ngày có thật trên lịch (không nhận `2026-02-30`,
+ * `2026-13-01`, `0000-01-01`). Năm 0000 / 0001 làm adapter-pg sinh năm âm, PostgreSQL báo lỗi (500).
+ */
 export function isCalendarDate(value: string): boolean {
   const match = DATE_PATTERN.exec(value);
   if (!match) {
     return false;
   }
   const [year, month, day] = match.slice(1).map(Number) as [number, number, number];
+  if (year < MIN_YEAR) {
+    return false;
+  }
   // setUTCFullYear thay vì Date.UTC: Date.UTC đổi năm 0–99 thành 1900–1999.
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);

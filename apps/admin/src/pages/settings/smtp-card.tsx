@@ -1,10 +1,23 @@
 import {
+  SMTP_PASSWORD_MASK,
+  SMTP_PASSWORD_REENTER_MESSAGE,
   smtpSettingsSchema,
   smtpTestSchema,
   type SmtpSettings,
   type SmtpTestInput,
 } from '@license-system/shared';
-import { App, Button, Card, Col, Divider, Form, Input, InputNumber, Row } from 'antd';
+import {
+  App,
+  Button,
+  Card,
+  Col,
+  Divider,
+  Form,
+  type FormRule,
+  Input,
+  InputNumber,
+  Row,
+} from 'antd';
 import { useSendSmtpTest, useSettings } from '../../api/settings';
 import { apiErrorMessage } from '../../utils/api-error';
 import { zodRule } from '../../utils/zod-rule';
@@ -16,6 +29,26 @@ const { shape } = smtpSettingsSchema;
 
 function toSmtpValues(smtp: SmtpSettings): SmtpSettings {
   return smtp;
+}
+
+/**
+ * Đã có mật khẩu lưu (`saved.pass` là `••••`) mà máy chủ hoặc tên đăng nhập khác bản đã lưu thì ô
+ * mật khẩu bắt buộc: không rỗng, không `••••` (Story 7.2, UX 3.12). API cũng trả 400 nếu nhận
+ * `••••` trong trường hợp này. So với dữ liệu của server (`saved`, cập nhật sau mỗi lần lưu).
+ */
+function passwordReentryRule(saved: SmtpSettings): FormRule {
+  return ({ getFieldValue }) => ({
+    validator: (_rule, value: unknown) => {
+      const host = String(getFieldValue('host') ?? '').trim();
+      const user = String(getFieldValue('user') ?? '');
+      const changed = host !== saved.host.trim() || user !== saved.user;
+      const missing = value === undefined || value === '' || value === SMTP_PASSWORD_MASK;
+      if (saved.pass !== '' && changed && missing) {
+        return Promise.reject(new Error(SMTP_PASSWORD_REENTER_MESSAGE));
+      }
+      return Promise.resolve();
+    },
+  });
 }
 
 function SmtpForm({ smtp }: { smtp: SmtpSettings }) {
@@ -51,8 +84,9 @@ function SmtpForm({ smtp }: { smtp: SmtpSettings }) {
           <Form.Item
             label="Mật khẩu SMTP"
             name="pass"
-            extra="Để nguyên •••• nếu không đổi mật khẩu."
-            rules={[zodRule(shape.pass)]}
+            extra="Để nguyên •••• nếu không đổi mật khẩu. Đổi máy chủ hoặc tài khoản thì nhập lại."
+            dependencies={['host', 'user']}
+            rules={[zodRule(shape.pass), passwordReentryRule(smtp)]}
           >
             <Input.Password autoComplete="new-password" />
           </Form.Item>

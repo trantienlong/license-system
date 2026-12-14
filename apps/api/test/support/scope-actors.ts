@@ -20,6 +20,8 @@ export interface ScopeActors {
   staffB: AdminUser;
   asAdmin(): ScopeClient;
   asStaff(user: Pick<AdminUser, 'id'>): ScopeClient;
+  /** Không có `Authorization` (chưa đăng nhập, Story 7.2); vẫn một IP riêng mỗi request. */
+  asAnonymous(): ScopeClient;
 }
 
 let ipCounter = 0;
@@ -53,12 +55,11 @@ export async function createScopeActors(app: NestExpressApplication): Promise<Sc
     createAdminUser(prisma, { username: 'scope.staff.b', fullName: 'Nhân viên B' }),
   ]);
 
-  const as = (user: Pick<AdminUser, 'id'>): ScopeClient => {
-    const send = (method: keyof ScopeClient) => (url: string) =>
-      request(app.getHttpServer())
-        [method](url)
-        .set('Authorization', `Bearer ${tokens.sign(user.id)}`)
-        .set('X-Forwarded-For', nextIp());
+  const as = (user: Pick<AdminUser, 'id'> | null): ScopeClient => {
+    const send = (method: keyof ScopeClient) => (url: string) => {
+      const req = request(app.getHttpServer())[method](url).set('X-Forwarded-For', nextIp());
+      return user === null ? req : req.set('Authorization', `Bearer ${tokens.sign(user.id)}`);
+    };
     return {
       get: send('get'),
       post: send('post'),
@@ -68,5 +69,12 @@ export async function createScopeActors(app: NestExpressApplication): Promise<Sc
     };
   };
 
-  return { admin, staffA, staffB, asAdmin: () => as(admin), asStaff: as };
+  return {
+    admin,
+    staffA,
+    staffB,
+    asAdmin: () => as(admin),
+    asStaff: as,
+    asAnonymous: () => as(null),
+  };
 }

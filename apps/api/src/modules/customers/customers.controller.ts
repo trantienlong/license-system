@@ -34,6 +34,7 @@ import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
+import { uploadLimits } from '../../common/validation/multipart';
 import type { MemoryFile } from '../files/uploaded-file';
 import { CustomerOrdersQueryDto } from '../orders/dto/order.dto';
 import { OrderListService } from '../orders/order-list.service';
@@ -86,7 +87,7 @@ export class CustomersController {
    */
   @Post()
   @UseInterceptors(
-    FileInterceptor('receiptImage', { limits: { fileSize: RECEIPT_IMAGE_MAX_BYTES, files: 1 } }),
+    FileInterceptor('receiptImage', { limits: uploadLimits(RECEIPT_IMAGE_MAX_BYTES) }),
   )
   create(
     @Body() body: CustomerCreateDto,

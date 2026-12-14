@@ -14,7 +14,8 @@
     "test": "pnpm -r test && pnpm --filter api test:vn-tz",
     "format": "prettier --write .",
     "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
-    "db:down": "docker compose -f docker-compose.dev.yml down"
+    "db:down": "docker compose -f docker-compose.dev.yml down",
+    "check:caddy": "pnpm --filter admin build && pnpm --filter api test:caddy"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

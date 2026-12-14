@@ -14,7 +14,8 @@
     "test": "TZ=UTC jest",
     "test:vn-tz": "TZ=Asia/Ho_Chi_Minh jest src/common/time/vnTime.spec.ts src/modules/customers/customer-status.spec.ts src/modules/stats/revenue.service.spec.ts src/modules/stats/commission.service.spec.ts src/modules/stats/expiry.service.spec.ts src/modules/stats/usage.service.spec.ts src/modules/stats/dashboard.service.spec.ts src/modules/stats/logins.service.spec.ts",
     "test:e2e": "TZ=UTC jest --config ./test/jest-e2e.json --runInBand",
-    "test:load": "TZ=UTC jest --config ./test/jest-load.json --runInBand"
+    "test:load": "TZ=UTC jest --config ./test/jest-load.json --runInBand",
+    "test:caddy": "TZ=UTC jest --config ./test/jest-caddy.json --runInBand"
   },
   "dependencies": {
     "@license-system/shared": "workspace:*",

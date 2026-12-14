@@ -3,6 +3,7 @@ import { DurationUnit, OrderStatus, type OrderType, PaymentMethod } from '../enu
 import { isCalendarDate } from './audit-logs';
 import { DISCOUNT_CODE_MAX_LENGTH } from './discount-codes';
 import { intInRange, optionalText, reasonText, trimmedText } from './fields';
+import { isoInstant } from './ids';
 import { PAGING_FIELDS, checkJsonPageSize } from './paging';
 import {
   PLAN_DURATION_VALUE_MAX,
@@ -158,7 +159,7 @@ export const orderPaymentSchema = z.object({
     0,
     PLAN_PRICE_MAX,
   ),
-  paidAt: z.iso.datetime({ offset: true, error: 'Ngày nhận không hợp lệ.' }).nullish(),
+  paidAt: isoInstant('Ngày nhận không hợp lệ.').nullish(),
   paymentMethod: z.enum(PaymentMethod, {
     error: 'Chọn phương thức: chuyển khoản hoặc tiền mặt.',
   }),

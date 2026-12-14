@@ -8,6 +8,7 @@ import {
   AuditEntityType,
   ErrorCode,
   SMTP_PASSWORD_MASK,
+  SMTP_PASSWORD_REENTER_MESSAGE,
 } from '@license-system/shared';
 import type { AuditService } from '../../common/audit/audit.service';
 import { AppException } from '../../common/errors/app.exception';
@@ -292,6 +293,70 @@ describe('SettingsService.updateSmtp', () => {
     const result = await service.updateSmtp({ ...SMTP_INPUT, pass: SMTP_PASSWORD_MASK }, ACTOR_ID);
     expect(result.pass).toBe('');
     expect(writtenValue(tx).pass).toBe('');
+  });
+
+  // Story 7.2 (TCCN 11): đổi máy chủ hoặc tài khoản thì phải nhập lại mật khẩu đã lưu.
+  it.each([
+    ['host', { host: 'smtp.attacker.example' }],
+    ['user', { user: 'other' }],
+  ])(
+    'answers 400 on pass when the %s changes with the mask and a stored password, writing nothing',
+    async (_field, change) => {
+      const cipher = encryptSecret('Smtp-Secret-1', KEY);
+      const { service, tx, audit } = setup({ stored: { smtp: { ...SMTP_INPUT, pass: cipher } } });
+
+      const err = await service
+        .updateSmtp({ ...SMTP_INPUT, ...change, pass: SMTP_PASSWORD_MASK }, ACTOR_ID)
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+
+      expect(err).toBeInstanceOf(AppException);
+      expect((err as AppException).getStatus()).toBe(400);
+      expect((err as AppException).code).toBe(ErrorCode.VALIDATION_ERROR);
+      expect((err as AppException).details).toEqual({
+        fields: [{ field: 'pass', message: SMTP_PASSWORD_REENTER_MESSAGE }],
+      });
+      expect(SMTP_PASSWORD_REENTER_MESSAGE).toBe(
+        'Nhập lại mật khẩu SMTP khi đổi máy chủ hoặc tài khoản.',
+      );
+      expect(tx.setting.update).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the stored password when only the port and sender change with the mask', async () => {
+    const cipher = encryptSecret('Smtp-Secret-1', KEY);
+    const { service, tx } = setup({ stored: { smtp: { ...SMTP_INPUT, pass: cipher } } });
+
+    const result = await service.updateSmtp(
+      { ...SMTP_INPUT, port: 465, from: 'khac@example.com', pass: SMTP_PASSWORD_MASK },
+      ACTOR_ID,
+    );
+
+    expect(result).toEqual({
+      ...SMTP_INPUT,
+      port: 465,
+      from: 'khac@example.com',
+      pass: SMTP_PASSWORD_MASK,
+    });
+    expect(writtenValue(tx).pass).toBe(cipher);
+  });
+
+  it('accepts a new host with a new password, or with the mask when nothing is stored', async () => {
+    const cipher = encryptSecret('Smtp-Secret-1', KEY);
+    const stored = setup({ stored: { smtp: { ...SMTP_INPUT, pass: cipher } } });
+    await stored.service.updateSmtp({ ...SMTP_INPUT, host: 'smtp.new.example' }, ACTOR_ID);
+    expect(decryptSecret(writtenValue(stored.tx).pass as string, KEY)).toBe('Smtp-Secret-1');
+    expect(writtenValue(stored.tx).host).toBe('smtp.new.example');
+
+    const empty = setup();
+    await empty.service.updateSmtp(
+      { ...SMTP_INPUT, host: 'smtp.new.example', pass: SMTP_PASSWORD_MASK },
+      ACTOR_ID,
+    );
+    expect(writtenValue(empty.tx).pass).toBe('');
   });
 
   it('clears the password when an empty string is sent', async () => {

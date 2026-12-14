@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AnnouncementLevel, AnnouncementTarget } from '../enums';
+import { isoInstant } from './ids';
 
 /**
  * Thông báo app (Story 3.5, FR-110, FR-111). Schema body của `/api/admin/announcements`, dùng chung
@@ -69,13 +70,9 @@ const target = z.enum(AnnouncementTarget, { error: ANNOUNCEMENT_TARGET_MESSAGE }
 /** id gói chữ thường như trong DB. */
 const planId = z.uuid({ error: ANNOUNCEMENT_PLAN_INVALID_MESSAGE }).toLowerCase();
 
-/** Mốc ISO 8601 có múi giờ (`Z` hoặc `+07:00`); thiếu múi giờ thì sai. */
-function instant(message: string) {
-  return z.iso.datetime({ offset: true, error: message });
-}
-
-const startsAt = instant(ANNOUNCEMENT_STARTS_AT_MESSAGE);
-const endsAt = instant(ANNOUNCEMENT_ENDS_AT_MESSAGE);
+/** Mốc ISO 8601 có múi giờ (`Z` hoặc `+07:00`), năm từ 1000 (`isoInstant`); thiếu múi giờ thì sai. */
+const startsAt = isoInstant(ANNOUNCEMENT_STARTS_AT_MESSAGE);
+const endsAt = isoInstant(ANNOUNCEMENT_ENDS_AT_MESSAGE);
 
 const isActive = z.boolean({ error: ANNOUNCEMENT_IS_ACTIVE_MESSAGE });
 

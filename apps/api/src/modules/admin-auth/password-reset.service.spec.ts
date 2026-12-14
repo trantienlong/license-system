@@ -14,6 +14,7 @@ import {
   PasswordResetService,
   RESET_EMAIL_SUBJECT,
   hashResetToken,
+  invalidateResetTokensIn,
   resetEmailText,
 } from './password-reset.service';
 import type { RefreshTokensService } from './refresh-tokens.service';
@@ -37,6 +38,8 @@ interface SetupOptions {
   configured?: boolean;
   /** User `findFirst` trả về (null: không có user đang hoạt động). */
   user?: typeof USER | (Omit<typeof USER, 'email'> & { email: string | null }) | null;
+  /** User đọc lại dưới khóa khi ghi link (mặc định như `user`). */
+  recipient?: typeof USER | (Omit<typeof USER, 'email'> & { email: string | null }) | null;
   /** Bản ghi token `findUnique` trả về theo hash. */
   token?: { id: string; adminUserId: string } | null;
   /** Số dòng của lần giành token. */
@@ -56,6 +59,7 @@ interface SetupOptions {
 function setup({
   configured = true,
   user = USER,
+  recipient = user,
   token = { id: TOKEN_ID, adminUserId: USER_ID },
   claimed = 1,
   txUser = { username: USER.username, isActive: true, deletedAt: null, mustChangePassword: true },
@@ -72,8 +76,16 @@ function setup({
         steps.push(where.id ? 'claim' : 'use-others');
         return Promise.resolve({ count: where.id ? claimed : 2 });
       }),
+      create: jest.fn(() => {
+        steps.push('create-token');
+        return Promise.resolve({});
+      }),
     },
     adminUser: {
+      findFirst: jest.fn(() => {
+        steps.push('reread-user');
+        return Promise.resolve(recipient);
+      }),
       findUnique: jest.fn(() => {
         steps.push('read-user');
         return Promise.resolve(txUser);
@@ -87,10 +99,6 @@ function setup({
   const prisma = {
     adminUser: { findFirst: jest.fn(() => Promise.resolve(user)) },
     passwordResetToken: {
-      create: jest.fn(() => {
-        steps.push('create-token');
-        return Promise.resolve({});
-      }),
       findUnique: jest.fn(() => Promise.resolve(token)),
     },
     $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => {
@@ -166,6 +174,21 @@ describe('hashResetToken', () => {
   });
 });
 
+describe('invalidateResetTokensIn (Story 7.2)', () => {
+  it('marks every unused reset token of the user as used now and returns the count', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 2 });
+    const now = new Date('2026-12-14T03:00:00.000Z');
+
+    await expect(
+      invalidateResetTokensIn({ passwordResetToken: { updateMany } } as never, USER_ID, now),
+    ).resolves.toBe(2);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { adminUserId: USER_ID, usedAt: null },
+      data: { usedAt: now },
+    });
+  });
+});
+
 describe('resetEmailText', () => {
   it('greets the user, names the account, gives the link and the 30-minute rule', () => {
     expect(resetEmailText(USER, `${ORIGIN}/reset-password?token=t`)).toBe(
@@ -192,16 +215,22 @@ describe('PasswordResetService.status', () => {
 
 describe('PasswordResetService.request', () => {
   it('stores only the hash of a fresh token for 30 minutes and emails the link to the user', async () => {
-    const { service, prisma, mail, steps } = setup();
+    const { service, prisma, tx, mail, steps } = setup();
 
     await service.request({ username: 'an' });
     await flush();
 
+    // Chỉ nhân viên nhận link (Story 7.2, FR-04): ADMIN quên mật khẩu dùng CLI.
     expect(prisma.adminUser.findFirst).toHaveBeenCalledWith({
-      where: { username: 'an', deletedAt: null, isActive: true },
+      where: { username: 'an', role: 'STAFF', deletedAt: null, isActive: true },
       select: { id: true, username: true, fullName: true, email: true },
     });
-    expect(steps).toEqual(['create-token', 'send']);
+    // Link ghi dưới khóa theo user, sau khi đọc lại user (Story 7.2).
+    expect(steps).toEqual(['begin', 'lock', 'reread-user', 'create-token', 'commit', 'send']);
+    expect(tx.adminUser.findFirst).toHaveBeenCalledWith({
+      where: { id: USER_ID, role: 'STAFF', deletedAt: null, isActive: true },
+      select: { id: true, username: true, fullName: true, email: true },
+    });
     const [[message]] = mail.send.mock.calls;
     expect(message).toMatchObject({ to: USER.email, subject: RESET_EMAIL_SUBJECT });
     expect(RESET_EMAIL_SUBJECT).toBe('Đặt lại mật khẩu License Admin');
@@ -210,7 +239,7 @@ describe('PasswordResetService.request', () => {
     expect(Buffer.from(token!, 'base64url')).toHaveLength(32);
     expect(message.text).toBe(resetEmailText(USER, `${ORIGIN}/reset-password?token=${token}`));
 
-    const [[create]] = prisma.passwordResetToken.create.mock.calls as unknown as [
+    const [[create]] = tx.passwordResetToken.create.mock.calls as unknown as [
       [{ data: Record<string, unknown> }],
     ];
     expect(create.data).toStrictEqual({
@@ -254,13 +283,35 @@ describe('PasswordResetService.request', () => {
     ['the user has no email', { user: { ...USER, email: null } }],
     ['the user has an empty email', { user: { ...USER, email: '' } }],
   ])('does nothing when %s', async (_name, options) => {
-    const { service, prisma, mail } = setup(options);
+    const { service, tx, mail } = setup(options);
 
     await expect(service.request({ username: 'an' })).resolves.toBeUndefined();
     await flush();
 
-    expect(prisma.passwordResetToken.create).not.toHaveBeenCalled();
+    expect(tx.passwordResetToken.create).not.toHaveBeenCalled();
     expect(mail.send).not.toHaveBeenCalled();
+  });
+
+  // Story 7.2 (TCCN 12): đổi email, tắt, xóa mềm commit giữa lúc tìm user và lúc ghi link.
+  it('writes no link when the user is gone under the lock', async () => {
+    const { service, tx, mail, steps } = setup({ recipient: null });
+
+    await expect(service.request({ username: 'an' })).resolves.toBeUndefined();
+    await flush();
+
+    expect(steps).toEqual(['begin', 'lock', 'reread-user', 'commit']);
+    expect(tx.passwordResetToken.create).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+
+  it('mails the link to the email read again under the lock, not the one read before', async () => {
+    const { service, mail } = setup({ recipient: { ...USER, email: 'moi@example.com' } });
+
+    await service.request({ username: 'an' });
+    await flush();
+
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(mail.send.mock.calls[0]![0].to).toBe('moi@example.com');
   });
 
   it('does not look the user up when SMTP is not configured', async () => {

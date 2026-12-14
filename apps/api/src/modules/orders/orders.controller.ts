@@ -30,6 +30,7 @@ import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { JwtAdminGuard } from '../../common/auth/jwt-admin.guard';
 import { Roles } from '../../common/auth/roles.decorator';
 import { RolesGuard } from '../../common/auth/roles.guard';
+import { uploadLimits } from '../../common/validation/multipart';
 import type { MemoryFile } from '../files/uploaded-file';
 import { ReceiptsService } from '../receipts/receipts.service';
 import {
@@ -49,7 +50,7 @@ import { OrdersService } from './orders.service';
  * (lớn hơn thì 413), một file. Request JSON đi qua interceptor mà không đổi gì.
  */
 const ReceiptImageInterceptor = FileInterceptor('receiptImage', {
-  limits: { fileSize: RECEIPT_IMAGE_MAX_BYTES, files: 1 },
+  limits: uploadLimits(RECEIPT_IMAGE_MAX_BYTES),
 });
 
 /**

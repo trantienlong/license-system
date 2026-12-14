@@ -1,0 +1,51 @@
+# Caddy đứng trước api và phục vụ bản build web admin (Story 7.2; Story 7.3 dùng lại cho production).
+#
+# Biến môi trường:
+# - DOMAIN: địa chỉ site. Mặc định `localhost` (HTTPS với CA nội bộ của Caddy). Chạy HTTP thường ở máy
+#   dev hoặc trong test thì đặt `DOMAIN=:80`. Story 7.3 đặt domain thật (TLS Let's Encrypt).
+# - API_UPSTREAM: địa chỉ api (host:port). Mặc định `api:3000` (tên service trong compose).
+#
+# Caddy phải là proxy DUY NHẤT trước api: api đặt `trust proxy` = 1 và lấy IP client từ hop cuối của
+# X-Forwarded-For (throttler 300 lượt / phút / IP, khóa đăng nhập theo username + IP, log). Không khai
+# báo `trusted_proxies`: Caddy bỏ X-Forwarded-For client tự gửi và đặt lại bằng IP kết nối tới nó, nên
+# client không giả được IP. Thêm CDN hay proxy khác phía trước thì phải đổi cả hai chỗ (Story 7.3).
+
+{$DOMAIN:localhost} {
+	# Không lộ phần mềm máy chủ: bỏ header Server ở mọi phản hồi, và `Via: 1.1 Caddy` mà reverse_proxy
+	# thêm vào phản hồi của api (request gửi lên api vẫn có Via). Caddy tự hoãn thao tác xóa tới lúc
+	# ghi phản hồi, nên xóa được cả header Caddy tự thêm.
+	header {
+		-Server
+		-Via
+	}
+
+	# API: chuyển nguyên đường dẫn (dùng `handle`, không dùng `handle_path`, vì api có prefix `/api`).
+	# Header bảo mật của API do helmet của api đặt, Caddy không thêm CSP ở đây.
+	handle /api/* {
+		reverse_proxy {$API_UPSTREAM:api:3000}
+	}
+
+	# WebSocket thông báo (Socket.IO, `path: '/ws'`): cùng origin với trang admin, cùng upstream với
+	# API. reverse_proxy tự nâng cấp kết nối WebSocket; long-polling của Socket.IO cũng đi đường này.
+	handle /ws* {
+		reverse_proxy {$API_UPSTREAM:api:3000}
+	}
+
+	# Còn lại: trang admin (SPA tĩnh). Đường dẫn không có file (route của React Router như
+	# `/customers`) trả `index.html`. CSP và header bảo mật chỉ gắn ở nhánh này.
+	# - script-src 'self': bản build không có script nội tuyến (test đọc `dist/index.html`).
+	# - style-src 'unsafe-inline': Ant Design chèn thẻ <style> lúc chạy (CSS-in-JS).
+	# - img-src data: blob:: xem trước logo và ảnh QR dùng `data:` / `blob:`.
+	# - connect-src 'self': API và WebSocket `/ws` cùng origin. Trình duyệt nào chặn `wss` cùng origin
+	#   với 'self' thì thêm `wss://<domain>` ở Story 7.3.
+	handle {
+		root * /srv/admin
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+		}
+		try_files {path} /index.html
+		file_server
+	}
+}

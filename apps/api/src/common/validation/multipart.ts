@@ -2,6 +2,23 @@ import { z } from 'zod';
 
 const DIGITS = /^\d+$/;
 
+/**
+ * Giới hạn chung của mọi upload multipart (Story 7.2), để một request không ngốn bộ nhớ: tối đa 30
+ * trường chữ, mỗi trường 100 KB, 32 phần, đúng một file. Vượt `files` / `fields` / `parts` /
+ * `fieldSize` thì multer báo lỗi, Nest đổi thành 400; file vượt `fileSize` thì 413.
+ */
+export const MULTIPART_LIMITS = Object.freeze({
+  fields: 30,
+  fieldSize: 100 * 1024,
+  parts: 32,
+  files: 1,
+});
+
+/** `limits` của `FileInterceptor`: giới hạn chung cộng dung lượng tối đa của file (byte). */
+export function uploadLimits(fileSize: number) {
+  return { ...MULTIPART_LIMITS, fileSize };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

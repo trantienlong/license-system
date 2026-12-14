@@ -101,8 +101,12 @@ Giả định chạy **một instance API**: throttler, cache dashboard, cache c
 | exceljs (Story 6.1) | 4.4.0 | – |
 | recharts (Story 6.3, admin) · react-is (peer bắt buộc của recharts) | 3.11.3 · 19.3.1 | react-is ghim trùng bản React đang dùng |
 | PostgreSQL (image) | `postgres:18-alpine` | Bản 19.0 vừa ra, chưa xác minh Prisma 7.10 hỗ trợ |
+| Caddy (image, Story 7.2: `docker/Caddyfile`, kiểm tra `pnpm check:caddy`) | `caddy:2.11.9-alpine` | – |
+| curl (image, Story 7.2: hai client ở hai IP trong `pnpm check:caddy`, chỉ dùng khi kiểm tra) | `curlimages/curl:8.24.0` | – |
 
 Gói phụ ngoài bảng (bản mới nhất tương thích, ghim chính xác): `@types/luxon` 3.7.6, `@types/supertest` 7.2.1, `@types/cookie-parser` 1.4.10 (Story 1.3).
+
+**`overrides` ở `pnpm-workspace.yaml` (Story 7.2, vá lỗ hổng high của `pnpm audit`, không thêm thư viện):** `effect` `^3.22.1` (`prisma` › `@prisma/config`, GHSA-7589-6fvf-x4pw; khóa ở 3.22.6, cùng major), `unzipper` `^0.12.5` (`exceljs` › `unzipper`, GHSA-2756-j7rr-9464; khóa ở 0.12.5). `unzipper` 0.10 → 0.12 là nâng major theo semver 0.x: bản vá chỉ có ở 0.12.5, `exceljs` chỉ dùng `unzipper` khi đọc xlsx (api chỉ ghi file), các test đọc file xuất vẫn xanh. Bỏ override khi bản mới của `prisma` / `exceljs` tự kéo bản đã vá.
 
 ## 4. Cấu trúc thư mục
 
@@ -943,7 +947,13 @@ GROUP BY 1;
 - Refresh token xoay vòng có `familyId`: dùng lại token đã thu hồi thì thu hồi cả họ và buộc đăng nhập lại. Ngoại lệ: token vừa bị xoay trong vòng 10 giây (nhiều tab hoặc tải lại trang gọi refresh gần như cùng lúc) vẫn được chấp nhận và cấp token mới cùng họ, không bị coi là dùng lại. Có test.
 - Nhân viên bị khóa: `JwtAdminGuard` kiểm tra `isActive` và `deletedAt` (cache 30 giây) để vô hiệu access token còn hạn. Tắt hoặc xóa nhân viên thì ngắt ngay mọi socket trong phòng `user:{id}`; gateway cũng kiểm tra `isActive` và `deletedAt` khi kết nối.
 - Buộc đổi mật khẩu (FR-11): cờ `mustChangePassword` chặn ở `JwtAdminGuard` (sau kiểm tra `isActive` / `deletedAt`, trước `RolesGuard`), trả `403 MUST_CHANGE_PASSWORD`. Ngoại lệ duy nhất là route gắn `@AllowMustChangePassword()` (`/auth/me`, `/auth/change-password`); `/auth/refresh`, `/auth/logout` vốn công khai. Đổi mật khẩu (`POST /auth/change-password`) giữ họ refresh token của cookie trong request, thu hồi mọi họ khác của user trong cùng transaction có `lockUserTokens`, rồi `AdminUserCache.invalidate` để cờ có hiệu lực ngay.
-- Upload: chỉ chấp nhận `image/jpeg|png|webp`, tối đa 5 MB, đổi tên bằng UUID, kiểm tra magic bytes, phục vụ qua endpoint có kiểm tra phạm vi.
+- Upload: chỉ chấp nhận `image/jpeg|png|webp`, tối đa 5 MB, đổi tên bằng UUID, kiểm tra magic bytes, phục vụ qua endpoint có kiểm tra phạm vi. Logo công ty chỉ PNG / JPEG, tối đa 1 MB. Mọi upload multipart chịu thêm giới hạn chung `MULTIPART_LIMITS` (`common/validation/multipart.ts`, Story 7.2): tối đa 30 trường chữ, mỗi trường 100 KB, 32 phần, đúng 1 file; vượt thì 400, file quá cỡ 413.
+- Body JSON và urlencoded tối đa 100 KB (vượt: 413 `PAYLOAD_TOO_LARGE`). Body parser của Nest tắt khi tạo app (`bodyParser: false`) và gắn lại ở `LoggingModule` (sau pino-http), nên request bị body parser từ chối (JSON hỏng, quá lớn) vẫn có `X-Request-Id` và dòng log (Story 7.2). Log request ghi IP client (`clientIp`) ở `req.remoteAddress`, không ghi cổng.
+- Id ở path (`/:id`) kiểm bằng `entityIdSchema` của `packages/shared` (`parseUuid`), sai dạng trả 404 như id không tồn tại. Ngày `YYYY-MM-DD` và mốc ISO 8601 chỉ nhận năm từ 1000 (`MIN_YEAR`; năm 0000 / 0001 làm adapter-pg sinh năm âm, 500).
+- Đăng nhập web admin giữ chỗ lượt (`LoginAttemptsService.begin` / `end`, Story 7.2): lượt đang kiểm mật khẩu tính như một lần sai khi xét khóa, nên đăng nhập sai song song không vượt 5 lượt trả 401. Refresh token của lần đăng nhập cấp trong transaction có `lockUserTokens`, đọc lại hash và trạng thái user: hash vừa đổi thì 401 `INVALID_CREDENTIALS`, vừa tắt / xóa thì 403.
+- Quên mật khẩu (FR-04): chỉ STAFF đang hoạt động, có email nhận link; ADMIN dùng CLI `reset-admin-password` (Story 7.2). Mọi link đặt lại chưa dùng của user bị vô hiệu (`invalidateResetTokensIn`, trong transaction có `lockUserTokens`) khi user tự đổi mật khẩu, Admin reset mật khẩu, đổi email, tắt, xóa mềm nhân viên, và khi chạy CLI `reset-admin-password`.
+- Mật khẩu SMTP: đã lưu mật khẩu mà đổi `host` hoặc `user` vẫn gửi `"••••"` thì 400 `VALIDATION_ERROR` ở `pass` (`SMTP_PASSWORD_REENTER_MESSAGE`, Story 7.2); chỉ đổi cổng hoặc email người gửi thì giữ mật khẩu cũ.
+- CSP của trang admin đặt ở Caddy (`docker/Caddyfile`, chỉ nhánh phục vụ file admin): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, kèm `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, bỏ header `Server` và `Via`. API giữ CSP mặc định của `helmet()`. `style-src 'unsafe-inline'` vì Ant Design chèn thẻ `<style>`.
 - `AuditService` (`common/audit`) là nơi che trường nhạy cảm trước khi ghi nhật ký: giá trị của các khóa `password`, `passwordHash`, `newPassword`, `currentPassword`, `tempPassword`, `token`, `tokenHash`, `accessToken`, `refreshToken`, `sessionToken`, `pass` (gồm `smtp.pass`), `privateKey` ở mọi độ sâu thành `'[REDACTED]'`, khóa giữ nguyên. CLI ghi nhật ký qua cùng hàm `buildAuditLogData`.
 - Không có endpoint nào trả khóa bí mật Ed25519.
 
@@ -973,7 +983,9 @@ SEED_ADMIN_USERNAME=admin
 SEED_ADMIN_PASSWORD=***
 SEED_ADMIN_EMAIL=
 ```
-`SEED_ADMIN_EMAIL` tùy chọn: có thì ghi vào `email` của Admin đầu tiên.
+`SEED_ADMIN_EMAIL` tùy chọn: có thì ghi vào `email` của Admin đầu tiên. Từ Story 7.2 Admin không nhận link quên mật khẩu (FR-04: Admin dùng CLI `reset-admin-password`), email của Admin chỉ để liên hệ.
+
+**Caddy (`docker/Caddyfile`, Story 7.2):** site `{$DOMAIN:localhost}`; `handle /api/*` và `handle /ws*` → `reverse_proxy {$API_UPSTREAM:api:3000}` (giữ nguyên đường dẫn); còn lại `root * /srv/admin`, `try_files {path} /index.html`, `file_server` với CSP và header bảo mật (mục 11). Biến `DOMAIN` (mặc định `localhost`; máy dev / test dùng `:80`; Story 7.3 đặt domain thật) và `API_UPSTREAM` (mặc định `api:3000`) là biến môi trường của container Caddy, không phải của api. Không khai báo `trusted_proxies`: Caddy thay `X-Forwarded-For` client gửi bằng IP client, api đặt `trust proxy` 1 nên Caddy phải là proxy duy nhất trước api (thêm CDN / proxy khác thì phải đổi cả hai). Cách chạy ở máy dev và lệnh kiểm tra `pnpm check:caddy` (Docker, DB `postgres-test`): `docker/README.md`.
 
 `JWT_ACCESS_SECRET` bắt buộc, ít nhất 32 ký tự. Giá trị trong `.env.example` chỉ dùng khi dev: khi `NODE_ENV=production`, api từ chối giá trị mẫu này và dừng. `JWT_ACCESS_TTL` là số nguyên dương kèm đơn vị `s`, `m`, `h`, `d` (mặc định `15m`). `REFRESH_TTL_DAYS` là số nguyên 1–365 (mặc định 7).
 

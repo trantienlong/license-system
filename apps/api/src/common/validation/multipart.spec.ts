@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { multipartBody } from './multipart';
+import { MULTIPART_LIMITS, multipartBody, uploadLimits } from './multipart';
 
 const schema = z.object({
   amount: z.number().int().min(0),
@@ -68,5 +68,19 @@ describe('multipartBody', () => {
     body.parse(input);
     expect(input).toEqual({ amount: '1', payment: { amountReceived: '10', method: 'm' } });
     expect(input.payment).toBe(payment);
+  });
+});
+
+describe('uploadLimits (Story 7.2)', () => {
+  it('adds the file size to the shared multipart limits', () => {
+    expect(uploadLimits(1_048_576)).toEqual({
+      fields: 30,
+      fieldSize: 102_400,
+      parts: 32,
+      files: 1,
+      fileSize: 1_048_576,
+    });
+    expect(MULTIPART_LIMITS).toEqual({ fields: 30, fieldSize: 102_400, parts: 32, files: 1 });
+    expect(Object.isFrozen(MULTIPART_LIMITS)).toBe(true);
   });
 });

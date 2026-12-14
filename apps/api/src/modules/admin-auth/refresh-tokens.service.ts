@@ -43,7 +43,8 @@ export function hashRefreshToken(token: string): string {
  * Xếp hàng mọi thao tác ghi lên refresh token của một user: gọi đầu tiên trong transaction tương
  * tác (`prisma.$transaction(async (tx) => …)`). Khóa advisory tự nhả khi transaction kết thúc.
  * Dùng cho xoay token, logout, thu hồi khi phát hiện dùng lại hoặc khi user bị tắt; Story 1.6 và
- * 1.10 dùng lại khi thu hồi token của user. Login tạo họ mới nên không cần khóa.
+ * 1.10 dùng lại khi thu hồi token của user. Login cũng khóa (Story 7.2) để đọc lại hash và trạng
+ * thái user trước khi cấp họ mới.
  */
 export async function lockUserTokens(
   tx: Prisma.TransactionClient,

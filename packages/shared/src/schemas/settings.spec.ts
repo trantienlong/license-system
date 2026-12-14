@@ -6,11 +6,13 @@ import {
   LOGO_CONTENT_TYPES,
   LOGO_MAX_BYTES,
   SMTP_PASSWORD_MASK,
+  SMTP_PASSWORD_REENTER_MESSAGE,
   VIETQR_PREVIEW_AMOUNT,
   VIETQR_PREVIEW_CONTENT,
   bankSettingsSchema,
   companySettingsSchema,
   licenseSettingsSchema,
+  smtpPasswordReentryRequired,
   smtpSettingsSchema,
   smtpTestSchema,
   vietQrPreviewQuerySchema,
@@ -332,5 +334,48 @@ describe('smtpTestSchema', () => {
   ])('rejects %s on the to field with one Vietnamese message', (_name, input) => {
     expect(invalidFields(smtpTestSchema, input)).toEqual(['to']);
     expect(messages(smtpTestSchema, input)).toEqual(['Email nhận không hợp lệ.']);
+  });
+});
+
+describe('smtpPasswordReentryRequired (Story 7.2)', () => {
+  const saved = { host: 'smtp.example.com', user: 'mailer', pass: 'v1:cipher' };
+
+  it('requires a new password when the host or the user changes with the mask', () => {
+    expect(
+      smtpPasswordReentryRequired(
+        { host: 'smtp.other.example', user: 'mailer', pass: SMTP_PASSWORD_MASK },
+        saved,
+      ),
+    ).toBe(true);
+    expect(
+      smtpPasswordReentryRequired(
+        { host: 'smtp.example.com', user: 'other', pass: SMTP_PASSWORD_MASK },
+        saved,
+      ),
+    ).toBe(true);
+    expect(SMTP_PASSWORD_REENTER_MESSAGE).toBe(
+      'Nhập lại mật khẩu SMTP khi đổi máy chủ hoặc tài khoản.',
+    );
+  });
+
+  it('does not require it for the same host and user, a new password, or no stored password', () => {
+    expect(
+      smtpPasswordReentryRequired(
+        { host: ' smtp.example.com ', user: 'mailer', pass: SMTP_PASSWORD_MASK },
+        saved,
+      ),
+    ).toBe(false);
+    expect(
+      smtpPasswordReentryRequired({ host: 'smtp.other.example', user: 'x', pass: 'moi' }, saved),
+    ).toBe(false);
+    expect(
+      smtpPasswordReentryRequired({ host: 'smtp.other.example', user: 'x', pass: '' }, saved),
+    ).toBe(false);
+    expect(
+      smtpPasswordReentryRequired(
+        { host: 'smtp.other.example', user: 'x', pass: SMTP_PASSWORD_MASK },
+        { ...saved, pass: '' },
+      ),
+    ).toBe(false);
   });
 });

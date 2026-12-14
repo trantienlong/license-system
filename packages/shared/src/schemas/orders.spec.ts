@@ -240,6 +240,7 @@ describe('orderPaymentSchema', () => {
       [{ ...PAYMENT, paidAt: '08/01/2027' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
       [{ ...PAYMENT, paidAt: '2027-01-08T05:00:00' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
       [{ ...PAYMENT, paidAt: '' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
+      [{ ...PAYMENT, paidAt: '0000-01-08T05:00:00.000Z' }, 'paidAt', 'Ngày nhận không hợp lệ.'],
     ] as const) {
       const result = orderPaymentSchema.safeParse(input);
       expect(fields(result)).toEqual([field]);

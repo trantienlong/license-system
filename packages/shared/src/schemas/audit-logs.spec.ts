@@ -19,7 +19,7 @@ function issuePaths(input: unknown): string[] {
 }
 
 describe('isCalendarDate', () => {
-  it.each(['2026-12-02', '2024-02-29', '2026-01-31', '0001-01-01'])('accepts %s', (value) => {
+  it.each(['2026-12-02', '2024-02-29', '2026-01-31', '1000-01-01'])('accepts %s', (value) => {
     expect(isCalendarDate(value)).toBe(true);
   });
 
@@ -35,6 +35,10 @@ describe('isCalendarDate', () => {
     '2026-12-02T00:00:00Z',
     ' 2026-12-02',
     '',
+    // Năm nhỏ hơn 1000 (Story 7.2): adapter-pg sinh năm âm, PostgreSQL báo lỗi (500).
+    '0000-01-01',
+    '0001-01-01',
+    '0999-12-31',
   ])('rejects %p', (value) => {
     expect(isCalendarDate(value)).toBe(false);
   });

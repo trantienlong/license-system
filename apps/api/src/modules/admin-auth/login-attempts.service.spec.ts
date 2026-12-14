@@ -132,4 +132,70 @@ describe('LoginAttemptsService', () => {
     expect(service.isLocked('locked', IP_A)).toBe(true);
     expect(service.isLocked('user0', IP_A)).toBe(false);
   });
+
+  describe('begin / end (Story 7.2)', () => {
+    it('reserves pending attempts so parallel logins never pass 5 failures', () => {
+      const { service } = setup();
+
+      const begun = Array.from({ length: 10 }, () => service.begin('an', IP_A));
+
+      expect(begun.filter(Boolean)).toHaveLength(5);
+      for (let i = 0; i < 5; i++) {
+        service.end('an', IP_A, 'failure');
+      }
+      expect(service.isLocked('an', IP_A)).toBe(true);
+      expect(service.begin('an', IP_A)).toBe(false);
+    });
+
+    it('behaves like isLocked when run one at a time', () => {
+      const { service } = setup();
+
+      for (let i = 0; i < 4; i++) {
+        expect(service.begin('an', IP_A)).toBe(true);
+        service.end('an', IP_A, 'failure');
+      }
+      expect(service.isLocked('an', IP_A)).toBe(false);
+      expect(service.begin('an', IP_A)).toBe(true);
+      service.end('an', IP_A, 'failure');
+      expect(service.isLocked('an', IP_A)).toBe(true);
+      expect(service.begin('an', IP_A)).toBe(false);
+    });
+
+    it('success clears the failures, neutral keeps them, and both release the slot', () => {
+      const { service, fail } = setup();
+      fail(3);
+
+      expect(service.begin('an', IP_A)).toBe(true);
+      service.end('an', IP_A, 'neutral');
+      expect(service.size).toBe(1);
+      fail(1);
+      expect(service.begin('an', IP_A)).toBe(true);
+      service.end('an', IP_A, 'success');
+      expect(service.size).toBe(0);
+      fail(4);
+      expect(service.isLocked('an', IP_A)).toBe(false);
+    });
+
+    it('drops the key of a neutral attempt with nothing else to keep', () => {
+      const { service } = setup();
+
+      expect(service.begin('an', IP_A)).toBe(true);
+      service.end('an', IP_A, 'neutral');
+
+      expect(service.size).toBe(0);
+    });
+
+    it('keeps the slots of other pending attempts when one succeeds', () => {
+      const { service } = setup();
+      for (let i = 0; i < 5; i++) {
+        expect(service.begin('an', IP_A)).toBe(true);
+      }
+
+      service.end('an', IP_A, 'success');
+
+      // Bốn lượt còn đang kiểm vẫn giữ chỗ: lượt mới thứ năm được, thứ sáu thì không.
+      expect(service.begin('an', IP_A)).toBe(true);
+      expect(service.begin('an', IP_A)).toBe(false);
+    });
+  });
 });

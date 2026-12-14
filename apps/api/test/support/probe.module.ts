@@ -22,6 +22,7 @@ import { JwtAdminGuard } from '../../src/common/auth/jwt-admin.guard';
 import { Roles } from '../../src/common/auth/roles.decorator';
 import { RolesGuard } from '../../src/common/auth/roles.guard';
 import { AppException } from '../../src/common/errors/app.exception';
+import { PrismaService } from '../../src/prisma/prisma.service';
 
 /** Chỉ dùng trong e2e: route thử cho validation, lỗi, cookie. Không có trong app thật. */
 export const ProbeBodySchema = z.object({
@@ -73,6 +74,22 @@ export class ProbeController {
   }
 }
 
+/**
+ * Lỗi Prisma thật (Story 7.2, TCCN 3): truy vấn bảng không tồn tại. Phản hồi 500 không được lộ câu
+ * SQL, tên bảng hay thông điệp của PostgreSQL.
+ */
+export const PROBE_MISSING_TABLE = 'BangKhongTonTaiProbe';
+
+@Controller('test-probe/db')
+export class ProbeDbController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Get('missing-table')
+  async missingTable(): Promise<unknown> {
+    return this.prisma.$queryRaw`SELECT * FROM "BangKhongTonTaiProbe"`;
+  }
+}
+
 /** Route thử cho `JwtAdminGuard`, `RolesGuard`, `@Roles`, `@CurrentUser`. */
 @Controller('test-probe/auth')
 @UseGuards(JwtAdminGuard, RolesGuard)
@@ -108,5 +125,7 @@ export class ProbeAuditController {
   }
 }
 
-@Module({ controllers: [ProbeController, ProbeAuthController, ProbeAuditController] })
+@Module({
+  controllers: [ProbeController, ProbeAuthController, ProbeAuditController, ProbeDbController],
+})
 export class ProbeModule {}

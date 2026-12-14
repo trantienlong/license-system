@@ -17,6 +17,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { CLOCK, type Clock } from '../../common/time/clock';
 import { ENV } from '../../config/config.module';
 import type { Env } from '../../config/env';
+import { AdminRole, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmtpMailService, smtpErrorReason } from '../settings/smtp-mail.service';
 import { LoginAttemptsService } from './login-attempts.service';
@@ -41,6 +42,26 @@ interface ResetRecipient {
  */
 export function hashResetToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+/**
+ * Vô hiệu mọi link đặt lại chưa dùng của user (`usedAt = now`, Story 7.2, deferred-work mục 4): gọi
+ * khi mật khẩu hoặc email đổi bằng đường khác (tự đổi mật khẩu, Admin reset, đổi email, tắt, xóa
+ * mềm, CLI `reset-admin-password`) và khi đặt lại bằng một link (các link khác). Gọi trong
+ * transaction đang giữ `lockUserTokens(tx, adminUserId)`: `request` ghi link mới và `reset` giành
+ * token sau khi lấy cùng khóa, nên link cũ (hay link tạo song song) không lọt qua giữa hai bước.
+ * Trả số link bị vô hiệu.
+ */
+export async function invalidateResetTokensIn(
+  tx: Pick<Prisma.TransactionClient, 'passwordResetToken'>,
+  adminUserId: string,
+  now: Date,
+): Promise<number> {
+  const { count } = await tx.passwordResetToken.updateMany({
+    where: { adminUserId, usedAt: null },
+    data: { usedAt: now },
+  });
+  return count;
 }
 
 /** Thân email đặt lại mật khẩu (text thuần). */
@@ -88,37 +109,54 @@ export class PasswordResetService {
   }
 
   /**
-   * Gửi link đặt lại nếu SMTP đã cấu hình và username thuộc một user chưa xóa, đang hoạt động, có
-   * email (ADMIN cũng nhận). Các trường hợp khác không làm gì. Người gọi luôn trả 204 như nhau,
-   * để không lộ tài khoản nào tồn tại. Email gửi chạy nền sau khi đã ghi token: không chờ SMTP.
+   * Gửi link đặt lại nếu SMTP đã cấu hình và username thuộc một nhân viên (STAFF) chưa xóa, đang
+   * hoạt động, có email. ADMIN không nhận link (FR-04: Admin quên mật khẩu dùng CLI
+   * `reset-admin-password`; Story 7.2, phương án b). Các trường hợp khác không làm gì. Người gọi
+   * luôn trả 204 như nhau, để không lộ tài khoản nào tồn tại hay vai trò của nó. Email gửi chạy nền
+   * sau khi đã ghi token: không chờ SMTP.
+   * Token ghi trong transaction khóa theo user (`lockUserTokens`), đọc lại user dưới khóa và gửi tới
+   * email vừa đọc lại (Story 7.2): đổi email, tắt, xóa mềm chạy song song (cùng khóa, vô hiệu link
+   * chưa dùng) hoặc commit trước, khi đó không còn link nào gửi tới email cũ; hoặc commit sau và
+   * vô hiệu luôn link này.
    */
   async request({ username }: AdminForgotPasswordInput): Promise<void> {
     if (!(await this.mail.isConfigured())) {
       return;
     }
-    const user = await this.prisma.adminUser.findFirst({
-      where: { username, deletedAt: null, isActive: true },
+    const found = await this.prisma.adminUser.findFirst({
+      where: { username, role: AdminRole.STAFF, deletedAt: null, isActive: true },
       select: { id: true, username: true, fullName: true, email: true },
     });
-    if (!user?.email) {
+    if (!found?.email) {
       return;
     }
 
     const token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
     const now = this.clock.now();
-    await this.prisma.passwordResetToken.create({
-      data: {
-        adminUserId: user.id,
-        tokenHash: hashResetToken(token),
-        expiresAt: new Date(now.getTime() + RESET_TOKEN_TTL_MS),
-        createdAt: now,
-      },
+    const recipient = await this.prisma.$transaction(async (tx) => {
+      await lockUserTokens(tx, found.id);
+      const user = await tx.adminUser.findFirst({
+        where: { id: found.id, role: AdminRole.STAFF, deletedAt: null, isActive: true },
+        select: { id: true, username: true, fullName: true, email: true },
+      });
+      if (!user?.email) {
+        return null;
+      }
+      await tx.passwordResetToken.create({
+        data: {
+          adminUserId: user.id,
+          tokenHash: hashResetToken(token),
+          expiresAt: new Date(now.getTime() + RESET_TOKEN_TTL_MS),
+          createdAt: now,
+        },
+      });
+      return { ...user, email: user.email };
     });
+    if (!recipient) {
+      return;
+    }
     // `deliver` tự bắt lỗi và ghi log, không bao giờ reject.
-    void this.deliver(
-      { ...user, email: user.email },
-      `${this.env.ADMIN_ORIGIN}/reset-password?token=${token}`,
-    );
+    void this.deliver(recipient, `${this.env.ADMIN_ORIGIN}/reset-password?token=${token}`);
   }
 
   /**
@@ -169,10 +207,7 @@ export class PasswordResetService {
         data: { passwordHash, mustChangePassword: false },
       });
       await this.refreshTokens.revokeUserTokensIn(tx, adminUserId);
-      await tx.passwordResetToken.updateMany({
-        where: { adminUserId, usedAt: null },
-        data: { usedAt: now },
-      });
+      await invalidateResetTokensIn(tx, adminUserId, now);
       await this.audit.log(
         {
           action: AuditAction.PASSWORD_RESET,

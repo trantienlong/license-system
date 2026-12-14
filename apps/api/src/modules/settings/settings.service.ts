@@ -20,10 +20,12 @@ import {
   type LogoContentType,
   type PublicSettings,
   SMTP_PASSWORD_MASK,
+  SMTP_PASSWORD_REENTER_MESSAGE,
   type SmtpSettings,
   type SmtpSettingsInput,
   UNKNOWN_BANK_MESSAGE,
   type ValidationFieldError,
+  smtpPasswordReentryRequired,
 } from '@license-system/shared';
 import { gt } from 'semver';
 import { AuditService } from '../../common/audit/audit.service';
@@ -221,15 +223,23 @@ export class SettingsService {
   /**
    * Ghi SMTP. `pass`: `SMTP_PASSWORD_MASK` giữ bản đã lưu (đọc trong transaction đang khóa dòng,
    * nên là mật khẩu mới nhất), `''` xóa, chuỗi khác được mã hóa với IV mới.
+   * Đã có mật khẩu lưu mà đổi `host` hoặc `user` vẫn gửi `SMTP_PASSWORD_MASK` (Story 7.2): 400
+   * `VALIDATION_ERROR` ở `pass` (`SMTP_PASSWORD_REENTER_MESSAGE`), rollback, cấu hình và nhật ký
+   * không đổi. Phiên ADMIN bị chiếm không trỏ được SMTP sang máy chủ khác để nhận mật khẩu đã lưu.
    */
   async updateSmtp(input: SmtpSettingsInput, actorId: string): Promise<SmtpSettings> {
-    const { after } = await this.update('smtp', actorId, (current) => ({
-      host: input.host,
-      port: input.port,
-      user: input.user,
-      pass: this.nextSmtpPass(input.pass, current.pass),
-      from: input.from,
-    }));
+    const { after } = await this.update('smtp', actorId, (current) => {
+      if (smtpPasswordReentryRequired(input, current)) {
+        throw validationError('pass', SMTP_PASSWORD_REENTER_MESSAGE);
+      }
+      return {
+        host: input.host,
+        port: input.port,
+        user: input.user,
+        pass: this.nextSmtpPass(input.pass, current.pass),
+        from: input.from,
+      };
+    });
     return VIEWS.smtp(after);
   }
 

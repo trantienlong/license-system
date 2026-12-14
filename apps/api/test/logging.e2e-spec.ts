@@ -89,6 +89,58 @@ describe('JSON request logging (e2e)', () => {
     }
   });
 
+  // Story 7.2: body parser chạy sau pino-http (LoggingModule), nên request bị body parser từ chối
+  // cũng có X-Request-Id và một dòng log.
+  it.each([
+    ['malformed JSON', '{"name":', 400, 'BAD_REQUEST'],
+    [
+      'a JSON body over 100 kb',
+      JSON.stringify({ name: 'x'.repeat(110 * 1024) }),
+      413,
+      'PAYLOAD_TOO_LARGE',
+    ],
+  ])('logs %s rejected by the body parser with a request id', async (_name, body, status, code) => {
+    const res = await request(app.getHttpServer())
+      .post('/api/test-probe/validate')
+      .set('Content-Type', 'application/json')
+      .send(body)
+      .expect(status);
+
+    expect((res.body as { error: { code: string } }).error.code).toBe(code);
+    const requestId = res.headers['x-request-id'];
+    expect(requestId).toMatch(UUID);
+    const line = await waitForLine(stream, (l) => l.requestId === requestId && l.res !== undefined);
+    expect(line).toMatchObject({
+      msg: 'request completed',
+      req: { method: 'POST', url: '/api/test-probe/validate' },
+      res: { statusCode: status },
+    });
+  });
+
+  // Story 7.2 (TCCN 9): log ghi IP client (hop cuối của X-Forwarded-For do proxy thêm, `trust
+  // proxy` 1), không ghi địa chỉ socket của proxy và cổng.
+  it('logs the client IP from X-Forwarded-For as remoteAddress, without remotePort', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/health')
+      .set('X-Forwarded-For', '198.51.100.7, 203.0.113.9')
+      .expect(200);
+
+    const line = await waitForLine(stream, (l) => l.requestId === res.headers['x-request-id']);
+    const req = line.req as Record<string, unknown>;
+    expect(req.remoteAddress).toBe('203.0.113.9');
+    expect(req).not.toHaveProperty('remotePort');
+  });
+
+  it('logs the full IPv6 client address, not its /64 subnet', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/health')
+      .set('X-Forwarded-For', '2001:db8:1:2::a')
+      .expect(200);
+
+    const line = await waitForLine(stream, (l) => l.requestId === res.headers['x-request-id']);
+    expect((line.req as Record<string, unknown>).remoteAddress).toBe('2001:db8:1:2::a');
+  });
+
   it('logs an unexpected error at level error with requestId and stack', async () => {
     const res = await request(app.getHttpServer()).get('/api/test-probe/boom').expect(500);
     const requestId = res.headers['x-request-id'];

@@ -11,6 +11,17 @@ export type CreateApp = (options: NestApplicationOptions) => Promise<NestExpress
 
 export type MainOutput = Pick<Console, 'error'>;
 
+/**
+ * Tùy chọn tạo app, dùng chung cho main.ts và e2e.
+ * - `bufferLogs`: log lúc khởi động được giữ lại tới khi configureApp gắn logger pino.
+ * - `bodyParser: false`: body parser JSON / urlencoded gắn ở `LoggingModule` (sau pino-http, Story
+ *   7.2), để request bị body parser từ chối vẫn có `X-Request-Id` và dòng log.
+ */
+export const APP_OPTIONS: NestApplicationOptions = Object.freeze({
+  bufferLogs: true,
+  bodyParser: false,
+});
+
 const createNestApp: CreateApp = (options) =>
   NestFactory.create<NestExpressApplication>(AppModule, options);
 
@@ -38,8 +49,7 @@ export async function main(
     throw err;
   }
 
-  // bufferLogs: log lúc khởi động được giữ lại tới khi configureApp gắn logger pino.
-  const app = await createApp({ bufferLogs: true });
+  const app = await createApp(APP_OPTIONS);
   configureApp(app);
   app.enableShutdownHooks();
   await app.listen(port);

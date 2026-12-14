@@ -3,6 +3,7 @@ import {
   ErrorCode,
   LOGO_MAX_BYTES,
   SMTP_PASSWORD_MASK,
+  SMTP_PASSWORD_REENTER_MESSAGE,
   type Bank,
   type BankSettings,
   type CompanySettings,
@@ -207,7 +208,11 @@ describe('SettingsPage', () => {
     expect(screen.getByLabelText('Tiền tố mã chuyển khoản')).toHaveValue('LIC');
     expect(screen.getByLabelText('Máy chủ SMTP')).toHaveValue(SMTP.host);
     expect(screen.getByLabelText('Mật khẩu SMTP')).toHaveValue(SMTP_PASSWORD_MASK);
-    expect(screen.getByText('Để nguyên •••• nếu không đổi mật khẩu.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Để nguyên •••• nếu không đổi mật khẩu. Đổi máy chủ hoặc tài khoản thì nhập lại.',
+      ),
+    ).toBeInTheDocument();
     expect(within(card('Ngân hàng')).getByText('Chọn ngân hàng')).toBeInTheDocument();
     expect(within(card('Công ty')).getByText('Chưa có logo.')).toBeInTheDocument();
   });
@@ -322,6 +327,66 @@ describe('SettingsPage', () => {
       await waitFor(() =>
         expect(screen.getByLabelText('Mật khẩu SMTP')).toHaveValue(SMTP_PASSWORD_MASK),
       );
+    });
+
+    // Story 7.2 (TCCN 11): đổi máy chủ hoặc tài khoản thì ô mật khẩu bắt buộc nhập lại.
+    it.each([
+      ['Máy chủ SMTP', 'smtp.attacker.example'],
+      ['Tên đăng nhập SMTP', 'other'],
+    ])(
+      'blocks saving when %s changes but the password stays ••••, sending nothing',
+      async (label, value) => {
+        const api = await renderLoaded();
+
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+        fireEvent.click(saveButton('SMTP'));
+
+        expect(
+          await within(card('SMTP')).findByText(SMTP_PASSWORD_REENTER_MESSAGE),
+        ).toBeInTheDocument();
+        expect(callsOf(api, 'put', '/settings/smtp')).toHaveLength(0);
+
+        fireEvent.change(screen.getByLabelText('Mật khẩu SMTP'), { target: { value: '' } });
+        fireEvent.click(saveButton('SMTP'));
+        await waitFor(() =>
+          expect(within(card('SMTP')).getByText(SMTP_PASSWORD_REENTER_MESSAGE)).toBeInTheDocument(),
+        );
+        expect(callsOf(api, 'put', '/settings/smtp')).toHaveLength(0);
+      },
+    );
+
+    it('sends the new host with the new password typed in', async () => {
+      const api = await renderLoaded();
+
+      fireEvent.change(screen.getByLabelText('Máy chủ SMTP'), {
+        target: { value: 'smtp.new.example' },
+      });
+      fireEvent.change(screen.getByLabelText('Mật khẩu SMTP'), {
+        target: { value: 'Smtp-Secret-2' },
+      });
+      fireEvent.click(saveButton('SMTP'));
+
+      await waitFor(() => expect(callsOf(api, 'put', '/settings/smtp')).toHaveLength(1));
+      expect(body(callsOf(api, 'put', '/settings/smtp')[0]!)).toEqual({
+        ...SMTP,
+        host: 'smtp.new.example',
+        pass: 'Smtp-Secret-2',
+      });
+      expect(screen.queryByText(SMTP_PASSWORD_REENTER_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it('sends the mask when only the port changes', async () => {
+      const api = await renderLoaded();
+
+      fireEvent.change(screen.getByLabelText('Cổng'), { target: { value: '465' } });
+      fireEvent.click(saveButton('SMTP'));
+
+      await waitFor(() => expect(callsOf(api, 'put', '/settings/smtp')).toHaveLength(1));
+      expect(body(callsOf(api, 'put', '/settings/smtp')[0]!)).toEqual({
+        ...SMTP,
+        port: 465,
+        pass: SMTP_PASSWORD_MASK,
+      });
     });
 
     it('sends a test email to the trimmed recipient with POST /settings/smtp/test', async () => {
